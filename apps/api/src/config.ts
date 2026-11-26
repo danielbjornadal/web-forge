@@ -82,6 +82,8 @@ const schema = z
     SCREENSHOT_URL: httpUrl().default("http://localhost:3400"),
     SCREENSHOT_TOKEN: z.string().min(32, "At least 32 characters").optional(),
     SCREENSHOT_PREVIEW_BASE_URL: httpUrl().optional(),
+    SANDBOX_URL: httpUrl().default("http://localhost:3300"),
+    SANDBOX_TOKEN: z.string().min(32, "At least 32 characters").optional(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
     AUTH_CALLBACK_URL: httpUrl().optional(),
@@ -121,6 +123,7 @@ const schema = z
         message: "is the example value; generate one with `openssl rand -hex 32`",
       });
     refuseExampleSecret(ctx, c.NODE_ENV, "SCREENSHOT_TOKEN", c.SCREENSHOT_TOKEN);
+    refuseExampleSecret(ctx, c.NODE_ENV, "SANDBOX_TOKEN", c.SANDBOX_TOKEN);
   });
 
 export type ApiConfig = ReturnType<typeof loadApiConfig>;
@@ -181,6 +184,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
           previewBaseUrl: trimSlashes(c.SCREENSHOT_PREVIEW_BASE_URL ?? previewBaseUrl),
         }
       : null,
+    sandbox: c.SANDBOX_TOKEN ? { url: trimSlashes(c.SANDBOX_URL), token: c.SANDBOX_TOKEN } : null,
     media: {
       maxBytes: {
         image: c.MEDIA_MAX_IMAGE_BYTES,

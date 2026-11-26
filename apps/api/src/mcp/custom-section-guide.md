@@ -1,0 +1,140 @@
+# Custom sections
+
+A custom section is a section type of one site, written as one TSX file. Use one only when no built-in section type and variant can express the content: check `forge_list_section_types` first. The sandbox compiles it when you save it and renders it to static HTML on preview and publish; no JavaScript of it reaches the browser.
+
+## Workflow
+
+1. Design the fields: the content the owner edits, with the same field kinds as a collection (`text`, `richText`, `image`, `file`, `link`, `number`, `boolean`, `select`, `colour`, `list`, `group`, `collectionRef`).
+2. `forge_save_custom_section` with `siteId`, `slug`, `name`, `fields` and `source`. A refused compile answers `invalid_custom_section` with `details.diagnostics`: fix the source at each `line` and `column` and save again. To change a saved section, send the `revision` from `forge_get_custom_section` or the last save.
+3. Place it like any section: `forge_add_section` (or `forge_set_page_sections`, `forge_create_page`) with `type: "custom:<slug>"` and props for its fields. `forge_get_section_type` with `type: "custom:<slug>"` and `siteId` gives the JSON Schema of its props.
+4. Check it with `forge_create_preview_link` or `forge_screenshot_page`, then publish. A section that fails to render is an issue (`custom_render_failed`, with the sandbox's code as `reason`) and blocks publishing.
+
+Changing the fields keeps the sections already placed; those whose props no longer fit come back as `instanceIssues` and as draft issues. Fix their props with `forge_update_section`. A section type that pages use cannot be deleted.
+
+## The source
+
+- One file with a default-exported function component. It receives `Props`, a type generated from the fields and available without an import: a field is present when it is required or has a default, optional otherwise. `RichTextDocument`, `ImageValue`, `FileValue` and `LinkValue` are available the same way. The save answers the generated type as `propsType`.
+- Imports: `react` and `@forge/kit` only. No other module, no dynamic `import()`, `require`, `import.meta` or top-level `await`.
+- Pure and synchronous: render from props and the render context only. No `useEffect`, `useState` updates, `fetch`, timers, promises, `Suspense`, `console`, `process` or DOM. `Intl`, `toLocaleString`, `toLocaleDateString`, `localeCompare` and the other locale methods throw: format with the kit.
+- The sandbox wraps your output in the kit's `Section` (the section's `id`, `py-section` spacing and the Studio's markers). Do not render `Section` yourself; start with `Container` or your own element.
+- TypeScript is strict: handle optional fields (`items ?? []`, `price != null`).
+
+## `@forge/kit`
+
+| Export                                             | Signature                                                                                                                                                                               |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Container`                                        | `<Container width?="narrow" \| "default" \| "wide" className? …div>`: centred content with side padding                                                                                 |
+| `Heading`                                          | `<Heading level={1–6} className? …>`: heading in the theme's heading font; use 2–6, the page has the `h1`                                                                               |
+| `Image`                                            | `<Image image={ImageValue \| undefined} sizes? priority? alt? className? pictureClassName? data-field?>`: responsive `<picture>`; renders nothing without an image                      |
+| `Link`                                             | `<Link to={LinkValue} className? …a>{children?}</Link>`: page links resolve by id; children default to the label                                                                        |
+| `Button`                                           | `<Button link={LinkValue} variant?="primary" \| "secondary" \| "accent" \| "light" \| "outline" className? data-field?>{children?}</Button>`: children default to the label             |
+| `RichText`                                         | `<RichText value={RichTextDocument \| undefined} className? data-field?>`: paragraphs, headings, lists, links                                                                           |
+| `Icon`                                             | `<Icon name={IconName} className? title? filled?>`; `iconNames` lists the names (`phone`, `mail`, `map-pin`, `clock`, `check`, `arrow`, `star`, `quote`, `download`, social networks …) |
+| `field`                                            | `field(name: string)`: spread on the element that shows a field, `{...field("title")}`, `field("items.0.name")` for nested ones                                                         |
+| `useRenderContext`                                 | `useRenderContext()`: `{ locale, mode, currentPath, today, resolvePage(id), resolveMedia(id) }`                                                                                         |
+| `formatPrice`                                      | `formatPrice(amount, locale, { currency? })`: `kr 1 234`, `kr 49,50`                                                                                                                    |
+| `formatNumber`                                     | `formatNumber(value, locale, { decimals? })`: `1 234,5`                                                                                                                                 |
+| `formatDate`                                       | `formatDate(isoDate, locale, { style?: "numeric" \| "long" \| "short" \| "dayMonth", weekday? })`: `30.10.2026`, `30. oktober 2026`                                                     |
+| `formatTime`, `formatTimeRange`                    | `formatTime("8:00")`: `08:00`; `formatTimeRange("08:00", "16:00")`: `08:00–16:00`                                                                                                       |
+| `formatWeekday`, `formatWeekdayRange`, `weekdayOf` | `formatWeekday("monday", locale, style?)`: `mandag`; `weekdayOf(isoDate)`                                                                                                               |
+| `formatFileSize`                                   | `formatFileSize(bytes, locale)`: `2,4 MB`                                                                                                                                               |
+| `resolveLink`                                      | `resolveLink(useRenderContext(), link)`: `{ href, target?, rel?, current }` or undefined                                                                                                |
+
+Take the locale from `useRenderContext().locale`, not a literal, so the section follows the site's language.
+
+## Styling
+
+- Tailwind utility classes in `className`, with Tailwind's default scale and breakpoints (`md:grid-cols-2`, `gap-6`, `text-3xl`).
+- Theme tokens follow the site's theme: colours `primary`, `secondary`, `accent`, `background`, `surface`, `text`, `muted`, plus `white` and `black` (`bg-primary`, `text-text`, `border-muted`, `bg-primary/10`); Tailwind's default palette (`gray-500`, `blue-600` …) gets no CSS. Fonts `font-heading` and `font-body`; `rounded-theme`; spacing `section` and `gutter` with any spacing utility (`py-section`, `gap-gutter`, `p-gutter`); `rich-text` for body text.
+- No `style` attribute and no `<style>`. Arbitrary values that load something (`bg-[url(…)]`) are refused. A `colour` field cannot be applied; offer a `select` of theme tokens instead.
+- Class names must appear whole in the source (`"bg-primary"`, not `` `bg-${tone}` ``): only those get CSS.
+
+## Markup and accessibility
+
+- No `h1`: the page has one. Start at `h2` and do not skip levels.
+- Pictures only through `Image` with media ids from `forge_import_media`; `alt` from the image value, `""` only for decoration.
+- Links through `Link` or `Button`; their text says where they lead. External addresses are `https:`, `http:`, `mailto:` or `tel:`.
+- No scripts, iframes, forms, inputs or event handlers: the sanitizer removes them, and the save lists what it removed in `warnings`. Interactive disclosure works with `<details>` and `<summary>`.
+- Lists as `ul`/`ol`, tables with `th` and `scope`, decorative icons without `title`.
+- Ids are prefixed with the section's id; `href="#id"` and `aria-labelledby` follow.
+
+## Limits
+
+Source 64 KB, compiled bundle 256 KB, a render 250 ms of CPU and 64 MB of memory, rendered HTML 512 KB.
+
+## Diagnostics
+
+Every diagnostic is `{ stage, message, line?, column?, code? }`, with `line` and `column` 1-based in your source:
+
+| Stage     | Means                                                                                                          |
+| --------- | -------------------------------------------------------------------------------------------------------------- |
+| `size`    | The source or the bundle is too large                                                                          |
+| `syntax`  | TypeScript cannot parse the source, or there is no default export                                              |
+| `imports` | A module other than `react` or `@forge/kit`, `import()`, `require`, `import.meta` or top-level `await`         |
+| `types`   | A type error; `code` is the TypeScript error (`TS2339`)                                                        |
+| `css`     | A class produced CSS that loads a resource or is not allowed                                                   |
+| `render`  | The test render with sample props failed; `code` is `runtime_error`, `timeout`, `memory` or `output_too_large` |
+
+## Example
+
+Fields:
+
+```json
+{
+  "title": { "kind": "text", "label": "Title", "required": true },
+  "intro": { "kind": "richText", "label": "Intro" },
+  "items": {
+    "kind": "list",
+    "label": "Items",
+    "of": {
+      "kind": "group",
+      "label": "Item",
+      "fields": {
+        "name": { "kind": "text", "label": "Name", "required": true },
+        "price": { "kind": "number", "label": "Price" }
+      }
+    }
+  }
+}
+```
+
+Source:
+
+```tsx
+import { Container, RichText, field, formatPrice, useRenderContext } from "@forge/kit";
+
+export default function PriceBoard({ title, intro, items }: Props) {
+  const { locale } = useRenderContext();
+  return (
+    <Container>
+      <h2 className="font-heading text-3xl text-primary" {...field("title")}>
+        {title}
+      </h2>
+      {intro ? <RichText value={intro} className="mt-4" {...field("intro")} /> : null}
+      <ul className="mt-8 grid gap-4 md:grid-cols-2">
+        {(items ?? []).map((item, index) => (
+          <li
+            key={item.name}
+            className="flex justify-between rounded-theme bg-surface p-gutter"
+            {...field(`items.${index}`)}
+          >
+            <span>{item.name}</span>
+            {item.price != null ? (
+              <span className="font-semibold">{formatPrice(item.price, locale)}</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Container>
+  );
+}
+```
+
+Props of a section of this type:
+
+```json
+{
+  "title": "Kaker",
+  "items": [{ "name": "Skillingsbolle", "price": 45 }, { "name": "Kanelsnurr", "price": 39 }]
+}
+```

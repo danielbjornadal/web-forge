@@ -13,8 +13,22 @@ import type {
 
 const seeded = validateSiteDocument(demoDocument({ home: "page-home", about: "page-about" }));
 if (!seeded.ok) throw new Error("The seeded document is invalid");
+const boardHtml =
+  '<section id="board"><a href="/om-oss">Om oss</a><img src="/_media/logo-svg/original" srcset="/_media/logo-svg/w480.webp 480w, /_media/logo-svg/w960.webp 960w" alt=""></section>';
 const document: SiteDocument = {
   ...seeded.document,
+  pages: seeded.document.pages.map((page) =>
+    page.path === "/"
+      ? {
+          ...page,
+          sections: [
+            ...page.sections,
+            { id: "board", type: "custom:board", props: {} },
+            { id: "unrendered", type: "custom:board", props: {} },
+          ],
+        }
+      : page,
+  ),
   media: [
     {
       id: "logo-svg",
@@ -23,6 +37,10 @@ const document: SiteDocument = {
       storageKey: "sites/site-1/media/logo-svg/original.svg",
     },
   ],
+  customSections: [
+    { slug: "board", name: "Board", fields: {}, css: "@layer utilities { .board {} }</style>" },
+  ],
+  rendered: { board: boardHtml },
 };
 
 const site = (id: string, status: RendererSite["status"]): RendererSite => ({
@@ -110,6 +128,39 @@ it.each<[string, string, string, number, Check?]>([
     "/",
     200,
     (r) => expect(r.headers.get("x-robots-tag")).toContain("noindex"),
+  ],
+  [
+    "a published page with the rendered HTML of its custom sections",
+    "bakeri.no",
+    "/",
+    200,
+    (_r, body) => {
+      expect(body).toContain(boardHtml);
+      expect(body).not.toContain('data-section-id="unrendered"');
+    },
+  ],
+  [
+    "a published page with the CSS of its custom section types",
+    "bakeri.no",
+    "/",
+    200,
+    (_r, body) => {
+      expect(body).toContain("<style>@layer utilities { .board {} }<\\/style></style>");
+    },
+  ],
+  [
+    "a draft page with the addresses of its custom sections under the preview prefix",
+    "preview.test",
+    `/_preview/${previewToken}/`,
+    200,
+    (_r, body) => {
+      const prefix = `/_preview/${previewToken}`;
+      expect(body).toContain(`<a href="${prefix}/om-oss">Om oss</a>`);
+      expect(body).toContain(
+        `srcset="${prefix}/_media/logo-svg/w480.webp 480w, ${prefix}/_media/logo-svg/w960.webp 960w"`,
+      );
+      expect(body).toContain('data-section-id="unrendered"');
+    },
   ],
   ["an unknown host", "unknown.test", "/", 404],
   ["an archived site", "closed.no", "/", 410],

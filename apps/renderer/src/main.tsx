@@ -37,7 +37,11 @@ const app = createApp({
   }),
   documents: {
     ...createDbDocuments(database.db, { cacheBytes: config.documentCacheBytes }),
-    ...createApiPreviewSource({ apiUrl: config.apiInternalUrl, logger }),
+    ...createApiPreviewSource({
+      apiUrl: config.apiInternalUrl,
+      logger,
+      timeoutMs: config.previewTimeoutMs,
+    }),
   },
   media: createS3MediaStore(s3, config.s3.bucket),
   assets,

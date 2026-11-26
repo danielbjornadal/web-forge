@@ -3,6 +3,7 @@ import type { Issue, Page, SiteDocument } from "@forge/schema";
 import { themeToCss } from "@forge/schema";
 import { messages, SitePage, type Template } from "@forge/sections";
 import { renderToStaticMarkup } from "react-dom/server";
+import { customSectionCss, customSectionMarker, insertCustomSections } from "./custom";
 import { fontFaceCss, fontStackCss } from "./fonts";
 import { cssForStyle, escapeHtml } from "./html";
 import { seoHead } from "./seo";
@@ -97,20 +98,26 @@ export function renderPage(input: PageRenderInput): string {
   const { document, page } = input;
   const context = createRenderContext(input);
   const issues = input.mode === "preview" ? (input.issues ?? []) : [];
-  const body = renderToStaticMarkup(
-    <RenderContext value={context}>
-      <SitePage
-        template={input.template}
-        document={document}
-        page={page}
-        banner={issues.length > 0 ? <PreviewBanner issues={issues} input={input} /> : undefined}
-      />
-    </RenderContext>,
+  const body = insertCustomSections(
+    renderToStaticMarkup(
+      <RenderContext value={context}>
+        <SitePage
+          template={input.template}
+          document={document}
+          page={page}
+          banner={issues.length > 0 ? <PreviewBanner issues={issues} input={input} /> : undefined}
+          customSection={(section) => customSectionMarker(document, section)}
+        />
+      </RenderContext>,
+    ),
+    document,
+    input.urls,
   );
   const theme = document.site.theme;
   const css = [themeToCss(theme), fontStackCss(theme), fontFaceCss(theme)].join("");
   const preview = input.mode === "preview";
   const studio = preview ? ` data-studio-origin="${escapeHtml(input.studioOrigin)}"` : "";
+  const customCss = customSectionCss(document, page);
   return [
     "<!doctype html>",
     `<html lang="${escapeHtml(document.site.locale)}"${studio}>`,
@@ -120,6 +127,7 @@ export function renderPage(input: PageRenderInput): string {
     seoHead({ document, page, urls: input.urls, noindex: input.noindex }),
     `<link rel="stylesheet" href="${escapeHtml(input.assets.stylesheet)}">`,
     `<style>${cssForStyle(css)}</style>`,
+    ...(customCss ? [`<style>${cssForStyle(customCss)}</style>`] : []),
     `<script src="${escapeHtml(input.assets.script)}" defer></script>`,
     ...(preview ? [`<script src="${escapeHtml(input.assets.previewScript)}" defer></script>`] : []),
     "</head>",

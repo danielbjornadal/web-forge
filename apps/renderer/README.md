@@ -55,17 +55,21 @@ Paths are case-sensitive. A request path leads, in this order, to the page with 
 
 Each page is a complete HTML document: `<html lang>` from the site's locale, the title through the site's title template, the description, a canonical link, Open Graph and Twitter tags with the social image, the favicon links, `LocalBusiness` JSON-LD from the business details on the home page, and the theme's CSS variables inline.
 
+### Custom sections
+
+A `custom:<slug>` section is output as the HTML the API had the sandbox render, from the document's `rendered` by section id, as it is: the API is its only writer, and the sandbox has sanitized it and wrapped it in the kit's `<section>`. The CSS of the custom section types the page uses, from their entries in `customSections`, goes into one `<style>` in the head, which cannot be closed from inside. A section without rendered HTML shows nothing on a published page.
+
 ## Draft preview
 
-The Studio and agents get a preview address from the content API: `http://<PREVIEW_HOST>/_preview/<token>/<path>`. For each request the renderer calls `GET ${API_INTERNAL_URL}/v1/preview/document` with `Authorization: Preview <token>`. The API answers `200 { siteId, document, issues }`, or `401` for a token that is invalid or expired, which the renderer answers with `404`. A failing API gives `503`. A draft is reused for three seconds per token.
+The Studio and agents get a preview address from the content API: `http://<PREVIEW_HOST>/_preview/<token>/<path>`. For each request the renderer calls `GET ${API_INTERNAL_URL}/v1/preview/document` with `Authorization: Preview <token>`. The API answers `200 { siteId, document, issues }`, or `401` for a token that is invalid or expired, which the renderer answers with `404`. A failing API, or one that does not answer within `RENDERER_PREVIEW_TIMEOUT_MS`, gives `503`. A draft is reused for three seconds per token.
 
 The preview renders the draft in preview mode:
 
 - Fields carry `data-field` and sections `data-section-id`, so a click in the Studio's frame can jump to the field.
 - `<html data-studio-origin>` holds `STUDIO_ORIGIN`, and the page loads the preview script (`src/client/preview.ts`), which does nothing outside a frame. Inside the Studio's frame a click inside a section posts `{ type: "forge:select", sectionId, field }` (the nearest `data-field`) to the parent frame instead of following links or buttons, forms are not submitted, and hovering outlines a section. The parent can send `{ type: "forge:highlight", sectionId }`, which outlines the section and scrolls to it when it is out of view, and `{ type: "forge:restore-scroll", y }`. The page posts `{ type: "forge:scroll", y }` as it scrolls. Messages go only to `STUDIO_ORIGIN` and are accepted only from the parent frame on that origin.
-- Page links, media addresses and redirects stay under `/_preview/<token>/`.
+- Page links, media addresses and redirects stay under `/_preview/<token>/`. In custom section HTML, every `href`, `src` and `srcset` address that starts with `/` (and not `//`) is put under the prefix as well, and page links among them keep `?template=`.
 - `?template=<id>` shows the draft in another template; page links keep the parameter. Unknown ids are ignored.
-- A banner lists the draft's problems when `issues` is not empty. A section whose props do not validate shows a notice instead of its content.
+- A banner lists the draft's problems when `issues` is not empty. A section whose props do not validate, or a custom section that did not render, shows a notice instead of its content.
 
 Preview answers carry `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` and `frame-ancestors` allowing `STUDIO_ORIGIN`. Logs show preview paths as `/_preview/[redacted]/…`, since the token grants access to the draft.
 
@@ -101,25 +105,26 @@ Fonts come from system font stacks behind each theme family. `fontFaceCss` in `s
 
 The renderer validates its variables at start-up and exits with a list of every one that is missing or invalid. An empty value counts as unset.
 
-| Variable                     | Default                 | Value                                                                                                          |
-| ---------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                   | `development`           | `development`, `test` or `production`; production makes canonical addresses `https` and refuses slug hostnames |
-| `LOG_LEVEL`                  | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                 |
-| `RENDERER_HOST`              | `0.0.0.0`               | Interface to listen on                                                                                         |
-| `RENDERER_PORT`              | `3200`                  | Port to listen on                                                                                              |
-| `DATABASE_URL`               | required                | Postgres URL of the renderer's read-only role                                                                  |
-| `S3_ENDPOINT`                | required                | URL of the S3 API                                                                                              |
-| `S3_REGION`                  | `us-east-1`             | Region                                                                                                         |
-| `S3_ACCESS_KEY_ID`           | required                | Access key                                                                                                     |
-| `S3_SECRET_ACCESS_KEY`       | required                | Secret key                                                                                                     |
-| `S3_BUCKET`                  | required                | The media bucket                                                                                               |
-| `S3_FORCE_PATH_STYLE`        | `true`                  | `true`, `false`, `1` or `0`                                                                                    |
-| `SITES_DOMAIN`               | `localhost`             | Domain under which preview-token and slug hostnames live                                                       |
-| `PREVIEW_HOST`               | `preview.localhost`     | Hostname of draft previews                                                                                     |
-| `RENDERER_SLUG_HOSTS`        | `false`                 | Serve `<slug>.<SITES_DOMAIN>`; development only                                                                |
-| `API_INTERNAL_URL`           | `http://localhost:3100` | Address of the content API for draft documents                                                                 |
-| `STUDIO_ORIGIN`              | `http://localhost:5173` | Origin allowed to frame previews                                                                               |
-| `RENDERER_DOCUMENT_CACHE_MB` | `64`                    | Size of the in-memory cache of published documents                                                             |
+| Variable                      | Default                 | Value                                                                                                               |
+| ----------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                    | `development`           | `development`, `test` or `production`; production makes canonical addresses `https` and refuses slug hostnames      |
+| `LOG_LEVEL`                   | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                      |
+| `RENDERER_HOST`               | `0.0.0.0`               | Interface to listen on                                                                                              |
+| `RENDERER_PORT`               | `3200`                  | Port to listen on                                                                                                   |
+| `DATABASE_URL`                | required                | Postgres URL of the renderer's read-only role                                                                       |
+| `S3_ENDPOINT`                 | required                | URL of the S3 API                                                                                                   |
+| `S3_REGION`                   | `us-east-1`             | Region                                                                                                              |
+| `S3_ACCESS_KEY_ID`            | required                | Access key                                                                                                          |
+| `S3_SECRET_ACCESS_KEY`        | required                | Secret key                                                                                                          |
+| `S3_BUCKET`                   | required                | The media bucket                                                                                                    |
+| `S3_FORCE_PATH_STYLE`         | `true`                  | `true`, `false`, `1` or `0`                                                                                         |
+| `SITES_DOMAIN`                | `localhost`             | Domain under which preview-token and slug hostnames live                                                            |
+| `PREVIEW_HOST`                | `preview.localhost`     | Hostname of draft previews                                                                                          |
+| `RENDERER_SLUG_HOSTS`         | `false`                 | Serve `<slug>.<SITES_DOMAIN>`; development only                                                                     |
+| `API_INTERNAL_URL`            | `http://localhost:3100` | Address of the content API for draft documents                                                                      |
+| `STUDIO_ORIGIN`               | `http://localhost:5173` | Origin allowed to frame previews                                                                                    |
+| `RENDERER_DOCUMENT_CACHE_MB`  | `64`                    | Size of the in-memory cache of published documents                                                                  |
+| `RENDERER_PREVIEW_TIMEOUT_MS` | `15000`                 | How long the renderer waits for a draft document, 1000–120000; longer than the API's 8 seconds of preview rendering |
 
 ## Tests
 

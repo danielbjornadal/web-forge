@@ -60,6 +60,7 @@ The API under `/v1` is how agents, the Studio and frontends build and read sites
 - **Sites**: create a site (with a home page at `/`), change its settings, archive it.
 - **Pages and sections**: create, edit, reorder and delete pages; add, edit, move, duplicate and remove the sections on a page. Section props are validated against their section type.
 - **Collections**: lists of structured items (such as menu items or team members) with a field list per collection, and their items in order.
+- **Custom sections**: section types of one site, written as TSX and rendered by the [sandbox](apps/sandbox/README.md), for content the built-in section types cannot express.
 - **Media**: upload files, or import them from a public address. Images are re-encoded without metadata and get resized copies.
 - **Publishing**: a publish validates the draft and stores it as the site's next numbered snapshot, which is what the site serves. The snapshots are the site's history; a rollback serves an earlier one again.
 - **Preview links**: signed, expiring links that show the current draft through the renderer.
@@ -123,16 +124,17 @@ npm run forge -w @forge/api -- <command>
 
 Every path below starts with `/v1/sites/:siteId`, except where a full path is given. The route modules in [`apps/api/src/routes/v1/`](apps/api/src/routes/v1/) and the input schemas in [`apps/api/src/services/`](apps/api/src/services/) hold the details.
 
-| Area        | Routes                                                                                                                                                                                                |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sites       | `GET /v1/sites`, `POST /v1/sites`, `GET` (the site), `PATCH /settings`, `POST /archive`, `GET /draft` (the assembled draft with its issues and `valid`)                                               |
-| Pages       | `GET /pages`, `POST /pages`, `POST /pages/reorder`, `GET`, `PATCH` and `DELETE /pages/:pageId` (the home page stays)                                                                                  |
-| Sections    | `POST /pages/:pageId/sections`, `PATCH /pages/:pageId/sections/:sectionId`, `POST …/:sectionId/move`, `POST …/:sectionId/duplicate`, `DELETE …/:sectionId?revision=<n>`                               |
-| Collections | `GET /collections`, `POST /collections`, `GET`, `PATCH` and `DELETE /collections/:collectionId`, `GET` and `POST …/:collectionId/items`, `POST …/items/reorder`, `PATCH` and `DELETE …/items/:itemId` |
-| Media       | `GET /media` (`?kind=`, `?limit=` up to 200, default 50, `?offset=`), `POST /media`, `POST /media/import`, `GET`, `PATCH` and `DELETE /media/:mediaId`, `GET /media/:mediaId/content`                 |
-| Publishing  | `POST /publish`, `GET /snapshots`, `GET /snapshots/:snapshotId` (with its document), `POST /rollback` with `{ "snapshotId" }`                                                                         |
-| Previews    | `POST /preview-links`; `GET /v1/preview/document` with `Authorization: Preview <token>`                                                                                                               |
-| Read API    | `GET /v1/content/sites/:siteId`, `GET /v1/content/sites/:siteId/collections/:slug`                                                                                                                    |
+| Area            | Routes                                                                                                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sites           | `GET /v1/sites`, `POST /v1/sites`, `GET` (the site), `PATCH /settings`, `POST /archive`, `GET /draft` (the assembled draft with its issues and `valid`)                                               |
+| Pages           | `GET /pages`, `POST /pages`, `POST /pages/reorder`, `GET`, `PATCH` and `DELETE /pages/:pageId` (the home page stays)                                                                                  |
+| Sections        | `POST /pages/:pageId/sections`, `PATCH /pages/:pageId/sections/:sectionId`, `POST …/:sectionId/move`, `POST …/:sectionId/duplicate`, `DELETE …/:sectionId?revision=<n>`                               |
+| Collections     | `GET /collections`, `POST /collections`, `GET`, `PATCH` and `DELETE /collections/:collectionId`, `GET` and `POST …/:collectionId/items`, `POST …/items/reorder`, `PATCH` and `DELETE …/items/:itemId` |
+| Custom sections | `GET /custom-sections`, `GET`, `PUT` and `DELETE /custom-sections/:slug`                                                                                                                              |
+| Media           | `GET /media` (`?kind=`, `?limit=` up to 200, default 50, `?offset=`), `POST /media`, `POST /media/import`, `GET`, `PATCH` and `DELETE /media/:mediaId`, `GET /media/:mediaId/content`                 |
+| Publishing      | `POST /publish`, `GET /snapshots`, `GET /snapshots/:snapshotId` (with its document), `POST /rollback` with `{ "snapshotId" }`                                                                         |
+| Previews        | `POST /preview-links`; `GET /v1/preview/document` with `Authorization: Preview <token>`                                                                                                               |
+| Read API        | `GET /v1/content/sites/:siteId`, `GET /v1/content/sites/:siteId/collections/:slug`                                                                                                                    |
 
 **Concurrent edits.** Each page has a `revision` and each site a `draftRevision`. A change to a page or its sections sends the page's `revision` it read (`?revision=` when removing a section), and `PATCH /settings` sends the site's `draftRevision`. When someone changed it in between, the answer is `409 revision_conflict` with `details.currentRevision`: read again and reapply.
 
@@ -148,9 +150,19 @@ Every path below starts with `/v1/sites/:siteId`, except where a full path is gi
 - **Import by URL.** Only `http` and `https` addresses without credentials, on port 80, 443 or one of `MEDIA_FETCH_ALLOWED_PORTS`. The address, each of at most 3 redirects and every address its host resolves to must be public (no private, loopback or link-local ranges), and the whole download must finish within `MEDIA_FETCH_TIMEOUT_MS`. A refused address answers `422 url_not_allowed` with `details.reason`; a failed download `502 fetch_failed`.
 - **Deleting.** Media that pages, settings, collection items or the published snapshot still use answers `409 media_in_use` with `details.usages`.
 
+#### Custom sections
+
+A custom section is a section type of one site: a TSX component with a field list, which pages use as `custom:<slug>` like a built-in type. It is meant for content no built-in type and variant can express. The API compiles it with the [sandbox](apps/sandbox/README.md) when it is saved, and has the sandbox render every section of the type to static HTML for previews and publishing; no code of it reaches a browser. Without `SANDBOX_TOKEN` saving answers `503 sandbox_not_configured`, and every placed custom section is a draft issue.
+
+- **Saving.** `PUT /custom-sections/:slug` takes `{ "name", "fields", "source", "revision"? }`: a field list as a collection's, and the source of at most 64 KB. It answers `201` for a new section and `200` for a replaced one, with `{ customSection, propsType, sampleHtmlLength, warnings, instanceIssues }`. Replacing a section sends the `revision` it read; a stale or missing one answers `409 revision_conflict` with `details.currentRevision`. A new slug sends none. A source the sandbox refuses answers `422 invalid_custom_section` with `details.diagnostics` as the sandbox gives them: `{ stage, message, line?, column?, code? }`. Saving stores the source, fields, compiled bundle and CSS and bumps the revision.
+- **Changing fields** keeps the placed sections. `instanceIssues` lists the ones whose props no longer fit (`{ pageId, pagePath, sectionId, issues }`), and the draft reports them until they are fixed.
+- **Reading.** `GET /custom-sections` lists the site's custom sections without their source; `GET /custom-sections/:slug` adds the `source` and the `usages`, the page sections of the type.
+- **Deleting.** `DELETE /custom-sections/:slug` answers `204`, or `409 custom_section_in_use` with `details.usages` while a page uses it.
+- **Rendering.** `GET /draft` and publishing render the draft's custom sections as published, the preview document in preview mode, 50 to a sandbox request. Each render gets the site's locale, the section's page path, today's date in Norway with midnight of that day as its render time, and the pages and media its props refer to. The HTML goes into the document's `rendered`, by section id, and each type's CSS into its entry of `customSections`; the renderer outputs both as they are. Renders are cached in memory by bundle, props and context, so repeated previews of an unchanged draft do not reach the sandbox. A section that cannot be rendered is the issue `custom_render_failed` at the section's path, with the sandbox's code as `reason` (`runtime_error`, `timeout`, `sandbox_busy` …). A preview spends at most 8 seconds rendering, so it answers within the renderer's preview timeout; sections not rendered by then have the reason `timeout` and show a notice in the preview. HTML beyond 32 M characters in total is left out, with the issue `document_too_large` at each section left out.
+
 #### Publishing and history
 
-`GET /draft` assembles the draft and lists its issues. `POST /publish` refuses a draft with issues with `422 invalid_document` and `details.issues`; otherwise it stores the draft as the next snapshot, makes it the published one and answers `201` with the snapshot. `GET /snapshots` lists the snapshots newest first, marking the published one. `POST /rollback` publishes an earlier snapshot of the same site again and leaves the draft as it is.
+`GET /draft` assembles the draft, renders its custom sections and lists its issues. `POST /publish` refuses a draft with issues, including custom sections that fail to render, with `422 invalid_document` and `details.issues`; otherwise it stores the draft as the next snapshot, makes it the published one and answers `201` with the snapshot. It renders the draft's custom sections without holding up edits; when the draft changes meanwhile, it reads and renders it once more, and when it changes again, it answers `409 draft_changed`: publish again. `GET /snapshots` lists the snapshots newest first, marking the published one. `POST /rollback` publishes an earlier snapshot of the same site again and leaves the draft as it is.
 
 #### Preview links
 
@@ -176,8 +188,10 @@ Every error answers `{ "error": { "code", "message", "details"? } }`. Clients br
 | `invite_email_mismatch`  | 403    | The invitation is for another e-mail address                                                                                                                 |
 | `not_found`              | 404    | No such route or resource, or one the key or person may not see                                                                                              |
 | `conflict`               | 409    | A slug or page path is taken, the home page cannot be deleted, a page holds 100 sections, or an invited address is already a member                          |
-| `revision_conflict`      | 409    | The page or site changed since it was read; `details.currentRevision`                                                                                        |
+| `revision_conflict`      | 409    | The page, site or custom section changed since it was read; `details.currentRevision`                                                                        |
+| `draft_changed`          | 409    | The draft kept changing while it was being published; publish again                                                                                          |
 | `media_in_use`           | 409    | The media is still used; `details.usages`                                                                                                                    |
+| `custom_section_in_use`  | 409    | Pages still use the custom section; `details.usages`                                                                                                         |
 | `last_owner`             | 409    | The change would leave the site without an owner                                                                                                             |
 | `claim_used`             | 410    | The claim link has been used or revoked                                                                                                                      |
 | `claim_expired`          | 410    | The claim link has expired                                                                                                                                   |
@@ -188,9 +202,13 @@ Every error answers `{ "error": { "code", "message", "details"? } }`. Clients br
 | `invalid_props`          | 422    | Section props, a header, a footer or item data break their type; `details.issues`                                                                            |
 | `invalid_document`       | 422    | The draft has issues that block publishing; `details.issues`                                                                                                 |
 | `url_not_allowed`        | 422    | An import address is refused; `details.reason`                                                                                                               |
+| `invalid_custom_section` | 422    | The sandbox does not compile the custom section; `details.diagnostics`                                                                                       |
 | `internal_error`         | 500    | An unexpected failure, logged with the request id                                                                                                            |
 | `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out                                                                       |
 | `auth_not_configured`    | 503    | Sign-in with Google is requested but no Google client is configured                                                                                          |
+| `sandbox_not_configured` | 503    | A custom section is saved but the API has no `SANDBOX_TOKEN`                                                                                                 |
+| `sandbox_busy`           | 503    | The sandbox is busy; `details.retryAfterSeconds`                                                                                                             |
+| `sandbox_unavailable`    | 503    | The sandbox did not answer, or refused the request                                                                                                           |
 
 ## MCP server
 
@@ -215,17 +233,20 @@ The API serves an MCP server at `POST /mcp` (Streamable HTTP, stateless: no sess
 
 ### Tools
 
-| Area        | Tools                                                                                                                                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discovery   | `forge_get_guide`, `forge_list_templates`, `forge_list_section_types`, `forge_get_section_type`                                                                                                                     |
-| Sites       | `forge_list_sites`, `forge_create_site`, `forge_get_site`, `forge_update_site_settings`, `forge_archive_site`                                                                                                       |
-| Pages       | `forge_create_page`, `forge_get_page`, `forge_update_page`, `forge_delete_page`, `forge_reorder_pages`                                                                                                              |
-| Sections    | `forge_set_page_sections`, `forge_add_section`, `forge_update_section`, `forge_move_section`, `forge_duplicate_section`, `forge_remove_section`                                                                     |
-| Collections | `forge_list_collections`, `forge_create_collection`, `forge_update_collection`, `forge_delete_collection`, `forge_list_items`, `forge_create_item`, `forge_update_item`, `forge_delete_item`, `forge_reorder_items` |
-| Media       | `forge_import_media`, `forge_upload_media`, `forge_list_media`, `forge_update_media`, `forge_delete_media`                                                                                                          |
-| Publishing  | `forge_validate_site`, `forge_create_preview_link`, `forge_screenshot_page`, `forge_publish_site`, `forge_list_snapshots`, `forge_rollback_site`, `forge_create_claim_link`                                         |
+| Area            | Tools                                                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discovery       | `forge_get_guide`, `forge_list_templates`, `forge_list_section_types`, `forge_get_section_type`                                                                                                                     |
+| Sites           | `forge_list_sites`, `forge_create_site`, `forge_get_site`, `forge_update_site_settings`, `forge_archive_site`                                                                                                       |
+| Pages           | `forge_create_page`, `forge_get_page`, `forge_update_page`, `forge_delete_page`, `forge_reorder_pages`                                                                                                              |
+| Sections        | `forge_set_page_sections`, `forge_add_section`, `forge_update_section`, `forge_move_section`, `forge_duplicate_section`, `forge_remove_section`                                                                     |
+| Collections     | `forge_list_collections`, `forge_create_collection`, `forge_update_collection`, `forge_delete_collection`, `forge_list_items`, `forge_create_item`, `forge_update_item`, `forge_delete_item`, `forge_reorder_items` |
+| Custom sections | `forge_get_custom_section_guide`, `forge_list_custom_sections`, `forge_get_custom_section`, `forge_save_custom_section`, `forge_delete_custom_section`                                                              |
+| Media           | `forge_import_media`, `forge_upload_media`, `forge_list_media`, `forge_update_media`, `forge_delete_media`                                                                                                          |
+| Publishing      | `forge_validate_site`, `forge_create_preview_link`, `forge_screenshot_page`, `forge_publish_site`, `forge_list_snapshots`, `forge_rollback_site`, `forge_create_claim_link`                                         |
 
-The discovery tools work with any key. The tools that list, get or validate need `sites:read`; creating and changing sites, pages, sections, collections and items, preview links and screenshots need `sites:write`; importing, uploading, changing and deleting media `media:write`; publishing and rolling back `publish`; archiving a site and creating claim links `workspace:admin`. A refused call is a tool error whose text is the JSON `{ code, message, details?, hint? }`, with the codes of [Errors](#errors) and a `hint` that tells the agent what to do next.
+The discovery tools and `forge_get_custom_section_guide` work with any key; `forge_get_section_type` for a `custom:<slug>` type takes the `siteId` and needs `sites:read`. The tools that list, get or validate need `sites:read`; creating and changing sites, pages, sections, collections and items, custom sections, preview links and screenshots need `sites:write`; importing, uploading, changing and deleting media `media:write`; publishing and rolling back `publish`; archiving a site and creating claim links `workspace:admin`. A refused call is a tool error whose text is the JSON `{ code, message, details?, hint? }`, with the codes of [Errors](#errors) and a `hint` that tells the agent what to do next.
+
+An agent places a custom section with the section tools and the type `custom:<slug>`. `forge_get_custom_section_guide` is the guide to writing one: the source rules, the `@forge/kit` exports, styling, limits and the diagnostics. `forge_save_custom_section` answers a source that does not compile as a tool error `invalid_custom_section` with the diagnostics, so the agent can fix its code and save again.
 
 `forge_screenshot_page` exists only when `SCREENSHOT_TOKEN` is set. It needs the [screenshot service](#screenshot-service) at `SCREENSHOT_URL`, with the same token, and the renderer serving previews at `SCREENSHOT_PREVIEW_BASE_URL` (or `PREVIEW_BASE_URL`), which the service's `SCREENSHOT_ALLOWED_PREFIXES` must allow.
 
@@ -367,10 +388,12 @@ The databases are created when the Postgres volume is first created (`docker/pos
 | `SCREENSHOT_URL`              | `http://localhost:3400`                                 | API                                       | Address of the screenshot service                                                                                                                                         |
 | `SCREENSHOT_TOKEN`            | unset                                                   | API, screenshot service                   | Bearer token of the screenshot service, at least 32 characters; unset, the API offers no `forge_screenshot_page`                                                          |
 | `SCREENSHOT_PREVIEW_BASE_URL` | `PREVIEW_BASE_URL`                                      | API                                       | The renderer's preview address as the screenshot service reaches it                                                                                                       |
+| `SANDBOX_URL`                 | `http://localhost:3300`                                 | API                                       | Address of the [custom-section sandbox](apps/sandbox/README.md)                                                                                                           |
+| `SANDBOX_TOKEN`               | unset                                                   | API, sandbox                              | Bearer token of the sandbox, at least 32 characters; unset, the API cannot save or render [custom sections](#custom-sections)                                             |
 
 Some values are accepted only with a given `NODE_ENV`:
 
-- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET`, `SESSION_SECRET` and `SCREENSHOT_TOKEN` by the API, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
+- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET`, `SESSION_SECRET`, `SCREENSHOT_TOKEN` and `SANDBOX_TOKEN` by the API, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
 - **`PREVIEW_SIGNING_SECRET`.** Keep it in the API's secrets only; changing it invalidates every preview link.
 - **`MEDIA_FETCH_ALLOW_PRIVATE`.** `true` is accepted only with `NODE_ENV=test`, so the API never fetches private addresses in development or production.
 - **`AUTH_DEV_LOGIN`.** `true` is accepted only with `NODE_ENV=development`, so sign-in without Google never reaches a test or production deployment.

@@ -6,28 +6,30 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
+  fakeSandbox,
   seedWorkspace,
   testAuth,
   testServices,
 } from "../../test/support";
 import { createApp } from "../app";
 import { createApiKey } from "../auth/api-keys";
+import { createRenderCache } from "../services/custom-render";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let secret: string;
 
-const app = () =>
+const app = (services = testServices(db)) =>
   createApp({
     logger: pino({ level: "silent" }),
     readiness: {},
-    services: testServices(db),
+    services,
     auth: testAuth(),
     mcp: { allowedHosts: ["localhost"], sitesBaseUrl: "http://localhost:3200", screenshot: null },
   });
 
 /** An MCP client that reaches the app in process, as a key holder on localhost. */
-async function connect(key: string) {
-  const forge = app();
+async function connect(key: string, services = testServices(db)) {
+  const forge = app(services);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
@@ -101,5 +103,26 @@ it("lists the tools and builds a site through them", async () => {
     code: "invalid_props",
     details: { issues: [expect.objectContaining({ path: ["section", "props", "heading"] })] },
   });
+  await client.close();
+});
+
+it("answers a custom section that does not compile with the sandbox's diagnostics", async () => {
+  const sandbox = fakeSandbox();
+  const diagnostics = [{ stage: "imports" as const, message: "Import of fs", line: 1, column: 16 }];
+  sandbox.compile.mockResolvedValue({ ok: false, diagnostics });
+  const client = await connect(
+    secret,
+    testServices(db, { customSections: { sandbox, cache: createRenderCache() } }),
+  );
+  const created = await call<Created>(client, "forge_create_site", { name: "Bakeriet" });
+
+  const refused = await call<{ error: unknown }>(client, "forge_save_custom_section", {
+    siteId: created.site.id,
+    slug: "board",
+    name: "Board",
+    fields: { title: { kind: "text", label: "Title" } },
+    source: 'import fs from "fs";',
+  });
+  expect(refused.error).toMatchObject({ code: "invalid_custom_section", details: { diagnostics } });
   await client.close();
 });

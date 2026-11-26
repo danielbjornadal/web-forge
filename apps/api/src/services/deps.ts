@@ -1,5 +1,6 @@
 import type { Database } from "@forge/db";
 import type { Logger } from "../logger";
+import type { CustomSectionRuntime } from "./custom-render";
 import type { UrlFetchTransport } from "./media/fetch-url";
 import type { MediaStorage } from "./media/storage";
 
@@ -42,6 +43,8 @@ export type ServiceDeps = {
   /** The Studio, where claim links lead: `<url>/claim/<token>`. */
   studio: { url: string };
   media: MediaSettings;
+  /** The custom-section sandbox and the cache of its renders. */
+  customSections: CustomSectionRuntime;
   /** DNS and HTTP used by imports by URL; tests replace them. */
   fetchTransport?: UrlFetchTransport;
 };

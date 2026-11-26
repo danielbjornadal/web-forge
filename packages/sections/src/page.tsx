@@ -26,14 +26,30 @@ function SectionProblem({ section, detail }: { section: Section; detail: string 
   );
 }
 
+/** What stands for a custom section on the page; null when it has nothing to show. */
+export type CustomSectionRenderer = (section: Section) => ReactNode | null;
+
 /**
  * One section of a page with its template's component. Props are parsed against
- * the section type first, so defaults are filled in; a section that does not
- * parse, or a custom section, renders a notice in preview and nothing when published.
+ * the section type first, so defaults are filled in; a section that does not parse
+ * renders a notice in preview and nothing when published. A custom section is what
+ * `customSection` returns for it, or the same notice when that is null.
  */
-export function SectionView({ template, section }: { template: Template; section: Section }) {
+export function SectionView({
+  template,
+  section,
+  customSection,
+}: {
+  template: Template;
+  section: Section;
+  customSection?: CustomSectionRenderer | undefined;
+}) {
   if (!isSectionType(section.type))
-    return <SectionProblem section={section} detail="custom sections render when published" />;
+    return (
+      customSection?.(section) ?? (
+        <SectionProblem section={section} detail="the custom section did not render" />
+      )
+    );
   const type: SectionType = section.type;
   const parsed = sectionPropsSchema(type).safeParse(section.props);
   if (!parsed.success) {
@@ -61,10 +77,12 @@ export type SitePageProps = {
   page: Page;
   /** Shown above the header, such as the preview's list of problems. */
   banner?: ReactNode;
+  /** The output of each custom section, such as a marker the caller replaces with its HTML. */
+  customSection?: CustomSectionRenderer;
 };
 
 /** The body of a page: the template's Layout with the site's header and footer around the page's sections. */
-export function SitePage({ template, document, page, banner }: SitePageProps) {
+export function SitePage({ template, document, page, banner, customSection }: SitePageProps) {
   const { header, footer } = document.site;
   const { Layout } = template;
   return (
@@ -74,7 +92,12 @@ export function SitePage({ template, document, page, banner }: SitePageProps) {
       footer={footer && <SectionView template={template} section={footer} />}
     >
       {page.sections.map((section) => (
-        <SectionView key={section.id} template={template} section={section} />
+        <SectionView
+          key={section.id}
+          template={template}
+          section={section}
+          customSection={customSection}
+        />
       ))}
     </Layout>
   );

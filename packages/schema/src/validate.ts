@@ -18,9 +18,19 @@ export type IssueCode =
   | "invalid_item_data"
   | "dangling_page_link"
   | "dangling_media_ref"
-  | "dangling_collection_ref";
+  | "dangling_collection_ref"
+  /** A custom section could not be rendered; `reason` holds the sandbox's code. */
+  | "custom_render_failed"
+  /** The document is larger than a site document may be, such as the rendered custom sections. */
+  | "document_too_large";
 
-export type Issue = { path: IssuePath; code: IssueCode; message: string };
+export type Issue = {
+  path: IssuePath;
+  code: IssueCode;
+  message: string;
+  /** A machine-readable cause, such as the sandbox's render error code (`runtime_error`). */
+  reason?: string;
+};
 
 export type SiteDocumentValidation =
   | { ok: true; document: SiteDocument; issues: [] }

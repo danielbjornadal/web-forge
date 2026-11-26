@@ -6,7 +6,7 @@
 export { mapEmbedUrl, videoEmbedUrl } from "./embeds";
 export { SiteLayout } from "./layout";
 export { type Messages, messages } from "./messages";
-export { SectionView, SitePage, type SitePageProps } from "./page";
+export { type CustomSectionRenderer, SectionView, SitePage, type SitePageProps } from "./page";
 export { classicStyle, modernStyle, type TemplateStyle, useTemplateStyle } from "./style";
 export {
   builtInSections,

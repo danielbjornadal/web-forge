@@ -5,8 +5,10 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
+import { createRenderCache } from "./services/custom-render";
 import { knownTemplates, systemClock } from "./services/deps";
 import { s3MediaStorage } from "./services/media/storage";
+import { createSandboxClient } from "./services/sandbox";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -30,6 +32,10 @@ const app = createApp({
     preview: config.preview,
     studio: config.studio,
     media: config.media,
+    customSections: {
+      sandbox: config.sandbox ? createSandboxClient(config.sandbox, { logger }) : null,
+      cache: createRenderCache(),
+    },
   },
   auth: config.auth,
   ...(config.studio.distDir ? { studioDistDir: config.studio.distDir } : {}),
@@ -47,6 +53,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       port: info.port,
       mcp: config.mcp.publicUrl,
       screenshots: config.screenshot !== null,
+      customSections: config.sandbox !== null,
       googleSignIn: config.auth.google !== null,
       devLogin: config.auth.devLogin,
       studio: config.studio.distDir,

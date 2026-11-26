@@ -270,9 +270,30 @@ export const customSectionDefSchema = z.strictObject({
   slug: slugSchema,
   name: z.string().min(1).max(80),
   fields: fieldsDescriptorSchema,
+  /** The utilities the section's markup uses, built by the sandbox: one `@layer utilities` block. */
+  css: z
+    .string()
+    .max(64 * 1024)
+    .optional(),
 });
 
 export type CustomSectionDef = z.infer<typeof customSectionDefSchema>;
+
+export const MAX_RENDERED_SECTION_LENGTH = 512 * 1024;
+export const MAX_RENDERED_TOTAL_LENGTH = 32 * 1024 * 1024;
+
+/**
+ * The final HTML of every `custom:<slug>` section, by section id, as the sandbox
+ * rendered and sanitized it. Only the API writes it; the renderer outputs it as it is.
+ */
+export const renderedSectionsSchema = z
+  .record(sectionIdSchema, z.string().max(MAX_RENDERED_SECTION_LENGTH))
+  .refine(
+    (rendered) =>
+      Object.values(rendered).reduce((sum, html) => sum + html.length, 0) <=
+      MAX_RENDERED_TOTAL_LENGTH,
+    { message: `The rendered sections exceed ${MAX_RENDERED_TOTAL_LENGTH} characters in total` },
+  );
 
 /** Everything needed to render a site: what a snapshot stores and the renderer reads. */
 export const siteDocumentSchema = z.strictObject({
@@ -282,6 +303,7 @@ export const siteDocumentSchema = z.strictObject({
   items: z.array(collectionItemSchema).max(10_000),
   media: z.array(mediaRefSchema).max(10_000),
   customSections: z.array(customSectionDefSchema).max(100),
+  rendered: renderedSectionsSchema.optional(),
 });
 
 export type SiteDocument = z.infer<typeof siteDocumentSchema>;

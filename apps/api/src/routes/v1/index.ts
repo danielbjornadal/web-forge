@@ -5,6 +5,7 @@ import type { AppEnv } from "../../env";
 import type { ServiceDeps } from "../../services/deps";
 import { collectionRoutes } from "./collections";
 import { contentRoutes } from "./content";
+import { customSectionRoutes } from "./custom-sections";
 import { requestBodyLimit } from "./http";
 import { mediaRoutes } from "./media";
 import { memberRoutes } from "./members";
@@ -34,6 +35,7 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
   app.route("/", siteRoutes(deps));
   app.route("/", pageRoutes(deps));
   app.route("/", collectionRoutes(deps));
+  app.route("/", customSectionRoutes(deps));
   app.route("/", mediaRoutes(deps));
   app.route("/", contentRoutes(deps));
   return app;

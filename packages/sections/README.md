@@ -6,7 +6,7 @@
 
 Each type in `sectionTypes` of `@forge/schema` has a component in `src/sections/`. It receives `{ id, variant, props }`: the section's id, its variant (the type's first variant when the section names none) and its props, parsed with the field defaults filled in. Components render semantic markup, fall back to the site's business details where a field is empty, and mark fields with `field()` for the Studio.
 
-`SitePage` parses every section's props before rendering it. A section whose props do not validate, or a custom section, renders a notice in preview and nothing when published.
+`SitePage` parses every section's props before rendering it. A section whose props do not validate renders a notice in preview and nothing when published. A custom section renders what the `customSection` prop returns for it (the renderer's marker for its HTML), or that notice when it returns null.
 
 ## Templates
 

@@ -18,7 +18,9 @@ export const errorStatus = {
   method_not_allowed: 405,
   conflict: 409,
   revision_conflict: 409,
+  draft_changed: 409,
   media_in_use: 409,
+  custom_section_in_use: 409,
   last_owner: 409,
   claim_expired: 410,
   claim_used: 410,
@@ -29,10 +31,14 @@ export const errorStatus = {
   invalid_props: 422,
   invalid_document: 422,
   url_not_allowed: 422,
+  invalid_custom_section: 422,
   rate_limited: 429,
   internal_error: 500,
   fetch_failed: 502,
   auth_not_configured: 503,
+  sandbox_not_configured: 503,
+  sandbox_busy: 503,
+  sandbox_unavailable: 503,
 } as const satisfies Record<string, ContentfulStatusCode>;
 
 export type ErrorCode = keyof typeof errorStatus;

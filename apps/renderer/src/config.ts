@@ -34,6 +34,7 @@ const schema = z
       .default("http://localhost:5173")
       .transform((value) => new URL(value).origin),
     RENDERER_DOCUMENT_CACHE_MB: z.coerce.number().int().min(1).max(4096).default(64),
+    RENDERER_PREVIEW_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
   })
   .superRefine((c, ctx) => {
     if (c.RENDERER_SLUG_HOSTS && c.NODE_ENV === "production")
@@ -68,5 +69,6 @@ export function loadRendererConfig(source?: Record<string, string | undefined>) 
     apiInternalUrl: c.API_INTERNAL_URL.replace(/\/+$/, ""),
     studioOrigin: c.STUDIO_ORIGIN,
     documentCacheBytes: c.RENDERER_DOCUMENT_CACHE_MB * 1024 * 1024,
+    previewTimeoutMs: c.RENDERER_PREVIEW_TIMEOUT_MS,
   };
 }

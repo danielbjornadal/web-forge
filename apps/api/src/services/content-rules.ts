@@ -2,6 +2,8 @@ import { and, collections, customSections, eq, inArray, media, pages } from "@fo
 import {
   collectReferences,
   type Fields,
+  type FieldsDescriptor,
+  fieldsDescriptorSchema,
   fieldsSchema,
   type Issue,
   type IssueCode,
@@ -33,6 +35,20 @@ function zodIssues(error: z.ZodError, code: IssueCode, prefix: IssuePath): Issue
     code,
     message: issue.message,
   }));
+}
+
+/** Parses a field list of a collection or a custom section; issues are reported under `fields`. */
+export function parseFields(input: unknown): FieldsDescriptor {
+  const parsed = fieldsDescriptorSchema.safeParse(input);
+  if (parsed.success) return parsed.data;
+  throw new AppError(
+    "validation_failed",
+    "The field list is invalid",
+    parsed.error.issues.map((issue) => ({
+      path: ["fields", ...issue.path.map(String)],
+      message: issue.message,
+    })),
+  );
 }
 
 /** Throws `invalid_props` (422) with the issues, when there are any. */

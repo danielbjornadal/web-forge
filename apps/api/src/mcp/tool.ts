@@ -81,7 +81,18 @@ const hints: Partial<Record<string, string>> = {
   invalid_document:
     "The draft has issues: forge_validate_site lists them by page and section. Fix them, then publish again.",
   revision_conflict:
-    "The content changed since you read it. Read it again (forge_get_page for a page, forge_get_site for the site), reapply your change and send details.currentRevision.",
+    "The content changed since you read it. Read it again (forge_get_page for a page, forge_get_site for the site, forge_get_custom_section for a custom section), reapply your change and send details.currentRevision.",
+  draft_changed:
+    "The draft kept changing while it was being published. Call forge_publish_site again once the other changes are done.",
+  invalid_custom_section:
+    "Fix the source at each diagnostic's line and column (stage names the check that failed; forge_get_custom_section_guide explains them) and save again.",
+  custom_section_in_use:
+    "details.usages lists the sections that use it. Remove them with forge_remove_section first.",
+  sandbox_not_configured:
+    "This installation cannot compile or render custom sections. Build the content with built-in section types instead.",
+  sandbox_busy:
+    "The custom-section sandbox is busy. Wait details.retryAfterSeconds seconds and try again.",
+  sandbox_unavailable: "The custom-section sandbox did not answer. Try again in a minute.",
   not_found:
     "Check the id. forge_list_sites lists your sites; forge_get_site lists a site's pages; the list tools give the other ids.",
   conflict: "Pick another slug or path, or change the existing one instead.",

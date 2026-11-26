@@ -11,13 +11,13 @@ import {
   max,
   sql,
 } from "@forge/db";
-import { collectionSchema, type FieldsDescriptor, fieldsDescriptorSchema } from "@forge/schema";
+import { collectionSchema } from "@forge/schema";
 import { z } from "zod";
 import { authorizeSite } from "../auth/authorize";
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
-import { itemDataIssues, throwIfIssues } from "./content-rules";
+import { itemDataIssues, parseFields, throwIfIssues } from "./content-rules";
 import { type DbOrTx, isUuid, pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 import { touchDraft } from "./draft";
@@ -60,20 +60,6 @@ function itemView(row: CollectionItemRow): ItemView {
     position: row.position,
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-/** Parses a field list; issues are reported under `fields`. */
-function parseFields(input: unknown): FieldsDescriptor {
-  const parsed = fieldsDescriptorSchema.safeParse(input);
-  if (parsed.success) return parsed.data;
-  throw new AppError(
-    "validation_failed",
-    "The field list is invalid",
-    parsed.error.issues.map((issue) => ({
-      path: ["fields", ...issue.path.map(String)],
-      message: issue.message,
-    })),
-  );
 }
 
 const collectionNotFound = () => new AppError("not_found", "Collection not found");

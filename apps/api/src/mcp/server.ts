@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authoringGuide } from "./guide";
 import type { ToolContext } from "./tool";
 import { registerCollectionTools } from "./tools/collections";
+import { registerCustomSectionTools } from "./tools/custom-sections";
 import { registerDiscoveryTools } from "./tools/discovery";
 import { registerMediaTools } from "./tools/media";
 import { registerPageTools } from "./tools/pages";
@@ -37,6 +38,7 @@ export function createForgeMcpServer(ctx: ToolContext): McpServer {
   registerSiteTools(server, ctx);
   registerPageTools(server, ctx);
   registerCollectionTools(server, ctx);
+  registerCustomSectionTools(server, ctx);
   registerMediaTools(server, ctx);
   registerPublishingTools(server, ctx);
 
