@@ -17,6 +17,8 @@ import type {
   SiteRole,
   SiteView,
   SnapshotSummary,
+  Submission,
+  SubmissionStatus,
 } from "./types";
 
 const site = (siteId: string) => `/v1/sites/${encodeURIComponent(siteId)}`;
@@ -231,6 +233,21 @@ export const api = {
     request<unknown>(`${site(siteId)}/members/${enc(userId)}`, { method: "PATCH", body: { role } }),
   removeMember: (siteId: string, userId: string) =>
     request<void>(`${site(siteId)}/members/${enc(userId)}`, { method: "DELETE" }),
+
+  listSubmissions: (
+    siteId: string,
+    query: { status?: SubmissionStatus; limit?: number; offset?: number } = {},
+  ) =>
+    request<{ items: Submission[]; total: number }>(`${site(siteId)}/form-submissions`, {
+      query,
+    }),
+  updateSubmission: (siteId: string, submissionId: string, status: SubmissionStatus) =>
+    request<{ submission: Submission }>(`${site(siteId)}/form-submissions/${enc(submissionId)}`, {
+      method: "PATCH",
+      body: { status },
+    }).then((r) => r.submission),
+  deleteSubmission: (siteId: string, submissionId: string) =>
+    request<void>(`${site(siteId)}/form-submissions/${enc(submissionId)}`, { method: "DELETE" }),
 };
 
 export type Api = typeof api;

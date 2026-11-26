@@ -34,26 +34,27 @@ Vite reads it at build time from `apps/studio/.env*` or the environment, so set 
 npm run build -w @forge/studio
 ```
 
-writes the app to `apps/studio/dist/`. The API serves it when `STUDIO_DIST_DIR` points at that directory (see [Studio and sign-in](../../README.md#studio-and-sign-in) in the main README): files of the build, hashed files under `/assets/` cached for a year, and `index.html` for every other `GET` outside `/v1`, `/auth`, `/mcp`, `/healthz` and `/readyz`, so the Studio's own router takes over. Its Content-Security-Policy allows frames from the origin of the API's `PREVIEW_BASE_URL` only.
+writes the app to `apps/studio/dist/`. The API serves it when `STUDIO_DIST_DIR` points at that directory (see [Studio and sign-in](../../README.md#studio-and-sign-in) in the main README): files of the build, hashed files under `/assets/` cached for a year, and `index.html` for every other `GET` outside `/v1`, `/auth`, `/mcp`, `/internal`, `/healthz` and `/readyz`, so the Studio's own router takes over. Its Content-Security-Policy allows frames from the origin of the API's `PREVIEW_BASE_URL` only.
 
 When the API serves the Studio, `STUDIO_URL` on the API and `STUDIO_ORIGIN` on the renderer are the API's public address.
 
 ## Screens
 
-| Path                          | Screen                                                                                                                     |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `/sign-in`                    | Sign in with Google, and the development sign-in form in development builds                                                |
-| `/claim/<token>`              | Takes over a site from a claim link                                                                                        |
-| `/invite/<token>`             | Accepts an invitation to a site                                                                                            |
-| `/`                           | The signed-in person's sites, with their status and last publish; platform administrators can also open any site by its id |
-| `/sites/<id>/edit[/<pageId>]` | The editor: a page's sections, the header and footer, and the preview at desktop or mobile width                           |
-| `/sites/<id>/pages`           | Adds, renames, reorders and deletes pages; address, search description and `noindex` per page                              |
-| `/sites/<id>/media`           | The media library: upload, fetch from an address, descriptions, file names, deletion of files nothing uses                 |
-| `/sites/<id>/collections`     | Collections, their fields and their items                                                                                  |
-| `/sites/<id>/design`          | Template (with a preview of the draft in each template), colours with a WCAG AA contrast check, fonts, corners and spacing |
-| `/sites/<id>/settings`        | Site name and language, business details, social profiles, opening hours with exceptions, search and sharing, redirects    |
-| `/sites/<id>/publish`         | Publish, and the published versions with a rollback to any of them                                                         |
-| `/sites/<id>/members`         | People: members, their roles and invitations; owners and platform administrators only                                      |
+| Path                          | Screen                                                                                                                                                                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/sign-in`                    | Sign in with Google, and the development sign-in form in development builds                                                                                                                                                               |
+| `/claim/<token>`              | Takes over a site from a claim link                                                                                                                                                                                                       |
+| `/invite/<token>`             | Accepts an invitation to a site                                                                                                                                                                                                           |
+| `/`                           | The signed-in person's sites, with their status and last publish; platform administrators can also open any site by its id                                                                                                                |
+| `/sites/<id>/edit[/<pageId>]` | The editor: a page's sections, the header and footer, and the preview at desktop or mobile width                                                                                                                                          |
+| `/sites/<id>/pages`           | Adds, renames, reorders and deletes pages; address, search description and `noindex` per page                                                                                                                                             |
+| `/sites/<id>/media`           | The media library: upload, fetch from an address, descriptions, file names, deletion of files nothing uses                                                                                                                                |
+| `/sites/<id>/collections`     | Collections, their fields and their items                                                                                                                                                                                                 |
+| `/sites/<id>/design`          | Template (with a preview of the draft in each template), colours with a WCAG AA contrast check, fonts, corners and spacing                                                                                                                |
+| `/sites/<id>/settings`        | Site name and language, business details, social profiles, opening hours with exceptions, search and sharing, redirects                                                                                                                   |
+| `/sites/<id>/publish`         | Publish, and the published versions with a rollback to any of them                                                                                                                                                                        |
+| `/sites/<id>/inbox`           | Messages from the site's contact forms, newest first, 25 at a time: read, mark unread or spam, delete. Opening a new message marks it read; the navigation shows how many are new, and warns in a message whose e-mail to the site failed |
+| `/sites/<id>/members`         | People: members, their roles and invitations; owners and platform administrators only                                                                                                                                                     |
 
 Roles are `owner` and `editor`. An archived site shows a notice and takes no changes. A visitor who is not signed in, on a claim or invitation link too, is sent to sign in first and comes back to the page afterwards. The editor opens a field from `?section=<sectionId|header|footer>&field=<path>`, which the lists of things to fix link to.
 
@@ -85,13 +86,14 @@ Every request is sent with `credentials: "same-origin"` and the header `X-Forge-
 
 It uses these [content routes](../../README.md#content-api) under `/v1/sites/:siteId`, with the session instead of an API key:
 
-| Area        | Routes                                                                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Site        | `GET` (the site), `PATCH /settings`, `GET /draft`, `POST /publish`, `GET /snapshots`, `POST /rollback`, `POST /preview-links` |
-| Pages       | `GET`, `POST /pages`, `GET`, `PATCH`, `DELETE /pages/:pageId`, `POST /pages/reorder`                                          |
-| Sections    | `POST /pages/:pageId/sections`, `PATCH`, `DELETE /pages/:pageId/sections/:sectionId`, `POST …/:sectionId/move`, `…/duplicate` |
-| Media       | `GET`, `POST /media`, `POST /media/import`, `PATCH`, `DELETE /media/:mediaId`, `GET /media/:mediaId/content[?variant=]`       |
-| Collections | `GET`, `POST /collections`, `PATCH`, `DELETE /collections/:id`, items under `/collections/:id/items`, `POST …/items/reorder`  |
+| Area        | Routes                                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Site        | `GET` (the site), `PATCH /settings`, `GET /draft`, `POST /publish`, `GET /snapshots`, `POST /rollback`, `POST /preview-links`   |
+| Pages       | `GET`, `POST /pages`, `GET`, `PATCH`, `DELETE /pages/:pageId`, `POST /pages/reorder`                                            |
+| Sections    | `POST /pages/:pageId/sections`, `PATCH`, `DELETE /pages/:pageId/sections/:sectionId`, `POST …/:sectionId/move`, `…/duplicate`   |
+| Media       | `GET`, `POST /media`, `POST /media/import`, `PATCH`, `DELETE /media/:mediaId`, `GET /media/:mediaId/content[?variant=]`         |
+| Collections | `GET`, `POST /collections`, `PATCH`, `DELETE /collections/:id`, items under `/collections/:id/items`, `POST …/items/reorder`    |
+| Messages    | `GET /form-submissions?status=&limit=&offset=`, `PATCH /form-submissions/:id` with `{ status }`, `DELETE /form-submissions/:id` |
 
 Besides them, the Studio calls:
 
@@ -120,7 +122,7 @@ Besides them, the Studio calls:
 | `src/editor/`        | Editing logic without screens: page sessions, the header and footer store, settings saves, the publish check, validation, rich text, preview messages, contrast |
 | `src/editor/fields/` | The generated forms: one widget per field kind, the media picker                                                                                                |
 | `src/screens/`       | Sign-in, claim, invitation, not-found and the sites dashboard                                                                                                   |
-| `src/screens/site/`  | The screens of one site: editor, pages, media, collections, design, settings, publish and history, people                                                       |
+| `src/screens/site/`  | The screens of one site: editor, pages, media, collections, design, settings, publish and history, messages, people                                             |
 | `src/i18n/`          | The message catalogues (`en.ts`, `nb.ts`, which must have the same keys), Norwegian for the schema's labels, date formatting                                    |
 | `src/ui/`            | The Studio's own components: buttons, inputs, switch, dialog, toast, tabs, sortable lists                                                                       |
 
@@ -130,4 +132,4 @@ Besides them, the Studio calls:
 npx vitest run --project studio
 ```
 
-runs in jsdom: the generated forms for each field kind, rich text conversion, the conflict handling of page sessions and of the header and footer store, preview message origins and the theme contrast check.
+runs in jsdom: the generated forms for each field kind, rich text conversion, the conflict handling of page sessions and of the header and footer store, preview message origins, the theme contrast check, and the count of new messages after one is marked read.

@@ -6,16 +6,18 @@ import { useI18n } from "../../i18n";
 import { cx } from "../../ui/cx";
 import { Icon, Notice, Spinner } from "../../ui/misc";
 import { liveSiteUrl, useSite } from "./data";
+import { useUnreadCount } from "./inbox-data";
 
 export function SiteLayout() {
   const { siteId = "" } = useParams();
   const { t } = useI18n();
   const site = useSite(siteId);
+  const unread = useUnreadCount(siteId).data ?? 0;
   const me = useMe();
   const role = me.data?.sites.find((s) => s.id === siteId)?.role;
   const canManage = role === "owner" || me.data?.isPlatformAdmin;
   const base = `/sites/${encodeURIComponent(siteId)}`;
-  const links = [
+  const links: { to: string; label: string; badge?: number }[] = [
     { to: `${base}/edit`, label: t.nav.editor },
     { to: `${base}/pages`, label: t.nav.pages },
     { to: `${base}/media`, label: t.nav.media },
@@ -23,6 +25,7 @@ export function SiteLayout() {
     { to: `${base}/design`, label: t.nav.design },
     { to: `${base}/settings`, label: t.nav.settings },
     { to: `${base}/publish`, label: t.nav.publish },
+    { to: `${base}/inbox`, label: t.nav.inbox, badge: unread },
     ...(canManage ? [{ to: `${base}/members`, label: t.nav.members }] : []),
   ];
   const url = site.data ? liveSiteUrl(site.data) : null;
@@ -65,6 +68,13 @@ export function SiteLayout() {
               }
             >
               {link.label}
+              {link.badge ? " " : null}
+              {link.badge ? (
+                <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-semibold text-white">
+                  <span aria-hidden="true">{link.badge}</span>
+                  <span className="sr-only">{t.nav.unread(link.badge)}</span>
+                </span>
+              ) : null}
             </NavLink>
           ))}
         </nav>

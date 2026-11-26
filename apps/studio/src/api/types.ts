@@ -132,3 +132,17 @@ export type InviteDetails = {
 };
 
 export type NewSection = { type: string; variant?: string; props: Record<string, unknown> };
+
+export type SubmissionStatus = "new" | "read" | "spam";
+
+/** A message sent with a site's contact form. */
+export type Submission = {
+  id: string;
+  createdAt: string;
+  pagePath: string;
+  sectionId: string;
+  status: SubmissionStatus;
+  data: Partial<Record<"name" | "email" | "phone" | "message" | "consent", string>>;
+  /** Whether the e-mail about it reached the site's address. */
+  mailStatus: "pending" | "sent" | "failed" | "skipped";
+};

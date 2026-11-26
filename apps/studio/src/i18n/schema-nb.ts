@@ -80,6 +80,18 @@ export const schemaNb: Record<string, string> = {
   Answer: "Svar",
   Files: "Filer",
   File: "Fil",
+  "Show contact form": "Vis kontaktskjema",
+  "Form heading": "Overskrift over skjemaet",
+  "Name field": "Feltet for navn",
+  "E-mail field": "Feltet for e-post",
+  "Phone field": "Feltet for telefon",
+  "Message field": "Feltet for melding",
+  Required: "Må fylles ut",
+  Optional: "Valgfritt",
+  Hidden: "Skjult",
+  "Consent text": "Samtykketekst",
+  "Send messages to": "Send meldinger til",
+  "Message after sending": "Melding etter sending",
 
   // Help texts
   "Shown when there is no logo. Falls back to the site name.":
@@ -100,6 +112,12 @@ export const schemaNb: Record<string, string> = {
   "Leave empty to use the business phone.": "La stå tomt for å bruke firmaets telefon.",
   "Leave empty to use the business e-mail.": "La stå tomt for å bruke firmaets e-post.",
   "A YouTube or Vimeo address.": "En adresse fra YouTube eller Vimeo.",
+  "Leave empty for Send us a message.": "La stå tomt for Send oss en melding.",
+  "When set, visitors tick a box with this text before sending, such as agreeing to the privacy policy.":
+    "Når den er fylt ut, må besøkende krysse av for denne teksten før de sender, for eksempel at de godtar personvernerklæringen.",
+  "An e-mail address. Leave empty to use the business e-mail.":
+    "En e-postadresse. La stå tomt for å bruke firmaets e-post.",
+  "Leave empty for a standard thank-you.": "La stå tomt for en vanlig takk.",
 
   // Section type descriptions
   "Site header shown on every page: logo or site name, main navigation and an optional call-to-action button.":
@@ -122,8 +140,8 @@ export const schemaNb: Record<string, string> = {
     "Priser i kategorier, som en meny, behandlinger eller timepriser.",
   "Opening hours by weekday plus upcoming exceptions; uses the site's business hours unless rows are given.":
     "Åpningstider per ukedag og kommende avvik, hentet fra firmaopplysningene.",
-  "How to reach the business: address, phone and e-mail, falling back to the site's business details.":
-    "Hvordan man når firmaet: adresse, telefon og e-post.",
+  "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are e-mailed to the business.":
+    "Hvordan man når firmaet: adresse, telefon og e-post, og et kontaktskjema som sender meldinger til firmaet på e-post.",
   "An embedded map pointing to an address, by default the site's business address.":
     "Et kart som viser en adresse, som standard firmaets adresse.",
   "An embedded YouTube or Vimeo video with an optional heading and caption.":
