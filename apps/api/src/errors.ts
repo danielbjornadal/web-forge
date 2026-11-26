@@ -9,13 +9,21 @@ export const errorStatus = {
   bad_request: 400,
   validation_failed: 400,
   unauthorized: 401,
+  invalid_preview_token: 401,
   forbidden: 403,
   not_found: 404,
   method_not_allowed: 405,
   conflict: 409,
+  revision_conflict: 409,
+  media_in_use: 409,
   payload_too_large: 413,
+  unsupported_media_type: 415,
+  invalid_props: 422,
+  invalid_document: 422,
+  url_not_allowed: 422,
   rate_limited: 429,
   internal_error: 500,
+  fetch_failed: 502,
 } as const satisfies Record<string, ContentfulStatusCode>;
 
 export type ErrorCode = keyof typeof errorStatus;
@@ -38,10 +46,17 @@ export class AppError extends Error {
   }
 }
 
-const codeByStatus = new Map<number, ErrorCode>(
-  Object.entries(errorStatus).map(([code, status]) => [status, code as ErrorCode]),
-);
-codeByStatus.set(400, "bad_request");
+const codeByStatus = new Map<number, ErrorCode>([
+  [400, "bad_request"],
+  [401, "unauthorized"],
+  [403, "forbidden"],
+  [404, "not_found"],
+  [405, "method_not_allowed"],
+  [409, "conflict"],
+  [413, "payload_too_large"],
+  [415, "unsupported_media_type"],
+  [429, "rate_limited"],
+]);
 
 function body(code: ErrorCode, message: string, details?: unknown): ErrorBody {
   return { error: details === undefined ? { code, message } : { code, message, details } };

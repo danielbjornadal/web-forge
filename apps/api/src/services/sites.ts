@@ -1,0 +1,319 @@
+import {
+  and,
+  desc,
+  eq,
+  like,
+  newPreviewToken,
+  or,
+  pages,
+  type Site,
+  siteMembers,
+  sites,
+  workspaces,
+} from "@forge/db";
+import {
+  defaultThemeTokens,
+  type Issue,
+  type SiteLocale,
+  type SiteSettings,
+  siteLocales,
+  siteSettingsSchema,
+  slugSchema,
+  themeTokensSchema,
+} from "@forge/schema";
+import { z } from "zod";
+import { authorizeSite, requireScope } from "../auth/authorize";
+import type { Principal } from "../auth/principal";
+import { AppError } from "../errors";
+import { recordAudit } from "./audit";
+import { sectionIssues, throwIfIssues } from "./content-rules";
+import { pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
+import type { ServiceDeps } from "./deps";
+import { touchDraft } from "./draft";
+import { newSectionId, slugify } from "./ids";
+
+export type SiteView = {
+  id: string;
+  workspaceId: string;
+  slug: string;
+  name: string;
+  status: Site["status"];
+  templateId: string;
+  settings: SiteSettings;
+  draftRevision: number;
+  publishedSnapshotId: string | null;
+  /** The unguessable label of the site's preview hostname while nobody has claimed it. */
+  previewToken: string;
+  claimedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function siteView(row: Site): SiteView {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    slug: row.slug,
+    name: row.name,
+    status: row.status,
+    templateId: row.settings.templateId,
+    settings: row.settings,
+    draftRevision: row.draftRevision,
+    publishedSnapshotId: row.publishedSnapshotId,
+    previewToken: row.previewToken,
+    claimedAt: row.claimedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+const homeTitles: Record<SiteLocale, string> = {
+  "nb-NO": "Hjem",
+  "nn-NO": "Heim",
+  "en-GB": "Home",
+};
+
+export const createSiteInputSchema = z.strictObject({
+  name: z.string().min(1).max(120),
+  /** Generated from the name when absent. */
+  slug: slugSchema.optional(),
+  templateId: slugSchema.default("classic"),
+  locale: z.enum(siteLocales).default("nb-NO"),
+  theme: themeTokensSchema.optional(),
+  /** Further settings: business details, seo, redirects, header, footer. */
+  settings: z.record(z.string(), z.unknown()).optional(),
+  /** The workspace of the site; only platform admins name one, keys use their own. */
+  workspaceId: z.uuid().optional(),
+});
+
+export type CreateSiteInput = z.input<typeof createSiteInputSchema>;
+
+/**
+ * Validates complete settings: their shape, a known template and the header and footer
+ * props. A header or footer sent without an id gets one.
+ */
+async function checkSettings(
+  deps: Pick<ServiceDeps, "templates">,
+  tx: Tx,
+  siteId: string,
+  candidate: Record<string, unknown>,
+): Promise<SiteSettings> {
+  const withIds = { ...candidate };
+  for (const key of ["header", "footer"] as const) {
+    const section = withIds[key];
+    if (section && typeof section === "object" && !Array.isArray(section) && !("id" in section))
+      withIds[key] = { id: newSectionId(), ...section };
+  }
+  const settings = siteSettingsSchema.parse(withIds);
+  if (!deps.templates.ids.includes(settings.templateId))
+    throw new AppError("validation_failed", `Unknown template ${settings.templateId}`, [
+      { path: ["templateId"], message: `Known templates: ${deps.templates.ids.join(", ")}` },
+    ]);
+  const issues: Issue[] = [];
+  for (const key of ["header", "footer"] as const) {
+    const section = settings[key];
+    if (section) issues.push(...(await sectionIssues(tx, siteId, section, [key])));
+  }
+  throwIfIssues(issues, "The header or footer is invalid");
+  return settings;
+}
+
+async function freeSlug(tx: Tx, base: string): Promise<string> {
+  const stem = base || "site";
+  const rows = await tx
+    .select({ slug: sites.slug })
+    .from(sites)
+    .where(or(eq(sites.slug, stem), like(sites.slug, `${stem}-%`)));
+  const taken = new Set(rows.map((r) => r.slug));
+  if (!taken.has(stem)) return stem;
+  for (let n = 2; n < 1000; n++) if (!taken.has(`${stem}-${n}`)) return `${stem}-${n}`;
+  return `${stem}-${newPreviewToken().slice(0, 6)}`;
+}
+
+/** Creates a site with a home page, in the key's workspace (platform admins name one). */
+export async function createSite(
+  deps: Pick<ServiceDeps, "db" | "templates">,
+  principal: Principal,
+  input: CreateSiteInput,
+): Promise<SiteView> {
+  const data = createSiteInputSchema.parse(input);
+  let workspaceId: string;
+  if (principal.kind === "api_key") {
+    requireScope(principal, "sites:write");
+    if (principal.siteId !== null)
+      throw new AppError("forbidden", "A key limited to one site cannot create sites", {
+        reason: "site_scoped_key",
+      });
+    workspaceId = principal.workspaceId;
+  } else {
+    if (!principal.isPlatformAdmin || !data.workspaceId)
+      throw new AppError("forbidden", "Only platform admins create sites, in a named workspace");
+    workspaceId = data.workspaceId;
+  }
+
+  const create = () =>
+    deps.db.transaction(async (tx) => {
+      const [workspace] = await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId));
+      if (!workspace) throw new AppError("not_found", "Workspace not found");
+      const slug = data.slug ?? (await freeSlug(tx, slugify(data.name)));
+      const siteId = crypto.randomUUID();
+      const settings = await checkSettings(deps, tx, siteId, {
+        ...data.settings,
+        name: data.name,
+        templateId: data.templateId,
+        locale: data.locale,
+        theme: data.theme ?? defaultThemeTokens,
+      });
+      const [row] = await tx
+        .insert(sites)
+        .values({
+          id: siteId,
+          workspaceId,
+          slug,
+          name: settings.name,
+          settings,
+          previewToken: newPreviewToken(),
+        })
+        .returning();
+      if (!row) throw new Error("Insert returned no row");
+      const [home] = await tx
+        .insert(pages)
+        .values({
+          siteId,
+          path: "/",
+          title: homeTitles[settings.locale],
+          doc: { sections: [] },
+          position: 0,
+        })
+        .returning({ id: pages.id });
+      await recordAudit(tx, {
+        actor: principal,
+        workspaceId,
+        siteId,
+        action: "site.create",
+        details: { slug, templateId: settings.templateId, homePageId: home?.id },
+      });
+      return siteView(row);
+    });
+
+  try {
+    return await create();
+  } catch (error) {
+    if (pgErrorCode(error) !== UNIQUE_VIOLATION) throw error;
+    if (data.slug)
+      throw new AppError("conflict", `The slug ${data.slug} is taken`, { field: "slug" });
+    return create();
+  }
+}
+
+export async function getSite(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<SiteView> {
+  return siteView(await authorizeSite(deps.db, principal, siteId, "read"));
+}
+
+/** The sites the principal may read: a key's workspace (or its one site), a person's memberships. */
+export async function listSites(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+): Promise<SiteView[]> {
+  if (principal.kind === "api_key") {
+    requireScope(principal, "sites:read");
+    const where =
+      principal.siteId === null
+        ? eq(sites.workspaceId, principal.workspaceId)
+        : and(eq(sites.workspaceId, principal.workspaceId), eq(sites.id, principal.siteId));
+    const rows = await deps.db.select().from(sites).where(where).orderBy(desc(sites.createdAt));
+    return rows.map(siteView);
+  }
+  if (principal.isPlatformAdmin) {
+    const rows = await deps.db.select().from(sites).orderBy(desc(sites.createdAt));
+    return rows.map(siteView);
+  }
+  const rows = await deps.db
+    .select({ site: sites })
+    .from(sites)
+    .innerJoin(siteMembers, eq(siteMembers.siteId, sites.id))
+    .where(eq(siteMembers.userId, principal.userId))
+    .orderBy(desc(sites.createdAt));
+  return rows.map((r) => siteView(r.site));
+}
+
+export const updateSettingsInputSchema = z.strictObject({
+  /** The `draftRevision` the writer read; a different current revision is a conflict. */
+  draftRevision: z.number().int().nonnegative(),
+  /** Top-level settings to replace; `null` removes an optional one (business, seo, redirects, header, footer). */
+  settings: z.record(z.string(), z.unknown()),
+});
+
+export type UpdateSettingsInput = z.input<typeof updateSettingsInputSchema>;
+
+/** Replaces top-level settings, when the draft revision is still the one the writer read. */
+export async function updateSiteSettings(
+  deps: Pick<ServiceDeps, "db" | "templates">,
+  principal: Principal,
+  siteId: string,
+  input: UpdateSettingsInput,
+): Promise<SiteView> {
+  const data = updateSettingsInputSchema.parse(input);
+  await authorizeSite(deps.db, principal, siteId, "write");
+  return deps.db.transaction(async (tx) => {
+    const [current] = await tx.select().from(sites).where(eq(sites.id, siteId)).for("update");
+    if (!current) throw new AppError("not_found", "Site not found");
+    if (current.draftRevision !== data.draftRevision)
+      throw new AppError("revision_conflict", "The site changed since it was read", {
+        currentRevision: current.draftRevision,
+      });
+    const merged: Record<string, unknown> = { ...current.settings };
+    for (const [key, value] of Object.entries(data.settings)) {
+      if (value === null) delete merged[key];
+      else merged[key] = value;
+    }
+    const settings = await checkSettings(deps, tx, siteId, merged);
+    await touchDraft(tx, siteId);
+    const [row] = await tx
+      .update(sites)
+      .set({ settings, name: settings.name })
+      .where(eq(sites.id, siteId))
+      .returning();
+    if (!row) throw new AppError("not_found", "Site not found");
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: row.workspaceId,
+      siteId,
+      action: "site.update_settings",
+      details: { keys: Object.keys(data.settings) },
+    });
+    return siteView(row);
+  });
+}
+
+/** Archives a site: it stays readable, and every other action is refused. */
+export async function archiveSite(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<SiteView> {
+  const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
+  return deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(sites)
+      .set({ status: "archived" })
+      .where(eq(sites.id, site.id))
+      .returning();
+    if (!row) throw new AppError("not_found", "Site not found");
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: row.workspaceId,
+      siteId: row.id,
+      action: "site.archive",
+      details: { previousStatus: site.status },
+    });
+    return siteView(row);
+  });
+}

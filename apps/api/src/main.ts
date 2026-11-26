@@ -5,6 +5,8 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
+import { knownTemplates, systemClock } from "./services/deps";
+import { s3MediaStorage } from "./services/media/storage";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -18,6 +20,15 @@ const app = createApp({
   readiness: {
     database: (signal) => pingDatabase(database.client, signal),
     storage: (signal) => checkBucket(s3, config.s3.bucket, signal),
+  },
+  services: {
+    db: database.db,
+    storage: s3MediaStorage(s3, config.s3.bucket),
+    logger,
+    clock: systemClock,
+    templates: knownTemplates,
+    preview: config.preview,
+    media: config.media,
   },
 });
 

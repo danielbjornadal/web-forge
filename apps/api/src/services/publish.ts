@@ -1,0 +1,151 @@
+import { and, desc, eq, max, type Snapshot, sites, snapshots } from "@forge/db";
+import type { SiteDocument } from "@forge/schema";
+import { authorizeSite } from "../auth/authorize";
+import { actorLabel, type Principal } from "../auth/principal";
+import { AppError } from "../errors";
+import { recordAudit } from "./audit";
+import { isUuid } from "./db";
+import type { ServiceDeps } from "./deps";
+import { buildDraft } from "./draft";
+
+export type SnapshotSummary = {
+  id: string;
+  number: number;
+  createdBy: string;
+  createdAt: string;
+  isPublished: boolean;
+};
+
+function snapshotSummary(
+  row: Pick<Snapshot, "id" | "number" | "createdBy" | "createdAt">,
+  publishedId: string | null,
+): SnapshotSummary {
+  return {
+    id: row.id,
+    number: row.number,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    isPublished: row.id === publishedId,
+  };
+}
+
+/**
+ * Publishes the draft: assembles and validates it, renders custom sections and stores
+ * it as the site's next snapshot, which the renderer then serves. An invalid draft is
+ * refused with `invalid_document` and its issues. Publishes of one site run one at a
+ * time, as each holds the site row's lock until it commits.
+ */
+export async function publishSite(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<SnapshotSummary> {
+  await authorizeSite(deps.db, principal, siteId, "publish");
+  return deps.db.transaction(async (tx) => {
+    const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for("update");
+    if (!site) throw new AppError("not_found", "Site not found");
+    const draft = await buildDraft(tx, site);
+    if (!draft.valid)
+      throw new AppError("invalid_document", "The draft has issues to fix before publishing", {
+        issues: draft.issues,
+      });
+    const [last] = await tx
+      .select({ number: max(snapshots.number) })
+      .from(snapshots)
+      .where(eq(snapshots.siteId, siteId));
+    const number = (last?.number ?? 0) + 1;
+    const [row] = await tx
+      .insert(snapshots)
+      .values({ siteId, number, document: draft.document, createdBy: actorLabel(principal) })
+      .returning();
+    if (!row) throw new Error("Insert returned no row");
+    await tx.update(sites).set({ publishedSnapshotId: row.id }).where(eq(sites.id, siteId));
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId,
+      action: "site.publish",
+      details: {
+        snapshotId: row.id,
+        number,
+        draftRevision: site.draftRevision,
+        previousSnapshotId: site.publishedSnapshotId,
+      },
+    });
+    return snapshotSummary(row, row.id);
+  });
+}
+
+/** The site's snapshots, newest first. */
+export async function listSnapshots(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<SnapshotSummary[]> {
+  const site = await authorizeSite(deps.db, principal, siteId, "read");
+  const rows = await deps.db
+    .select({
+      id: snapshots.id,
+      number: snapshots.number,
+      createdBy: snapshots.createdBy,
+      createdAt: snapshots.createdAt,
+    })
+    .from(snapshots)
+    .where(eq(snapshots.siteId, siteId))
+    .orderBy(desc(snapshots.number));
+  return rows.map((row) => snapshotSummary(row, site.publishedSnapshotId));
+}
+
+export async function getSnapshot(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  snapshotId: string,
+): Promise<{ snapshot: SnapshotSummary; document: SiteDocument }> {
+  const site = await authorizeSite(deps.db, principal, siteId, "read");
+  if (!isUuid(snapshotId)) throw new AppError("not_found", "Snapshot not found");
+  const [row] = await deps.db
+    .select()
+    .from(snapshots)
+    .where(and(eq(snapshots.siteId, siteId), eq(snapshots.id, snapshotId)));
+  if (!row) throw new AppError("not_found", "Snapshot not found");
+  return { snapshot: snapshotSummary(row, site.publishedSnapshotId), document: row.document };
+}
+
+/** Serves an earlier snapshot of the same site again. The draft stays as it is. */
+export async function rollbackSite(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  snapshotId: string,
+): Promise<SnapshotSummary> {
+  await authorizeSite(deps.db, principal, siteId, "publish");
+  if (!isUuid(snapshotId)) throw new AppError("not_found", "Snapshot not found");
+  return deps.db.transaction(async (tx) => {
+    const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for("update");
+    if (!site) throw new AppError("not_found", "Site not found");
+    const [row] = await tx
+      .select({
+        id: snapshots.id,
+        number: snapshots.number,
+        createdBy: snapshots.createdBy,
+        createdAt: snapshots.createdAt,
+      })
+      .from(snapshots)
+      .where(and(eq(snapshots.siteId, siteId), eq(snapshots.id, snapshotId)));
+    if (!row) throw new AppError("not_found", "Snapshot not found");
+    await tx.update(sites).set({ publishedSnapshotId: row.id }).where(eq(sites.id, siteId));
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId,
+      action: "site.rollback",
+      details: {
+        snapshotId: row.id,
+        number: row.number,
+        previousSnapshotId: site.publishedSnapshotId,
+      },
+    });
+    return snapshotSummary(row, row.id);
+  });
+}

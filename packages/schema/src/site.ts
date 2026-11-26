@@ -223,7 +223,31 @@ export const mediaKinds = ["image", "document", "video", "audio"] as const;
 
 export type MediaKind = (typeof mediaKinds)[number];
 
-/** A media item the document refers to. Delivery details (storage keys, variants) may be added by the content API. */
+export const mediaVariantFormats = ["avif", "webp", "jpeg", "png"] as const;
+
+export type MediaVariantFormat = (typeof mediaVariantFormats)[number];
+
+/** Object keys in the media bucket: `sites/<siteId>/media/<mediaId>/<file>`. */
+const storageKeySchema = z
+  .string()
+  .max(300)
+  .regex(/^sites\/[A-Za-z0-9-]+\/media\/[A-Za-z0-9-]+\/[a-z0-9.]+$/);
+
+/** A resized copy of an image, made when the image is stored. */
+export const mediaVariantSchema = z.strictObject({
+  format: z.enum(mediaVariantFormats),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  byteSize: z.number().int().nonnegative(),
+  storageKey: storageKeySchema,
+});
+
+export type MediaVariant = z.infer<typeof mediaVariantSchema>;
+
+/**
+ * A media item the document refers to. `storageKey` and `variants` tell the
+ * renderer which objects to deliver; a document built by hand may leave them out.
+ */
 export const mediaRefSchema = z.looseObject({
   id: idSchema,
   kind: z.enum(mediaKinds),
@@ -233,6 +257,10 @@ export const mediaRefSchema = z.looseObject({
   alt: z.string().max(300).optional(),
 });
 
+  filename: z.string().max(255).optional(),
+  byteSize: z.number().int().nonnegative().optional(),
+  storageKey: storageKeySchema.optional(),
+  variants: z.array(mediaVariantSchema).max(20).optional(),
 export type MediaRef = z.infer<typeof mediaRefSchema>;
 
 /** A site's custom section type, by slug: `custom:<slug>` sections are validated against its fields. */

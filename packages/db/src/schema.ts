@@ -1,5 +1,6 @@
 import {
   type FieldsDescriptor,
+  type MediaVariant,
   mediaKinds,
   type PageDoc,
   type SiteDocument,
@@ -183,14 +184,6 @@ export const collectionItems = pgTable(
   (t) => [index("collection_items_collection_position_idx").on(t.collectionId, t.position)],
 );
 
-export type MediaVariant = {
-  storageKey: string;
-  mime: string;
-  byteSize: number;
-  width?: number;
-  height?: number;
-};
-
 export const media = pgTable(
   "media",
   {
@@ -206,6 +199,7 @@ export const media = pgTable(
     alt: text("alt"),
     originalFilename: text("original_filename"),
     sourceUrl: text("source_url"),
+    /** Resized copies of an image, in the shape site documents carry them. */
     variants: jsonb("variants").$type<MediaVariant[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

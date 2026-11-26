@@ -1,6 +1,6 @@
 # Web Forge
 
-Web Forge stores websites as data: agents create sites over MCP, a shared renderer serves them, and owners edit them in a Studio. This repository holds the foundation: the content schema, the Postgres database with its migrations and seed, S3-compatible file storage and an API with health checks.
+Web Forge stores websites as data: agents create sites over MCP, a shared renderer serves them, and owners edit them in a Studio. This repository holds the foundation: the content schema, the Postgres database with its migrations and seed, S3-compatible file storage, the content API with its workspace API keys, and the screenshot service.
 
 ## Prerequisites
 
@@ -20,73 +20,231 @@ npm run dev
 
 `npm run db:seed` creates the workspace `demo` and its site `demo` (a bakery in Bergen) and prints the site's id. Running it again creates nothing new: it keeps the site's id and preview token and restores the demo pages and settings to the seed content.
 
-The API then answers on <http://localhost:3100/healthz> (the process runs) and <http://localhost:3100/readyz> (Postgres and the storage bucket answer as well; `503` with the failed check otherwise).
+The API then answers on <http://localhost:3100/healthz> (the process runs) and <http://localhost:3100/readyz> (Postgres and the storage bucket answer as well; `503` with the failed check otherwise). To call the content API, create a workspace and an API key as described in [Getting started](#getting-started).
 
 ## Layout
 
-| Path               | Package          | What it is                                                                                                                                                |
-| ------------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`         | `@forge/api`     | Hono API: `src/routes/` for route modules, `src/services/` for services, `createApp(deps)` in `src/app.ts`, settings in `src/config.ts`                   |
-| `packages/schema`  | `@forge/schema`  | The content contract in zod: field vocabulary, theme tokens, section types, site document and its validation. Runs in Node and the browser                |
-| `packages/db`      | `@forge/db`      | Drizzle schema, migrations in `drizzle/`, the migrate and seed scripts, the renderer's queries (`@forge/db/renderer`), test helpers (`@forge/db/testing`) |
-| `packages/storage` | `@forge/storage` | S3 client factory and bucket check                                                                                                                        |
-| `packages/config`  | `@forge/config`  | `loadConfig()`: environment variables validated with zod, failing with a list of every problem                                                            |
-| `docker/`          |                  | Files mounted into the development containers                                                                                                             |
+| Path               | Package             | What it is                                                                                                                                                                                                                  |
+| ------------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`         | `@forge/api`        | Hono API: `src/routes/` for route modules, `src/services/` for services, `src/auth/` for API keys and authorisation, `src/cli/forge.ts` for the `forge` CLI, `createApp(deps)` in `src/app.ts`, settings in `src/config.ts` |
+| `apps/screenshot`  | `@forge/screenshot` | Internal service that captures images of draft preview pages; documented in [its own README](apps/screenshot/README.md)                                                                                                     |
+| `packages/schema`  | `@forge/schema`     | The content contract in zod: field vocabulary, theme tokens, section types, site document and its validation. Runs in Node and the browser                                                                                  |
+| `packages/db`      | `@forge/db`         | Drizzle schema, migrations in `drizzle/`, the migrate and seed scripts, the renderer's queries (`@forge/db/renderer`), test helpers (`@forge/db/testing`)                                                                   |
+| `packages/storage` | `@forge/storage`    | S3 client factory and bucket check                                                                                                                                                                                          |
+| `packages/config`  | `@forge/config`     | `loadConfig()`: environment variables validated with zod, failing with a list of every problem                                                                                                                              |
+| `docker/`          |                     | Files mounted into the development containers                                                                                                                                                                               |
 
 Packages export their TypeScript source. The API runs it with `tsx` in development, and `npm run build -w @forge/api` bundles the API with the `@forge/*` packages into `apps/api/dist/`, which `npm run start -w @forge/api` runs.
 
+## Content API
+
+The API under `/v1` is how agents and frontends build and read sites. It offers:
+
+- **Sites**: create a site (with a home page at `/`), change its settings, archive it.
+- **Pages and sections**: create, edit, reorder and delete pages; add, edit, move, duplicate and remove the sections on a page. Section props are validated against their section type.
+- **Collections**: lists of structured items (such as menu items or team members) with a field list per collection, and their items in order.
+- **Media**: upload files, or import them from a public address. Images are re-encoded without metadata and get resized copies.
+- **Publishing**: a publish validates the draft and stores it as the site's next numbered snapshot, which is what the site serves. The snapshots are the site's history; a rollback serves an earlier one again.
+- **Preview links**: signed, expiring links that show the current draft through the renderer.
+- **Read API**: the published site document and its collections for bespoke frontends, with the snapshot id as `ETag`.
+
+### Getting started
+
+With the [quick start](#quick-start) running, create a workspace and a key for it, then create a site with the key:
+
+```sh
+npm run forge -w @forge/api -- create-workspace acme "Acme AS"
+npm run forge -w @forge/api -- create-key --workspace acme --name agent \
+  --scopes sites:read,sites:write,media:write,publish
+```
+
+`create-key` prints the key (`fk_…`) once; only its hash is stored. Keep it in a secret manager. With the key in `FORGE_API_KEY`, create a site:
+
+```sh
+curl -sS -X POST http://localhost:3100/v1/sites \
+  -H "Authorization: Bearer $FORGE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Acme Bakery","locale":"en-GB"}'
+```
+
+The answer is `201` with `{ "site": { "id", "slug", "draftRevision", … } }`. `POST /v1/sites` takes `name` (required), and optionally `slug` (made from the name when absent), `templateId` (`classic` or `modern`, default `classic`), `locale` (`nb-NO`, `nn-NO` or `en-GB`, default `nb-NO`), `theme` and further `settings`.
+
+### API keys and scopes
+
+Every `/v1` route takes `Authorization: Bearer <key>`, except the preview document, which takes a preview token. A key has the form `fk_<prefix>_<secret>` and belongs to one workspace: it sees only that workspace's sites, and a site outside it answers `404 not_found`, so its existence is not revealed. A revoked or unknown key answers `401 unauthorized`.
+
+| Scope             | Allows                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| `sites:read`      | Listing and reading sites, pages, collections, media, the draft and snapshots; the read API       |
+| `sites:write`     | Creating sites, changing settings, pages, sections, collections and items, creating preview links |
+| `media:write`     | Uploading, importing, editing and deleting media                                                  |
+| `publish`         | Publishing and rolling back                                                                       |
+| `content:read`    | The read API only: published content, no drafts                                                   |
+| `workspace:admin` | Archiving a site                                                                                  |
+
+A key without the scope an action needs answers `403 forbidden` with `details.reason` `missing_scope` and `details.scope`. A key created with `--site <siteId>` is limited to that site: it lists and reaches only that site and cannot create sites. An archived site allows reading only; every other action answers `403 forbidden` with `details.reason` `site_archived`.
+
+### The `forge` CLI
+
+The CLI manages workspaces and keys directly in the database of `DATABASE_URL` (from the environment or `.env`). It records each change in the audit log as `system:cli`.
+
+```sh
+npm run forge -w @forge/api -- <command>
+```
+
+| Command                                                                                | Does                                                                                                                         |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `create-workspace <slug> <name>`                                                       | Creates a workspace and prints its id, slug and name; fails when the slug exists                                             |
+| `create-key --workspace <slug> --name <name> --scopes <scope,scope> [--site <siteId>]` | Creates a key and prints it once on stdout, with its details on stderr. `--site` limits the key to one site of the workspace |
+| `list-keys --workspace <slug>`                                                         | Lists the workspace's keys, newest first, with prefix, scopes, last use and revocation time; never the secrets               |
+| `revoke-key <id>`                                                                      | Revokes a key by id; it answers `401` from then on. Revoking it again keeps the first revocation time                        |
+
+`npm run forge -w @forge/api -- help` prints the commands and the known scopes.
+
+### Routes
+
+Every path below starts with `/v1/sites/:siteId`, except where a full path is given. The route modules in [`apps/api/src/routes/v1/`](apps/api/src/routes/v1/) and the input schemas in [`apps/api/src/services/`](apps/api/src/services/) hold the details.
+
+| Area        | Routes                                                                                                                                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sites       | `GET /v1/sites`, `POST /v1/sites`, `GET` (the site), `PATCH /settings`, `POST /archive`, `GET /draft` (the assembled draft with its issues and `valid`)                                               |
+| Pages       | `GET /pages`, `POST /pages`, `POST /pages/reorder`, `GET`, `PATCH` and `DELETE /pages/:pageId` (the home page stays)                                                                                  |
+| Sections    | `POST /pages/:pageId/sections`, `PATCH /pages/:pageId/sections/:sectionId`, `POST …/:sectionId/move`, `POST …/:sectionId/duplicate`, `DELETE …/:sectionId?revision=<n>`                               |
+| Collections | `GET /collections`, `POST /collections`, `GET`, `PATCH` and `DELETE /collections/:collectionId`, `GET` and `POST …/:collectionId/items`, `POST …/items/reorder`, `PATCH` and `DELETE …/items/:itemId` |
+| Media       | `GET /media` (`?kind=`, `?limit=` up to 200, default 50, `?offset=`), `POST /media`, `POST /media/import`, `GET`, `PATCH` and `DELETE /media/:mediaId`, `GET /media/:mediaId/content`                 |
+| Publishing  | `POST /publish`, `GET /snapshots`, `GET /snapshots/:snapshotId` (with its document), `POST /rollback` with `{ "snapshotId" }`                                                                         |
+| Previews    | `POST /preview-links`; `GET /v1/preview/document` with `Authorization: Preview <token>`                                                                                                               |
+| Read API    | `GET /v1/content/sites/:siteId`, `GET /v1/content/sites/:siteId/collections/:slug`                                                                                                                    |
+
+**Concurrent edits.** Each page has a `revision` and each site a `draftRevision`. A change to a page or its sections sends the page's `revision` it read (`?revision=` when removing a section), and `PATCH /settings` sends the site's `draftRevision`. When someone changed it in between, the answer is `409 revision_conflict` with `details.currentRevision`: read again and reapply.
+
+**Request bodies.** JSON bodies are at most 1 MB; an empty body counts as `{}`. Media uploads have their own caps per kind.
+
+#### Media
+
+`POST /media` takes the file as `multipart/form-data` (a `file` part and optional `alt` and `filename` fields) or as the raw body with `?filename=` and `?alt=`. `POST /media/import` takes `{ "url", "alt"?, "filename"? }`. Both answer `201` with `{ "media", "created": true }`, or `200` with the existing item and `"created": false` when the site already has a file with the same bytes.
+
+- **Types.** The type is read from the content, never from the name or `Content-Type`: JPEG, PNG, WebP, AVIF, GIF and SVG images, PDF documents, MP4 and WebM video, MP3, Ogg, WAV and M4A audio. An SVG with scripts, event handlers, `foreignObject`, entities or embedded documents is refused.
+- **Limits.** `MEDIA_MAX_*_BYTES` per kind and `MEDIA_MAX_IMAGE_PIXELS` per image (see [Configuration](#configuration)).
+- **Image variants.** JPEG, PNG, WebP, AVIF and GIF images are re-encoded upright in sRGB without EXIF, GPS or other metadata, and get AVIF and WebP copies 480, 960, 1600 and 2400 pixels wide, up to the image's own width (animated images get WebP only). `GET /media/:mediaId/content?variant=w960.webp` serves a copy; without `variant` it serves the original.
+- **Import by URL.** Only `http` and `https` addresses without credentials, on port 80, 443 or one of `MEDIA_FETCH_ALLOWED_PORTS`. The address, each of at most 3 redirects and every address its host resolves to must be public (no private, loopback or link-local ranges), and the whole download must finish within `MEDIA_FETCH_TIMEOUT_MS`. A refused address answers `422 url_not_allowed` with `details.reason`; a failed download `502 fetch_failed`.
+- **Deleting.** Media that pages, settings, collection items or the published snapshot still use answers `409 media_in_use` with `details.usages`.
+
+#### Publishing and history
+
+`GET /draft` assembles the draft and lists its issues. `POST /publish` refuses a draft with issues with `422 invalid_document` and `details.issues`; otherwise it stores the draft as the next snapshot, makes it the published one and answers `201` with the snapshot. `GET /snapshots` lists the snapshots newest first, marking the published one. `POST /rollback` publishes an earlier snapshot of the same site again and leaves the draft as it is.
+
+#### Preview links
+
+`POST /preview-links` takes `{ "path"?, "ttlSeconds"? }` (path default `/`, lifetime 60–21600 seconds, default 3600) and answers `{ "token", "url", "expiresAt" }`. The URL is `<PREVIEW_BASE_URL>/_preview/<token><path>`; anyone holding it sees the draft until it expires, so creating one takes `sites:write`. The token is signed with `PREVIEW_SIGNING_SECRET`, which only the API holds: the renderer forwards it to `GET /v1/preview/document`, which answers the draft document and its issues, or `401 invalid_preview_token` when the token is invalid or expired.
+
+#### Read API
+
+`GET /v1/content/sites/:siteId` answers the published site document, and `GET /v1/content/sites/:siteId/collections/:slug` one published collection with `{ "collection", "items" }`. A key needs `content:read` or `sites:read`. Both answer `404 not_found` until the site is published, and send the published snapshot's id as `ETag` with `Cache-Control: private, no-cache`. Send it back as `If-None-Match` to get `304` while nothing new is published.
+
+### Errors
+
+Every error answers `{ "error": { "code", "message", "details"? } }`. Clients branch on `code`; `message` is for people and may change. Every answer carries an `X-Request-Id` header, which the log lines of the request carry as well.
+
+| Code                     | Status | When                                                                                         |
+| ------------------------ | ------ | -------------------------------------------------------------------------------------------- |
+| `bad_request`            | 400    | The request is malformed, such as a broken multipart body                                    |
+| `validation_failed`      | 400    | The body or query breaks the input schema; `details` lists `{ path, message }` per problem   |
+| `unauthorized`           | 401    | The API key is missing, malformed, unknown or revoked                                        |
+| `invalid_preview_token`  | 401    | The preview token is missing, invalid or expired                                             |
+| `forbidden`              | 403    | The key lacks a scope, is limited to one site, or the site is archived; see `details.reason` |
+| `not_found`              | 404    | No such route or resource, or one the key may not see                                        |
+| `conflict`               | 409    | A slug or page path is taken, the home page cannot be deleted, or a page holds 100 sections  |
+| `revision_conflict`      | 409    | The page or site changed since it was read; `details.currentRevision`                        |
+| `media_in_use`           | 409    | The media is still used; `details.usages`                                                    |
+| `payload_too_large`      | 413    | The body or file exceeds its limit; `details.maxBytes`                                       |
+| `unsupported_media_type` | 415    | The file is not an accepted type, cannot be read, or is an unsafe SVG                        |
+| `invalid_props`          | 422    | Section props, a header, a footer or item data break their type; `details.issues`            |
+| `invalid_document`       | 422    | The draft has issues that block publishing; `details.issues`                                 |
+| `url_not_allowed`        | 422    | An import address is refused; `details.reason`                                               |
+| `internal_error`         | 500    | An unexpected failure, logged with the request id                                            |
+| `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out       |
+
+## Screenshot service
+
+`@forge/screenshot` captures desktop and mobile images of draft preview pages for the API, one page per request, in a shared Chromium headless shell. It is internal: only the API calls it, with a shared bearer token, and each capture may load only its own draft. Its setup, HTTP API, configuration and container requirements are in [apps/screenshot/README.md](apps/screenshot/README.md).
+
 ## Scripts
 
-| Script                | Does                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `npm run dev`         | Starts the API with reload on change, reading `.env`                                        |
-| `npm run typecheck`   | Type-checks every workspace                                                                 |
-| `npm run lint`        | Biome lint and format check                                                                 |
-| `npm run format`      | Formats with Biome                                                                          |
-| `npm test`            | Runs every test with Vitest, reading `.env`. The `db` tests need Postgres (see below)       |
-| `npm run db:generate` | Generates a migration in `packages/db/drizzle/` from changes to `packages/db/src/schema.ts` |
-| `npm run db:migrate`  | Applies pending migrations to `DATABASE_URL`                                                |
-| `npm run db:seed`     | Creates or restores the demo site in `DATABASE_URL`                                         |
+| Script                | Does                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `npm run dev`         | Starts the API with reload on change, reading `.env`                                            |
+| `npm run typecheck`   | Type-checks every workspace                                                                     |
+| `npm run lint`        | Biome lint and format check                                                                     |
+| `npm run format`      | Formats with Biome                                                                              |
+| `npm test`            | Runs every test with Vitest, reading `.env`. The `db` and `api` tests need Postgres (see below) |
+| `npm run db:generate` | Generates a migration in `packages/db/drizzle/` from changes to `packages/db/src/schema.ts`     |
+| `npm run db:migrate`  | Applies pending migrations to `DATABASE_URL`                                                    |
+| `npm run db:seed`     | Creates or restores the demo site in `DATABASE_URL`                                             |
+
+`npm run forge -w @forge/api -- <command>` runs the [`forge` CLI](#the-forge-cli), and `npm run dev -w @forge/screenshot` the screenshot service.
 
 ## Development services and ports
 
 `docker-compose.yml` is for development only: its credentials are fixed and documented below, so it publishes every port on `127.0.0.1` and the services cannot be reached from other machines.
 
-| Service        | Address                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------- |
-| API            | <http://localhost:3100> (`npm run dev`, not a container)                                      |
-| Postgres       | `localhost:55432`, user and password `forge`, databases `forge` and `forge_test`              |
-| RustFS S3 API  | <http://localhost:59000>, access key `forge`, secret `forge-dev-secret`, bucket `forge-media` |
-| RustFS console | <http://localhost:59001>                                                                      |
-| Mailpit SMTP   | `localhost:51025`                                                                             |
-| Mailpit inbox  | <http://localhost:58025>                                                                      |
+| Service            | Address                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| API                | <http://localhost:3100> (`npm run dev`, not a container)                                           |
+| Screenshot service | <http://localhost:3400> (`npm run dev -w @forge/screenshot`, not a container)                      |
+| Postgres           | `localhost:55432`, user and password `forge`, databases `forge`, `forge_test` and `forge_api_test` |
+| RustFS S3 API      | <http://localhost:59000>, access key `forge`, secret `forge-dev-secret`, bucket `forge-media`      |
+| RustFS console     | <http://localhost:59001>                                                                           |
+| Mailpit SMTP       | `localhost:51025`                                                                                  |
+| Mailpit inbox      | <http://localhost:58025>                                                                           |
 
-The databases are created when the Postgres volume is first created, and the one-shot `rustfs-init` service creates the bucket. To start over with empty services, run `docker compose down -v` and the quick start again.
+The databases are created when the Postgres volume is first created (`docker/postgres/init.sql`), and the one-shot `rustfs-init` service creates the bucket. To start over with empty services, run `docker compose down -v` and the quick start again.
 
 ## Configuration
 
-`.env.example` lists every variable with a development value that matches `docker-compose.yml`. The API (`apps/api/src/config.ts`) and the database scripts (`packages/db/src/config.ts`) validate their variables at start-up and exit with a list of every one that is missing or invalid. An empty value counts as unset, and a variable set in the environment takes precedence over `.env`.
+`.env.example` lists every variable of the API and the tests with a development value that matches `docker-compose.yml`. The API (`apps/api/src/config.ts`), the database scripts and the `forge` CLI (`packages/db/src/config.ts`) validate their variables at start-up and exit with a list of every one that is missing or invalid. An empty value counts as unset, and a variable set in the environment takes precedence over `.env`. The screenshot service's variables are listed in [its README](apps/screenshot/README.md#configuration).
 
-| Variable               | Default                                             | Read by                      | Value                                                                     |
-| ---------------------- | --------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------- |
-| `DATABASE_URL`         | required                                            | API, `db:migrate`, `db:seed` | `postgres://` or `postgresql://` URL                                      |
-| `TEST_DATABASE_URL`    | `postgres://forge:forge@localhost:55432/forge_test` | `npm test`                   | Postgres URL of a database whose name ends in `_test`; the tests empty it |
-| `NODE_ENV`             | `development`                                       | API                          | `development`, `test` or `production`                                     |
-| `LOG_LEVEL`            | `info`                                              | API                          | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`            |
-| `API_HOST`             | `0.0.0.0`                                           | API                          | Interface to listen on                                                    |
-| `API_PORT`             | `3100`                                              | API                          | Port to listen on                                                         |
-| `S3_ENDPOINT`          | required                                            | API                          | URL of the S3 API                                                         |
-| `S3_REGION`            | `us-east-1`                                         | API                          | Region                                                                    |
-| `S3_ACCESS_KEY_ID`     | required                                            | API                          | Access key                                                                |
-| `S3_SECRET_ACCESS_KEY` | required                                            | API                          | Secret key                                                                |
-| `S3_BUCKET`            | required                                            | API                          | Bucket for files; `/readyz` checks that it exists and is accessible       |
-| `S3_FORCE_PATH_STYLE`  | `true`                                              | API                          | `true`, `false`, `1` or `0`; RustFS needs path-style addressing           |
+| Variable                    | Default                                                 | Read by                                   | Value                                                                                             |
+| --------------------------- | ------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`              | required                                                | API, `forge` CLI, `db:migrate`, `db:seed` | `postgres://` or `postgresql://` URL                                                              |
+| `TEST_DATABASE_URL`         | `postgres://forge:forge@localhost:55432/forge_test`     | `npm test` (`db` tests)                   | Postgres URL of a database whose name ends in `_test`; the tests empty it                         |
+| `API_TEST_DATABASE_URL`     | `postgres://forge:forge@localhost:55432/forge_api_test` | `npm test` (`api` tests)                  | Postgres URL of a database whose name ends in `_test`; created when missing, the tests empty it   |
+| `NODE_ENV`                  | `development`                                           | API                                       | `development`, `test` or `production`                                                             |
+| `LOG_LEVEL`                 | `info`                                                  | API                                       | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                    |
+| `API_HOST`                  | `0.0.0.0`                                               | API                                       | Interface to listen on                                                                            |
+| `API_PORT`                  | `3100`                                                  | API                                       | Port to listen on                                                                                 |
+| `S3_ENDPOINT`               | required                                                | API                                       | URL of the S3 API                                                                                 |
+| `S3_REGION`                 | `us-east-1`                                             | API                                       | Region                                                                                            |
+| `S3_ACCESS_KEY_ID`          | required                                                | API                                       | Access key                                                                                        |
+| `S3_SECRET_ACCESS_KEY`      | required                                                | API                                       | Secret key                                                                                        |
+| `S3_BUCKET`                 | required                                                | API                                       | Bucket for files; `/readyz` checks that it exists and is accessible                               |
+| `S3_FORCE_PATH_STYLE`       | `true`                                                  | API                                       | `true`, `false`, `1` or `0`; RustFS needs path-style addressing                                   |
+| `PREVIEW_SIGNING_SECRET`    | required                                                | API                                       | Secret that signs preview links, at least 32 characters (see below)                               |
+| `PREVIEW_BASE_URL`          | `http://preview.localhost:3200`                         | API                                       | `http` or `https` address of the renderer that shows previews                                     |
+| `MEDIA_MAX_IMAGE_BYTES`     | `26214400` (25 MB)                                      | API                                       | Largest accepted image, in bytes                                                                  |
+| `MEDIA_MAX_DOCUMENT_BYTES`  | `52428800` (50 MB)                                      | API                                       | Largest accepted document, in bytes                                                               |
+| `MEDIA_MAX_AUDIO_BYTES`     | `52428800` (50 MB)                                      | API                                       | Largest accepted audio file, in bytes                                                             |
+| `MEDIA_MAX_VIDEO_BYTES`     | `209715200` (200 MB)                                    | API                                       | Largest accepted video, in bytes                                                                  |
+| `MEDIA_MAX_IMAGE_PIXELS`    | `100000000`                                             | API                                       | Largest accepted image in pixels (width × height × frames)                                        |
+| `MEDIA_FETCH_TIMEOUT_MS`    | `20000`                                                 | API                                       | Time limit of a whole import by URL, at least `1000`                                              |
+| `MEDIA_FETCH_ALLOWED_PORTS` | empty                                                   | API                                       | Comma-separated ports an import by URL may use besides 80 and 443                                 |
+| `MEDIA_FETCH_ALLOW_PRIVATE` | `false`                                                 | API                                       | `true`, `false`, `1` or `0`; `true` lets imports reach private and loopback addresses (see below) |
+
+Two values are refused outside development and tests:
+
+- **`PREVIEW_SIGNING_SECRET`.** With `NODE_ENV=production` the API refuses the value from `.env.example` and any value containing `change-me`. Generate one with `openssl rand -hex 32` and keep it in the API's secrets only; changing it invalidates every preview link.
+- **`MEDIA_FETCH_ALLOW_PRIVATE`.** `true` is accepted only with `NODE_ENV=test`, so the API never fetches private addresses in development or production.
 
 ## Development
 
 ### Tests
 
-Run one project's tests with `npx vitest run --project <name>` (projects: `schema`, `db`, `api`). The `db` tests run against Postgres, so `docker compose up -d` must be running: the run first migrates the database of `TEST_DATABASE_URL` and fails with a hint when it cannot reach it. The test files run one after another, since each one empties every table before it starts. A test file gets the database with `testDatabaseUrl()` and empties it with `truncateAll()`, both from `@forge/db/testing`.
+Run one project's tests with `npx vitest run --project <name>`, for example `schema`, `db`, `api` or `screenshot`. The `db` and `api` tests run against Postgres, so `docker compose up -d` must be running. They use two databases, since both projects run at once and each test file empties every table before it starts:
+
+- The `db` tests use `TEST_DATABASE_URL` (`forge_test`): the run first migrates it and fails with a hint when it cannot reach it. A test file gets the database with `testDatabaseUrl()` and empties it with `truncateAll()`, both from `@forge/db/testing`.
+- The `api` tests use `API_TEST_DATABASE_URL` (`forge_api_test`): the global setup in `apps/api/test/global-setup.ts` creates it when it is missing and migrates it. `apps/api/test/support.ts` holds the shared helpers, such as `testServices()` and `seedSite()`.
+
+Within each project the test files run one after another.
 
 ### Adding a migration
 
