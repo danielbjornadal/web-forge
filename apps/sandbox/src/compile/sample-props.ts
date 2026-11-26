@@ -1,0 +1,107 @@
+import type { FieldDef, Fields, MediaRef } from "@forge/schema";
+
+export const SAMPLE_PAGE_ID = "sample-page";
+export const SAMPLE_IMAGE_ID = "sample-image";
+export const SAMPLE_FILE_ID = "sample-file";
+
+/** The media the sample props refer to. */
+export const sampleMedia: Record<string, MediaRef> = {
+  [SAMPLE_IMAGE_ID]: {
+    id: SAMPLE_IMAGE_ID,
+    kind: "image",
+    mime: "image/jpeg",
+    width: 1600,
+    height: 900,
+    alt: "Sample image",
+    variants: [
+      {
+        format: "webp",
+        width: 800,
+        height: 450,
+        byteSize: 40_000,
+        storageKey: "sites/sample/media/sample-image/w800.webp",
+      },
+      {
+        format: "jpeg",
+        width: 800,
+        height: 450,
+        byteSize: 60_000,
+        storageKey: "sites/sample/media/sample-image/w800.jpeg",
+      },
+    ],
+  },
+  [SAMPLE_FILE_ID]: {
+    id: SAMPLE_FILE_ID,
+    kind: "document",
+    mime: "application/pdf",
+    filename: "sample.pdf",
+    byteSize: 120_000,
+  },
+};
+
+export const samplePages: Record<string, string> = { [SAMPLE_PAGE_ID]: "/" };
+
+const LIST_ITEMS = 3;
+
+function sampleText(def: { label: string; maxLength?: number }, index: number): string {
+  const text = index > 0 ? `${def.label} ${index}` : def.label;
+  return def.maxLength !== undefined ? text.slice(0, def.maxLength) : text;
+}
+
+function sampleNumber(def: Extract<FieldDef, { kind: "number" }>, index: number): number {
+  let value = 42 + index;
+  if (def.min !== undefined) value = Math.max(value, def.min);
+  if (def.max !== undefined) value = Math.min(value, def.max);
+  return def.integer ? Math.round(value) : value;
+}
+
+function sampleValue(def: FieldDef, index: number): unknown {
+  if (def.default !== undefined) return structuredClone(def.default);
+  switch (def.kind) {
+    case "text":
+      return sampleText(def, index);
+    case "richText":
+      return {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: sampleText(def, index) }] }],
+      };
+    case "image":
+      return { mediaId: SAMPLE_IMAGE_ID, alt: sampleText(def, index) };
+    case "file":
+      return { mediaId: SAMPLE_FILE_ID };
+    case "link":
+      return { type: "page", pageId: SAMPLE_PAGE_ID, label: sampleText(def, index) };
+    case "number":
+      return sampleNumber(def, index);
+    case "boolean":
+      return true;
+    case "select":
+      return def.options[index % def.options.length]?.value;
+    case "colour":
+      return "#1f4e79";
+    case "collectionRef":
+      return "sample-collection";
+    case "list": {
+      let count = Math.max(def.minItems ?? 0, LIST_ITEMS);
+      if (def.maxItems !== undefined) count = Math.min(count, def.maxItems);
+      return Array.from({ length: count }, (_, i) => sampleValue(def.of, i + 1));
+    }
+    case "group":
+      return sampleOf(def.fields, index);
+  }
+}
+
+function sampleOf(fields: Fields, index: number): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(fields).map(([name, def]) => [name, sampleValue(def, index)]),
+  );
+}
+
+/**
+ * Props for the test render of a section: every field filled in, with its
+ * default or a plausible value of its kind. List items are numbered, so keys
+ * built from their text are unique.
+ */
+export function sampleProps(fields: Fields): Record<string, unknown> {
+  return sampleOf(fields, 0);
+}
