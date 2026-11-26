@@ -15,24 +15,54 @@ import type { DocumentSource, HostResolver, ResolvedHost } from "../sources";
 const previewTokenLabel = /^[a-z2-7]{32}$/;
 const slugLabel = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** How long the site a hostname belongs to is remembered; a new or removed domain takes effect after at most this long. */
+/**
+ * How long a hostname without an active domain is remembered: a new domain takes
+ * effect, and a primary domain changes, after at most this long.
+ */
 const HOST_TTL_MS = 5_000;
 
-type HostMapping = { siteId: string; via: ResolvedHost["via"] };
+type HostMapping = { siteId: string; via: Exclude<ResolvedHost["via"], "domain"> };
+
+/** The queries the resolver runs; tests replace them. */
+export type HostQueries = {
+  findSiteByHostname: typeof findSiteByHostname;
+  findSiteById: typeof findSiteById;
+  findSiteByPreviewToken: typeof findSiteByPreviewToken;
+  findSiteBySlug: typeof findSiteBySlug;
+  findPrimaryHostname: typeof findPrimaryHostname;
+};
+
+const dbQueries: HostQueries = {
+  findSiteByHostname,
+  findSiteById,
+  findSiteByPreviewToken,
+  findSiteBySlug,
+  findPrimaryHostname,
+};
 
 /**
  * Resolves a hostname in order: an active domain, `<preview token>.<sitesDomain>`,
- * and, when `slugHosts` is set (development), `<slug>.<sitesDomain>`. Only the
- * hostname's site id is cached; the site's status and published snapshot are read
- * on every request, so a publish or an archive shows on the next one.
+ * and, when `slugHosts` is set (development), `<slug>.<sitesDomain>`. A domain is
+ * looked up on every request, so a domain removed or moved to another site stops
+ * serving the old one at once; for the other hostnames only the site id is cached.
+ * The site's status and published snapshot are read on every request, so a publish or
+ * an archive shows on the next one.
  */
 export function createDbHostResolver(
   db: Database,
   options: { sitesDomain: string; slugHosts: boolean },
+  queries: HostQueries = dbQueries,
 ): HostResolver {
   const hosts = new TtlCache<HostMapping | null>(HOST_TTL_MS, 10_000);
   const primaries = new TtlCache<string | null>(HOST_TTL_MS, 10_000);
   const suffix = `.${options.sitesDomain}`;
+  const {
+    findSiteByHostname,
+    findSiteById,
+    findSiteByPreviewToken,
+    findSiteBySlug,
+    findPrimaryHostname,
+  } = queries;
 
   async function lookup(hostname: string): Promise<ResolvedHost | null> {
     const domain = await findSiteByHostname(db, hostname);
@@ -59,7 +89,9 @@ export function createDbHostResolver(
         if (site) return { site, via: cached.via };
       }
       const resolved = await lookup(hostname);
-      hosts.set(hostname, resolved && { siteId: resolved.site.id, via: resolved.via });
+      if (!resolved) hosts.set(hostname, null);
+      else if (resolved.via !== "domain")
+        hosts.set(hostname, { siteId: resolved.site.id, via: resolved.via });
       return resolved;
     },
     async primaryHostname(siteId) {

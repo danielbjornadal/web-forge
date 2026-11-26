@@ -98,6 +98,11 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       fetch: { timeoutMs: 5000, extraPorts: [], allowPrivate: false },
     },
     customSections: { sandbox: null, cache: createRenderCache() },
+    domains: {
+      reservedDomains: ["sites.test", "studio.webforge.test"],
+      cloudflare: null,
+      resolveTxt: async () => [],
+    },
     ...overrides,
   };
 }

@@ -27,9 +27,21 @@ For a request on any host other than `PREVIEW_HOST`, the renderer finds the site
 
 An unknown hostname gets a plain `404` page that tells nothing about any site. An archived site answers `410`, and a site without a published snapshot `404`.
 
-Only the hostname's site id is cached, for five seconds. The site's status and published snapshot are read on every request, so a publish shows on the next request. Documents are cached in memory by snapshot id, since snapshots never change, in a least-recently-used cache of `RENDERER_DOCUMENT_CACHE_MB`.
+A hostname with an active domain is looked up on every request, so a domain that is removed or moves to another site stops serving the old one at once. For the other hostnames only the site id is cached, for five seconds, and a hostname without a site is remembered as such for as long, so a new domain is served at most five seconds after it becomes active. The site's status and published snapshot are read on every request, so a publish shows on the next request. Documents are cached in memory by snapshot id, since snapshots never change, in a least-recently-used cache of `RENDERER_DOCUMENT_CACHE_MB`.
 
-A site is indexable only when it is claimed and served on a row of `domains`. Every other answer carries `X-Robots-Tag: noindex, nofollow` and `<meta name="robots">`, and its `robots.txt` disallows everything. Canonical and social addresses use the site's primary domain when it has one, and the request's host otherwise; with `NODE_ENV=production` they use `https`.
+A site is indexable only when it is claimed and served on a row of `domains`. Every other answer carries `X-Robots-Tag: noindex, nofollow` and `<meta name="robots">`, and its `robots.txt` disallows everything, whatever domains the site has. Canonical and social addresses and the sitemap use the site's primary domain when it has one, and the request's host otherwise; with `NODE_ENV=production` they use `https`, otherwise the request's scheme and port.
+
+### Primary domain
+
+When a site has an active primary domain, a request on another of its hostnames answers `301` to the same path and query on the primary domain, with `Cache-Control: public, max-age=3600`:
+
+| Request host                                  | Site has a primary domain                                    |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| The primary domain                            | Served                                                       |
+| Another active custom domain of the site      | `301` to the primary domain                                  |
+| `<preview token>.<SITES_DOMAIN>` or slug host | `301` once the site is claimed; served with `noindex` before |
+
+Without a primary domain, each active domain serves the site under its own host. An archived site answers `410` on every host. Which domain is primary is cached for five seconds.
 
 ## Routes
 

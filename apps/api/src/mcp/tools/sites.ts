@@ -9,6 +9,7 @@ import {
 import { templates } from "@forge/sections";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { listDomains } from "../../services/domains";
 import { listPages } from "../../services/pages";
 import { listSnapshots } from "../../services/publish";
 import {
@@ -197,6 +198,28 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
       return {
         summary: `Updated ${Object.keys(settings).join(", ")}; draft revision ${site.draftRevision}.`,
         data: { site: { ...siteSummary(site), settings: site.settings } },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_list_domains",
+    {
+      title: "List a site's domains",
+      description:
+        "The site's custom domains with their status (pending, active, failed), which one is primary, and the DNS records the owner must create. The owner adds and removes domains in the Studio once they have claimed the site; tell them which records to create when a domain is pending.",
+      input: z.strictObject({ siteId }),
+      output: z.looseObject({ domains: z.array(z.looseObject({ hostname: z.string() })) }),
+      annotations: annotations.read,
+    },
+    async ({ siteId: id }) => {
+      const { domains, configured } = await listDomains(deps, principal, id);
+      const primary = domains.find((d) => d.isPrimary);
+      return {
+        summary: `${domains.length} domains${primary ? `, primary ${primary.hostname}` : ""}${configured ? "" : "; custom domains are not set up on this server"}.`,
+        data: { domains, configured },
       };
     },
   );

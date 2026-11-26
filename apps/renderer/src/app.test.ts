@@ -61,11 +61,26 @@ const hostTable: Record<string, ResolvedHost> = {
     via: "preview-token",
   },
   "closed.no": { site: site("archived", "archived"), via: "domain" },
+  "www.bakerietnordnes.no": { site: site("with-primary", "claimed"), via: "domain" },
+  "bakerietnordnes.no": { site: site("with-primary", "claimed"), via: "domain" },
+  "claimedtokenaaaaaaaaaaaaaaaaaaaa.sites.test": {
+    site: site("with-primary", "claimed"),
+    via: "preview-token",
+  },
+  "drafttokenaaaaaaaaaaaaaaaaaaaaaa.sites.test": {
+    site: site("draft-with-primary", "draft"),
+    via: "preview-token",
+  },
+};
+
+const primaries: Record<string, string> = {
+  "with-primary": "www.bakerietnordnes.no",
+  "draft-with-primary": "www.draftbakeri.no",
 };
 
 const hosts: HostResolver = {
   resolve: async (hostname) => hostTable[hostname] ?? null,
-  primaryHostname: async () => null,
+  primaryHostname: async (siteId) => primaries[siteId] ?? null,
 };
 
 const previewToken = "preview-token-0123456789";
@@ -261,6 +276,37 @@ it.each<[string, string, string, number, Check?]>([
       expect(logged).not.toContain(previewToken);
     },
   ],
+  [
+    "a site's primary domain, canonical to it",
+    "www.bakerietnordnes.no",
+    "/om-oss",
+    200,
+    (r, body) => {
+      expect(r.headers.get("x-robots-tag")).toBeNull();
+      expect(body).toContain('<link rel="canonical" href="https://www.bakerietnordnes.no/om-oss"');
+    },
+  ],
+  [
+    "another domain of a site with a primary one",
+    "bakerietnordnes.no",
+    "/om-oss?ref=1",
+    301,
+    (r) => expect(r.headers.get("location")).toBe("https://www.bakerietnordnes.no/om-oss?ref=1"),
+  ],
+  [
+    "the preview-token hostname of a claimed site with a primary domain",
+    "claimedtokenaaaaaaaaaaaaaaaaaaaa.sites.test",
+    "/",
+    301,
+    (r) => expect(r.headers.get("location")).toBe("https://www.bakerietnordnes.no/"),
+  ],
+  [
+    "the preview-token hostname of an unclaimed site with a primary domain",
+    "drafttokenaaaaaaaaaaaaaaaaaaaaaa.sites.test",
+    "/",
+    200,
+    (r) => expect(r.headers.get("x-robots-tag")).toContain("noindex"),
+  ],
   ["a media item the document does not reference", "bakeri.no", "/_media/unknown/original", 404],
   [
     "an SVG",
@@ -275,10 +321,10 @@ it.each<[string, string, string, number, Check?]>([
   await check?.(response, await response.text());
 });
 
-const renderedAgo = (seconds: number, sectionId = "home-contact") =>
+const renderedAgo = (seconds: number, sectionId = "home-contact", siteId = "claimed") =>
   signFormToken(
     formsSecret,
-    { siteId: "claimed", sectionId },
+    { siteId, sectionId },
     new Date(Date.parse("2026-11-26T12:00:00Z") - seconds * 1000),
   );
 
@@ -375,6 +421,14 @@ it.each<{
         ip: "203.0.113.7",
       });
     },
+  },
+  {
+    name: "a post on a domain that is not the site's primary one, without redirecting it",
+    host: "bakerietnordnes.no",
+    body: () => form({ ...message, _ts: renderedAgo(60, "home-contact", "with-primary") }),
+    status: 303,
+    forwarded: true,
+    check: (r) => expect(r.headers.get("location")).toBe("/?sent=1#home-contact"),
   },
   {
     name: "a post from a peer outside the trusted proxies, ignoring its X-Real-IP",

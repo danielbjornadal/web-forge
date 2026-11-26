@@ -241,6 +241,25 @@ export function createApp(deps: AppDeps) {
     if (!resolved) return errorResponse(404);
     const { site, via } = resolved;
     if (site.status === "archived") return errorResponse(410);
+
+    const primary = await deps.hosts.primaryHostname(site.id);
+    const scheme = deps.https ? "https:" : url.protocol;
+    const port = deps.https ? "" : (/:\d{1,5}$/.exec(host.host)?.[0] ?? "");
+    const origin = primary ? `${scheme}//${primary}${port}` : `${scheme}//${host.host}`;
+    if (
+      !formPost &&
+      primary &&
+      primary !== host.hostname &&
+      (via === "domain" || site.status === "claimed")
+    )
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: `${origin}${path}${url.search}`,
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+
     const document = await deps.documents.published(site);
     if (!document || !site.publishedSnapshotId) return errorResponse(404);
     if (formPost?.[1])
@@ -255,9 +274,6 @@ export function createApp(deps: AppDeps) {
       });
 
     const noindex = !(site.status === "claimed" && via === "domain");
-    const primary = await deps.hosts.primaryHostname(site.id);
-    const scheme = deps.https ? "https:" : url.protocol;
-    const origin = `${scheme}//${primary ?? host.host}`;
     const urls: SiteUrls = { origin, basePath: "", linkQuery: "" };
 
     if (path === "/favicon.ico") return c.text("Not found", 404);

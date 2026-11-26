@@ -3,6 +3,7 @@ import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
 import { googleEndpoints } from "./auth/google";
 import type { AuthSettings } from "./auth/settings";
+import type { CloudflareSettings } from "./services/cloudflare";
 
 const MB = 1024 * 1024;
 
@@ -54,9 +55,82 @@ const trimSlashes = (url: string) => url.replace(/\/+$/, "");
 /** The value in `.env.example`, which production refuses. */
 const examplePreviewSecret = "dev-preview-signing-secret-change-me-0123456789";
 
+const hostnamePattern =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** The variables of Cloudflare for SaaS, read by the API and the `forge` CLI. */
+const cloudflareFields = {
+  NODE_ENV: env.nodeEnv(),
+  CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
+  CLOUDFLARE_ZONE_ID: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/, "Expected the zone's 32-character id")
+    .optional(),
+  CLOUDFLARE_CNAME_TARGET: z
+    .string()
+    .toLowerCase()
+    .regex(hostnamePattern, "Expected a hostname such as customers.sites.example.com")
+    .optional(),
+  CLOUDFLARE_API_BASE: httpUrl().default("https://api.cloudflare.com/client/v4"),
+};
+
+const cloudflareNames = [
+  "CLOUDFLARE_API_TOKEN",
+  "CLOUDFLARE_ZONE_ID",
+  "CLOUDFLARE_CNAME_TARGET",
+] as const;
+
+type CloudflareValues = z.output<z.ZodObject<typeof cloudflareFields>>;
+
+function checkCloudflare(c: CloudflareValues, ctx: z.RefinementCtx) {
+  const missing = cloudflareNames.filter((name) => c[name] === undefined);
+  if (missing.length > 0 && missing.length < cloudflareNames.length)
+    for (const name of missing)
+      ctx.addIssue({
+        code: "custom",
+        path: [name],
+        message: `must be set together with ${cloudflareNames.filter((n) => n !== name).join(" and ")}`,
+      });
+  refuseExampleSecret(ctx, c.NODE_ENV, "CLOUDFLARE_API_TOKEN", c.CLOUDFLARE_API_TOKEN);
+}
+
+function cloudflareSettings(c: CloudflareValues): CloudflareSettings | null {
+  if (!c.CLOUDFLARE_API_TOKEN || !c.CLOUDFLARE_ZONE_ID || !c.CLOUDFLARE_CNAME_TARGET) return null;
+  return {
+    apiToken: c.CLOUDFLARE_API_TOKEN,
+    zoneId: c.CLOUDFLARE_ZONE_ID,
+    cnameTarget: c.CLOUDFLARE_CNAME_TARGET,
+    apiBase: trimSlashes(c.CLOUDFLARE_API_BASE),
+  };
+}
+
+/** Cloudflare for SaaS settings alone, for the `forge` CLI; null when they are unset. */
+export function loadCloudflareConfig(
+  source?: Record<string, string | undefined>,
+): CloudflareSettings | null {
+  return cloudflareSettings(
+    loadConfig(z.object(cloudflareFields).superRefine(checkCloudflare), source),
+  );
+}
+
+const domainList = z
+  .string()
+  .default("")
+  .transform((value, ctx) => {
+    const list: string[] = [];
+    for (const part of value.split(",").map((d) => d.trim().toLowerCase().replace(/\.$/, ""))) {
+      if (part === "") continue;
+      if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(part)) {
+        ctx.addIssue({ code: "custom", message: `Not a domain: ${part}` });
+        return z.NEVER;
+      }
+      list.push(part);
+    }
+    return list;
+  });
+
 const schema = z
   .object({
-    NODE_ENV: env.nodeEnv(),
     LOG_LEVEL: env.logLevel(),
     API_HOST: z.string().min(1).default("0.0.0.0"),
     API_PORT: env.port(3100),
@@ -104,8 +178,11 @@ const schema = z
       .max(200)
       .regex(mailbox, "Expected an address such as Web Forge <no-reply@example.com>"),
     TURNSTILE_SECRET_KEY: z.string().min(1).max(200).optional(),
+    DOMAINS_RESERVED: domainList,
+    ...cloudflareFields,
   })
   .superRefine((c, ctx) => {
+    checkCloudflare(c, ctx);
     if ((c.GOOGLE_CLIENT_ID === undefined) !== (c.GOOGLE_CLIENT_SECRET === undefined))
       ctx.addIssue({
         code: "custom",
@@ -188,6 +265,16 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     },
     auth,
     sitesBaseUrl: trimSlashes(c.SITES_BASE_URL),
+    domains: {
+      reservedDomains: [
+        ...new Set([
+          new URL(c.SITES_BASE_URL).hostname,
+          new URL(studioUrl).hostname,
+          ...c.DOMAINS_RESERVED,
+        ]),
+      ],
+      cloudflare: cloudflareSettings(c),
+    },
     mcp: {
       publicUrl: mcpPublicUrl,
       allowedHosts: [...new Set([...c.MCP_ALLOWED_HOSTS, new URL(mcpPublicUrl).hostname])],

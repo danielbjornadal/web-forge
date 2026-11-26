@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { loadConfig, loadConfigOrExit } from "@forge/config";
 import { createDb, loadDbConfig } from "@forge/db";
+import { pino } from "pino";
 import { ZodError, z } from "zod";
 import {
   createApiKey,
@@ -10,9 +11,12 @@ import {
   revokeApiKey,
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
+import { loadCloudflareConfig } from "../config";
 import { AppError } from "../errors";
 import { createClaimLink } from "../services/claims";
+import { cloudflareCustomHostnames } from "../services/cloudflare";
 import { systemClock } from "../services/deps";
+import { dnsTxtResolver, refreshDomainsExclusively } from "../services/domains";
 import { purgeFormSubmissions } from "../services/forms/retention";
 
 const usage = `Usage: npm run forge -w @forge/api -- <command>
@@ -24,6 +28,7 @@ Commands:
   revoke-key <id>
   create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]
   purge-form-submissions
+  refresh-domains
 
 Scopes: ${scopes.join(", ")}`;
 
@@ -59,7 +64,7 @@ async function main(argv: string[]): Promise<void> {
   }
 
   const { databaseUrl } = loadConfigOrExit(() => loadDbConfig());
-  const { db, close } = createDb(databaseUrl, { max: 1 });
+  const { db, close } = createDb(databaseUrl, { max: 2 });
   try {
     const workspace = async () => {
       if (!values.workspace) throw new UsageError("--workspace is required");
@@ -133,6 +138,33 @@ async function main(argv: string[]): Promise<void> {
           actor,
         });
         console.log(JSON.stringify({ ...result, retentionDays: FORMS_RETENTION_DAYS }, null, 2));
+        return;
+      }
+      case "refresh-domains": {
+        const cloudflare = loadConfigOrExit(() => loadCloudflareConfig());
+        if (!cloudflare)
+          throw new UsageError(
+            "Set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID and CLOUDFLARE_CNAME_TARGET first",
+          );
+        const summary = await refreshDomainsExclusively(
+          {
+            db,
+            clock: systemClock,
+            logger: pino({ level: "warn" }, pino.destination(2)),
+            domains: {
+              reservedDomains: [],
+              cloudflare: cloudflareCustomHostnames(cloudflare),
+              resolveTxt: dnsTxtResolver(),
+            },
+          },
+          { force: true, actor },
+        );
+        if (!summary) {
+          console.error("Another process is checking the domains right now; try again shortly.");
+          process.exitCode = 1;
+          return;
+        }
+        console.log(JSON.stringify(summary, null, 2));
         return;
       }
       default:

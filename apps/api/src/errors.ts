@@ -35,13 +35,16 @@ export const errorStatus = {
   url_not_allowed: 422,
   invalid_custom_section: 422,
   invalid_submission: 422,
+  invalid_hostname: 422,
   rate_limited: 429,
   internal_error: 500,
   fetch_failed: 502,
+  cloudflare_failed: 502,
   auth_not_configured: 503,
   sandbox_not_configured: 503,
   sandbox_busy: 503,
   sandbox_unavailable: 503,
+  domains_not_configured: 503,
 } as const satisfies Record<string, ContentfulStatusCode>;
 
 export type ErrorCode = keyof typeof errorStatus;

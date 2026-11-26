@@ -23,3 +23,8 @@ function base32(bytes: Uint8Array): string {
 export function newPreviewToken(): string {
   return base32(randomBytes(20));
 }
+
+/** A 160-bit random token a customer publishes in DNS to prove a domain is theirs: 32 lowercase characters. */
+export function newVerificationToken(): string {
+  return base32(randomBytes(20));
+}

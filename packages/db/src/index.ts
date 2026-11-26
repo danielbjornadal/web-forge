@@ -7,11 +7,13 @@ export {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   like,
   lt,
   lte,
   max,
+  ne,
   or,
   type SQL,
   sql,
@@ -20,4 +22,4 @@ export { createDb, type Database, type DbHandle, pingDatabase } from "./client";
 export { loadDbConfig } from "./config";
 export { migrationsFolder, runMigrations } from "./migrate";
 export * from "./schema";
-export { newPreviewToken } from "./tokens";
+export { newPreviewToken, newVerificationToken } from "./tokens";

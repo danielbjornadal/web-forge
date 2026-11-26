@@ -5,8 +5,10 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
+import { cloudflareCustomHostnames } from "./services/cloudflare";
 import { createRenderCache } from "./services/custom-render";
-import { knownTemplates, systemClock } from "./services/deps";
+import { knownTemplates, type ServiceDeps, systemClock } from "./services/deps";
+import { dnsTxtResolver, startDomainPoller } from "./services/domains";
 import { smtpMailer } from "./services/forms/mailer";
 import { scheduleFormRetention } from "./services/forms/retention";
 import { turnstileVerifier } from "./services/forms/turnstile";
@@ -21,26 +23,36 @@ const database = createDb(config.databaseUrl);
 const s3 = createS3Client(config.s3);
 const mailer = smtpMailer(config.forms.smtpUrl, config.forms.mailFrom);
 
+const services: ServiceDeps = {
+  db: database.db,
+  storage: s3MediaStorage(s3, config.s3.bucket),
+  logger,
+  clock: systemClock,
+  templates: knownTemplates,
+  preview: config.preview,
+  studio: config.studio,
+  media: config.media,
+  customSections: {
+    sandbox: config.sandbox ? createSandboxClient(config.sandbox, { logger }) : null,
+    cache: createRenderCache(),
+  },
+  domains: {
+    reservedDomains: config.domains.reservedDomains,
+    cloudflare: config.domains.cloudflare
+      ? cloudflareCustomHostnames(config.domains.cloudflare)
+      : null,
+    resolveTxt: dnsTxtResolver(),
+  },
+};
+const stopDomainPoller = services.domains.cloudflare ? startDomainPoller(services) : null;
+
 const app = createApp({
   logger,
   readiness: {
     database: (signal) => pingDatabase(database.client, signal),
     storage: (signal) => checkBucket(s3, config.s3.bucket, signal),
   },
-  services: {
-    db: database.db,
-    storage: s3MediaStorage(s3, config.s3.bucket),
-    logger,
-    clock: systemClock,
-    templates: knownTemplates,
-    preview: config.preview,
-    studio: config.studio,
-    media: config.media,
-    customSections: {
-      sandbox: config.sandbox ? createSandboxClient(config.sandbox, { logger }) : null,
-      cache: createRenderCache(),
-    },
-  },
+  services,
   auth: config.auth,
   ...(config.studio.distDir ? { studioDistDir: config.studio.distDir } : {}),
   mcp: {
@@ -76,6 +88,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       screenshots: config.screenshot !== null,
       customSections: config.sandbox !== null,
       googleSignIn: config.auth.google !== null,
+      customDomains: services.domains.cloudflare !== null,
       devLogin: config.auth.devLogin,
       studio: config.studio.distDir,
       turnstile: config.forms.turnstileSecretKey !== null,
@@ -91,6 +104,7 @@ async function stop() {
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
+  await stopDomainPoller?.();
   mailer.close();
   await database.close();
   s3.destroy();

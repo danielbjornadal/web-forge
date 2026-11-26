@@ -18,13 +18,15 @@ const notFound = () => new AppError("not_found", "Site not found");
  *
  * Throws `not_found` when the site does not exist or the principal may not see it,
  * so a site's existence is never revealed, and `forbidden` when it may see the site
- * but not do the action. An archived site allows `read` only.
+ * but not do the action. An archived site allows `read` only, and `action` too with
+ * `allowArchived`.
  */
 export async function authorizeSite(
   db: DbOrTx,
   principal: Principal,
   siteId: string,
   action: SiteAction,
+  options: { allowArchived?: boolean } = {},
 ): Promise<SiteRow> {
   if (!isUuid(siteId)) throw notFound();
   const [site] = await db.select().from(sites).where(eq(sites.id, siteId)).limit(1);
@@ -53,7 +55,7 @@ export async function authorizeSite(
       });
   }
 
-  if (site.status === "archived" && action !== "read")
+  if (site.status === "archived" && action !== "read" && !options.allowArchived)
     throw new AppError("forbidden", "The site is archived", { reason: "site_archived" });
   return site;
 }

@@ -29,6 +29,7 @@ import { recordAudit } from "./audit";
 import { sectionIssues, throwIfIssues } from "./content-rules";
 import { pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
+import { releaseSiteDomains } from "./domains";
 import { touchDraft } from "./draft";
 import { newSectionId, slugify } from "./ids";
 
@@ -293,14 +294,17 @@ export async function updateSiteSettings(
   });
 }
 
-/** Archives a site: it stays readable, and every other action is refused. */
+/**
+ * Archives a site: it stays readable, and every other action is refused. Its custom
+ * domains are released at Cloudflare and fail with `site_archived`.
+ */
 export async function archiveSite(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
   principal: Principal,
   siteId: string,
 ): Promise<SiteView> {
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
-  return deps.db.transaction(async (tx) => {
+  const archived = await deps.db.transaction(async (tx) => {
     const [row] = await tx
       .update(sites)
       .set({ status: "archived" })
@@ -316,4 +320,8 @@ export async function archiveSite(
     });
     return siteView(row);
   });
+  await releaseSiteDomains(deps, principal, site.id).catch((err: unknown) =>
+    deps.logger.warn({ err, siteId: site.id }, "Releasing an archived site's domains failed"),
+  );
+  return archived;
 }

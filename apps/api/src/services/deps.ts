@@ -1,5 +1,6 @@
 import type { Database } from "@forge/db";
 import type { Logger } from "../logger";
+import type { CustomHostnames } from "./cloudflare";
 import type { CustomSectionRuntime } from "./custom-render";
 import type { UrlFetchTransport } from "./media/fetch-url";
 import type { MediaStorage } from "./media/storage";
@@ -29,6 +30,15 @@ export type MediaSettings = {
   };
 };
 
+export type DomainSettings = {
+  /** A custom domain may be neither one of these nor under one: the sites domain, the Studio's hostname and `DOMAINS_RESERVED`. */
+  reservedDomains: readonly string[];
+  /** Cloudflare for SaaS; null when it is not configured, and then domains can be listed but not added. */
+  cloudflare: CustomHostnames | null;
+  /** The TXT records of a hostname, as `resolveTxt` of `node:dns` answers them; tests replace it. */
+  resolveTxt: (hostname: string) => Promise<string[][]>;
+};
+
 /**
  * What the services need. Routes, MCP tools and the Studio build one of these
  * and pass it, with the principal, to every service call.
@@ -45,6 +55,7 @@ export type ServiceDeps = {
   media: MediaSettings;
   /** The custom-section sandbox and the cache of its renders. */
   customSections: CustomSectionRuntime;
+  domains: DomainSettings;
   /** DNS and HTTP used by imports by URL; tests replace them. */
   fetchTransport?: UrlFetchTransport;
 };

@@ -66,6 +66,7 @@ The API under `/v1` is how agents, the Studio and frontends build and read sites
 - **Preview links**: signed, expiring links that show the current draft through the renderer.
 - **Read API**: the published site document and its collections for bespoke frontends, with the snapshot id as `ETag`.
 - **Contact forms**: the messages visitors send with a site's contact form, e-mailed to the business and kept in an inbox for a retention period.
+- **Custom domains**: a business's own hostnames for its site, through Cloudflare for SaaS (see [Custom domains](#custom-domains)).
 
 ### Getting started
 
@@ -99,7 +100,7 @@ Every `/v1` route takes `Authorization: Bearer <key>` or a Studio session (see [
 | `media:write`     | Uploading, importing, editing and deleting media                                                  |
 | `publish`         | Publishing and rolling back                                                                       |
 | `content:read`    | The read API only: published content, no drafts                                                   |
-| `workspace:admin` | Archiving a site, creating claim links                                                            |
+| `workspace:admin` | Archiving a site, creating claim links, managing custom domains                                   |
 
 A key without the scope an action needs answers `403 forbidden` with `details.reason` `missing_scope` and `details.scope`. A key created with `--site <siteId>` is limited to that site: it lists and reaches only that site and cannot create sites. An archived site allows reading only; every other action answers `403 forbidden` with `details.reason` `site_archived`.
 
@@ -119,6 +120,7 @@ npm run forge -w @forge/api -- <command>
 | `revoke-key <id>`                                                                      | Revokes a key by id; it answers `401` from then on. Revoking it again keeps the first revocation time                                                                                                                                                          |
 | `create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]`            | Creates a [claim link](#claim-links-and-invitations) to `STUDIO_URL` and prints it once on stdout, with its details on stderr. It expires after `--ttl-days` (default 14), `--email` limits it to that address, and the site's older unused links stop working |
 | `purge-form-submissions`                                                               | Deletes the [contact form submissions](#contact-forms) older than `FORMS_RETENTION_DAYS` and prints how many; for a Kubernetes CronJob                                                                                                                         |
+| `refresh-domains`                                                                      | Checks every pending and active [custom domain](#custom-domains) at Cloudflare and in DNS now and prints how many are active, failed and still pending. Needs the `CLOUDFLARE_*` variables                                                                     |
 
 `npm run forge -w @forge/api -- help` prints the commands and the known scopes.
 
@@ -136,6 +138,7 @@ Every path below starts with `/v1/sites/:siteId`, except where a full path is gi
 | Media           | `GET /media` (`?kind=`, `?limit=` up to 200, default 50, `?offset=`), `POST /media`, `POST /media/import`, `GET`, `PATCH` and `DELETE /media/:mediaId`, `GET /media/:mediaId/content`                 |
 | Publishing      | `POST /publish`, `GET /snapshots`, `GET /snapshots/:snapshotId` (with its document), `POST /rollback` with `{ "snapshotId" }`                                                                         |
 | Previews        | `POST /preview-links`; `GET /v1/preview/document` with `Authorization: Preview <token>`                                                                                                               |
+| Domains         | `GET /domains`, `POST /domains`, `POST /domains/:domainId/refresh`, `POST` and `DELETE /domains/:domainId/primary`, `DELETE /domains/:domainId` (see [Custom domains](#custom-domains))               |
 | Read API        | `GET /v1/content/sites/:siteId`, `GET /v1/content/sites/:siteId/collections/:slug`                                                                                                                    |
 | Forms           | `GET /form-submissions` (`?status=`, `?limit=` up to 200, default 50, `?offset=`), `GET`, `PATCH` and `DELETE /form-submissions/:submissionId`                                                        |
 
@@ -203,43 +206,46 @@ The [renderer](apps/renderer/README.md#contact-forms) receives the posts on the 
 
 Every error answers `{ "error": { "code", "message", "details"? } }`. Clients branch on `code`; `message` is for people and may change. Every answer carries an `X-Request-Id` header, which the log lines of the request carry as well.
 
-| Code                     | Status | When                                                                                                                                                         |
-| ------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bad_request`            | 400    | The request is malformed, such as a broken multipart body                                                                                                    |
-| `validation_failed`      | 400    | The body or query breaks the input schema; `details` lists `{ path, message }` per problem                                                                   |
-| `captcha_failed`         | 400    | A contact form submission lacks a Turnstile answer that Cloudflare accepts                                                                                   |
-| `unauthorized`           | 401    | The API key is missing, malformed, unknown or revoked, or there is no valid session                                                                          |
-| `invalid_preview_token`  | 401    | The preview token is missing, invalid or expired                                                                                                             |
-| `forbidden`              | 403    | The key lacks a scope, is limited to one site, the role does not allow the action, a route is for people only, or the site is archived; see `details.reason` |
-| `csrf_refused`           | 403    | A cookie-authenticated write lacks `X-Forge-Studio: 1` or comes from another origin                                                                          |
-| `claim_email_mismatch`   | 403    | The claim link is for another e-mail address                                                                                                                 |
-| `invite_email_mismatch`  | 403    | The invitation is for another e-mail address                                                                                                                 |
-| `not_found`              | 404    | No such route or resource, or one the key or person may not see                                                                                              |
-| `form_not_found`         | 404    | A contact form submission names no form of the site's published snapshot                                                                                     |
-| `conflict`               | 409    | A slug or page path is taken, the home page cannot be deleted, a page holds 100 sections, or an invited address is already a member                          |
-| `revision_conflict`      | 409    | The page, site or custom section changed since it was read; `details.currentRevision`                                                                        |
-| `draft_changed`          | 409    | The draft kept changing while it was being published; publish again                                                                                          |
-| `media_in_use`           | 409    | The media is still used; `details.usages`                                                                                                                    |
-| `custom_section_in_use`  | 409    | Pages still use the custom section; `details.usages`                                                                                                         |
-| `last_owner`             | 409    | The change would leave the site without an owner                                                                                                             |
-| `claim_used`             | 410    | The claim link has been used or revoked                                                                                                                      |
-| `claim_expired`          | 410    | The claim link has expired                                                                                                                                   |
-| `invite_used`            | 410    | The invitation has been used or revoked                                                                                                                      |
-| `invite_expired`         | 410    | The invitation has expired                                                                                                                                   |
-| `payload_too_large`      | 413    | The body or file exceeds its limit; `details.maxBytes`                                                                                                       |
-| `unsupported_media_type` | 415    | The file is not an accepted type, cannot be read, or is an unsafe SVG                                                                                        |
-| `invalid_props`          | 422    | Section props, a header, a footer or item data break their type; `details.issues`                                                                            |
-| `invalid_document`       | 422    | The draft has issues that block publishing; `details.issues`                                                                                                 |
-| `url_not_allowed`        | 422    | An import address is refused; `details.reason`                                                                                                               |
-| `invalid_custom_section` | 422    | The sandbox does not compile the custom section; `details.diagnostics`                                                                                       |
-| `invalid_submission`     | 422    | A contact form submission is not filled in correctly; `details.issues`                                                                                       |
-| `rate_limited`           | 429    | A contact form received too many submissions from the visitor or for the site                                                                                |
-| `internal_error`         | 500    | An unexpected failure, logged with the request id                                                                                                            |
-| `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out                                                                       |
-| `auth_not_configured`    | 503    | Sign-in with Google is requested but no Google client is configured                                                                                          |
-| `sandbox_not_configured` | 503    | A custom section is saved but the API has no `SANDBOX_TOKEN`                                                                                                 |
-| `sandbox_busy`           | 503    | The sandbox is busy; `details.retryAfterSeconds`                                                                                                             |
-| `sandbox_unavailable`    | 503    | The sandbox did not answer, or refused the request                                                                                                           |
+| Code                     | Status | When                                                                                                                                                                                |
+| ------------------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bad_request`            | 400    | The request is malformed, such as a broken multipart body                                                                                                                           |
+| `validation_failed`      | 400    | The body or query breaks the input schema; `details` lists `{ path, message }` per problem                                                                                          |
+| `captcha_failed`         | 400    | A contact form submission lacks a Turnstile answer that Cloudflare accepts                                                                                                          |
+| `unauthorized`           | 401    | The API key is missing, malformed, unknown or revoked, or there is no valid session                                                                                                 |
+| `invalid_preview_token`  | 401    | The preview token is missing, invalid or expired                                                                                                                                    |
+| `forbidden`              | 403    | The key lacks a scope, is limited to one site, the role does not allow the action, a route is for people only, or the site is archived; see `details.reason`                        |
+| `csrf_refused`           | 403    | A cookie-authenticated write lacks `X-Forge-Studio: 1` or comes from another origin                                                                                                 |
+| `claim_email_mismatch`   | 403    | The claim link is for another e-mail address                                                                                                                                        |
+| `invite_email_mismatch`  | 403    | The invitation is for another e-mail address                                                                                                                                        |
+| `not_found`              | 404    | No such route or resource, or one the key or person may not see                                                                                                                     |
+| `form_not_found`         | 404    | A contact form submission names no form of the site's published snapshot                                                                                                            |
+| `conflict`               | 409    | A slug, page path or hostname is taken, the home page cannot be deleted, a page holds 100 sections, an invited address is already a member, or a domain limit; see `details.reason` |
+| `revision_conflict`      | 409    | The page, site or custom section changed since it was read; `details.currentRevision`                                                                                               |
+| `draft_changed`          | 409    | The draft kept changing while it was being published; publish again                                                                                                                 |
+| `media_in_use`           | 409    | The media is still used; `details.usages`                                                                                                                                           |
+| `custom_section_in_use`  | 409    | Pages still use the custom section; `details.usages`                                                                                                                                |
+| `last_owner`             | 409    | The change would leave the site without an owner                                                                                                                                    |
+| `claim_used`             | 410    | The claim link has been used or revoked                                                                                                                                             |
+| `claim_expired`          | 410    | The claim link has expired                                                                                                                                                          |
+| `invite_used`            | 410    | The invitation has been used or revoked                                                                                                                                             |
+| `invite_expired`         | 410    | The invitation has expired                                                                                                                                                          |
+| `payload_too_large`      | 413    | The body or file exceeds its limit; `details.maxBytes`                                                                                                                              |
+| `unsupported_media_type` | 415    | The file is not an accepted type, cannot be read, or is an unsafe SVG                                                                                                               |
+| `invalid_props`          | 422    | Section props, a header, a footer or item data break their type; `details.issues`                                                                                                   |
+| `invalid_document`       | 422    | The draft has issues that block publishing; `details.issues`                                                                                                                        |
+| `url_not_allowed`        | 422    | An import address is refused; `details.reason`                                                                                                                                      |
+| `invalid_hostname`       | 422    | A custom domain's hostname is refused; `details.reason`                                                                                                                             |
+| `invalid_custom_section` | 422    | The sandbox does not compile the custom section; `details.diagnostics`                                                                                                              |
+| `invalid_submission`     | 422    | A contact form submission is not filled in correctly; `details.issues`                                                                                                              |
+| `rate_limited`           | 429    | A contact form received too many submissions from the visitor or for the site                                                                                                       |
+| `internal_error`         | 500    | An unexpected failure, logged with the request id                                                                                                                                   |
+| `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out                                                                                              |
+| `cloudflare_failed`      | 502    | The Cloudflare API refused the token, ran out of quota, rate limited, failed or did not answer; `details.reason`                                                                    |
+| `auth_not_configured`    | 503    | Sign-in with Google is requested but no Google client is configured                                                                                                                 |
+| `domains_not_configured` | 503    | A custom domain is added, checked or removed, but Cloudflare for SaaS is not configured                                                                                             |
+| `sandbox_not_configured` | 503    | A custom section is saved but the API has no `SANDBOX_TOKEN`                                                                                                                        |
+| `sandbox_busy`           | 503    | The sandbox is busy; `details.retryAfterSeconds`                                                                                                                                    |
+| `sandbox_unavailable`    | 503    | The sandbox did not answer, or refused the request                                                                                                                                  |
 
 ## MCP server
 
@@ -267,7 +273,7 @@ The API serves an MCP server at `POST /mcp` (Streamable HTTP, stateless: no sess
 | Area            | Tools                                                                                                                                                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Discovery       | `forge_get_guide`, `forge_list_templates`, `forge_list_section_types`, `forge_get_section_type`                                                                                                                     |
-| Sites           | `forge_list_sites`, `forge_create_site`, `forge_get_site`, `forge_update_site_settings`, `forge_archive_site`                                                                                                       |
+| Sites           | `forge_list_sites`, `forge_create_site`, `forge_get_site`, `forge_update_site_settings`, `forge_archive_site`, `forge_list_domains`                                                                                 |
 | Pages           | `forge_create_page`, `forge_get_page`, `forge_update_page`, `forge_delete_page`, `forge_reorder_pages`                                                                                                              |
 | Sections        | `forge_set_page_sections`, `forge_add_section`, `forge_update_section`, `forge_move_section`, `forge_duplicate_section`, `forge_remove_section`                                                                     |
 | Collections     | `forge_list_collections`, `forge_create_collection`, `forge_update_collection`, `forge_delete_collection`, `forge_list_items`, `forge_create_item`, `forge_update_item`, `forge_delete_item`, `forge_reorder_items` |
@@ -307,7 +313,7 @@ The [Studio](apps/studio/README.md) is where people edit the sites they are memb
 | Who            | May                                                                                                                   |
 | -------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `editor`       | Read and edit the site, upload and change media, publish and roll back                                                |
-| `owner`        | What an editor may, and manage members and invitations and archive the site                                           |
+| `owner`        | What an editor may, and manage members, invitations and custom domains, and archive the site                          |
 | Platform admin | Everything on every site, list every site, and create sites in a workspace named by `workspaceId` in `POST /v1/sites` |
 
 Platform admins are the people whose sign-in address is in `PLATFORM_ADMIN_EMAILS` (any case), checked on every request, so it applies to existing sessions too. To anyone else, a site they are not a member of answers `404 not_found`, and an action their role does not allow `403 forbidden` with `details.reason` `role`. A site always keeps at least one owner. Keys reach the member routes with `workspace:admin`; the routes for the signed-in person (`/v1/me`, `/v1/claims/*`, `/v1/invites/*`) refuse keys with `403 forbidden` and `details.reason` `people_only`.
@@ -338,6 +344,62 @@ The errors of these routes, besides `401 unauthorized` without a valid session:
 - **Claim links and invitations:** `404 not_found` for an unknown token, `410 claim_used` or `invite_used` for one used or revoked, `410 claim_expired` or `invite_expired` for an expired one, `403 claim_email_mismatch` or `invite_email_mismatch` when it is for another address, and `403 forbidden` (`site_archived`) for an archived site.
 - **Members and invitations of a site:** `409 last_owner` when a role change or removal would leave no owner, `409 conflict` (`already_member`) when inviting a member's address, and `404 not_found` for an unknown member or open invitation.
 
+## Custom domains
+
+A business can serve its site on its own hostname, such as `www.bakeri.no`. The forge's sites zone on Cloudflare (the domain of `SITES_BASE_URL`) uses Cloudflare for SaaS: each custom domain is a custom hostname of that zone. The customer points the hostname at `CLOUDFLARE_CNAME_TARGET`, Cloudflare validates it and issues its certificate, then proxies it to the zone's fallback origin, where the renderer serves the site by its `Host`.
+
+### One-time Cloudflare setup
+
+1. **Enable Cloudflare for SaaS** on the sites zone (_SSL/TLS › Custom Hostnames_ in the dashboard).
+2. **Fallback origin.** Create a proxied `A` or `CNAME` record, such as `fallback.<sites domain>`, that reaches the cluster's ingress, and set it as the fallback origin on the Custom Hostnames page. Wait until its status is _Active_.
+3. **CNAME target.** Create a proxied `CNAME` record such as `customers.<sites domain>` pointing at the fallback origin, and set `CLOUDFLARE_CNAME_TARGET` to it.
+4. **SSL mode** _Full_ on the zone (_SSL/TLS › Overview_), so Cloudflare reaches the origin over https.
+5. **API token.** Create a token with the permission _Zone › SSL and Certificates › Edit_ (`SSL and Certificates Write` in the API reference), limited to the sites zone, and set it as `CLOUDFLARE_API_TOKEN`, with the zone's id as `CLOUDFLARE_ZONE_ID`.
+6. **Origin.** The cluster's ingress routes every hostname it does not know otherwise to the renderer, which answers `404` for hostnames that are not an active domain.
+
+The plan of the zone sets how many custom hostnames it can hold; past it, adding a domain answers `502 cloudflare_failed` with `details.reason` `quota`.
+
+**Custom hostnames the forge does not know.** Adding a hostname that is already a custom hostname of the zone, without a domain in the database, answers `409 conflict` with `details.reason` `hostname_on_zone`; the API never takes such a hostname over. It is left behind when someone created it by hand, or when the API stopped between creating it and saving the domain. Find it with `GET /zones/<zone id>/custom_hostnames?hostname=<hostname>` or on the dashboard's Custom Hostnames page, check that no site uses it (`select * from domains where hostname = '<hostname>'`), and delete it there; the customer can then add the domain again.
+
+### What the customer does
+
+An owner adds the hostname in the Studio, or with `POST /v1/sites/:siteId/domains`, once the site is claimed (a platform admin may add one before). The answer lists the DNS records to create at the customer's DNS provider. Both of the first two are needed:
+
+- **`routing`**: a `CNAME` from the hostname to `CLOUDFLARE_CNAME_TARGET`. Cloudflare validates the hostname and its certificate through it within minutes of its creation.
+- **`ownership`**: a `TXT` record `_forge-verify.<hostname>` with the value `forge-verify=<token>`, a random token of this domain. It proves the hostname belongs to the site that added it: Cloudflare alone would accept any hostname whose DNS already points at the target, whoever added it. It may be removed once the domain is active.
+- **`certificate`**: `TXT` records Cloudflare offers for issuing the certificate before the `CNAME` is moved, when the hostname serves another site until the switch. They are optional.
+
+Use a subdomain such as `www.`: Cloudflare for SaaS needs a `CNAME`, and an apex domain (`bakeri.no`) can point at the target only through a provider's CNAME flattening or `ALIAS` record, which Cloudflare proxies for Enterprise plans only. Most DNS providers can forward the apex to `https://www.<domain>` instead.
+
+### Status and primary domain
+
+A domain is `pending` until Cloudflare reports both the hostname and its certificate active and the ownership record holds exactly the domain's value, then `active`: the renderer serves the site on it from then on. The API checks pending domains every 60 seconds, those pending for more than seven days hourly, and active ones daily; one process at a time does it, under a Postgres advisory lock. `POST …/refresh` checks one now and starts validation again, and [`refresh-domains`](#the-forge-cli) checks every pending and active one. A domain becomes `failed` when Cloudflare reports it `moved` (its DNS no longer points at the target), `blocked` or `deleted`, when its certificate fails (`certificate_<status>`), when it has been pending for 14 days (`timed_out`), or when its site is archived (`site_archived`); a refresh retries it, except after archiving. An active domain whose ownership record has gone stays active.
+
+An unverified domain is released after 72 hours: when the ownership record has not been found once in that time, the domain fails with `ownership_not_verified`, its custom hostname is deleted at Cloudflare, and the hostname is free, so whoever adds it next (on any site) gets it. When the deletion at Cloudflare fails, the poller retries it on its next runs, and adding the hostname tries it first and answers `502 cloudflare_failed` while it still fails. This keeps someone who adds another business's hostname from holding it. To try again, remove the domain and add it anew. A domain whose ownership record was found keeps the 14-day limit while Cloudflare validates it.
+
+Archiving a site deletes its custom hostnames at Cloudflare. The domains of archived sites are never checked; the poller finishes releasing them when archiving did not, and retries deletions that failed. Owners can still remove the domains of an archived site.
+
+One active domain per site can be primary (`POST …/primary`; `DELETE …/primary` unsets it). The renderer then redirects the site's other domains, and its preview-token hostname once the site is claimed, to the same path on the primary domain, and uses the primary domain in canonical addresses and the sitemap (see [the renderer's README](apps/renderer/README.md#host-resolution)). Removing a domain deletes its custom hostname at Cloudflare; when it was primary, the site has no primary domain afterwards.
+
+### Domain routes
+
+Listing takes the `read` permission of the site (`sites:read` for keys); every change is for owners, platform admins and keys with `workspace:admin`, and is recorded in the audit log.
+
+| Route                                                | Answers                                              |
+| ---------------------------------------------------- | ---------------------------------------------------- |
+| `GET /v1/sites/:siteId/domains`                      | `{ domains: [domain], configured }`, oldest first    |
+| `POST /v1/sites/:siteId/domains`                     | Body `{ hostname }`; answers `201` with `{ domain }` |
+| `POST /v1/sites/:siteId/domains/:domainId/refresh`   | `{ domain }`                                         |
+| `POST /v1/sites/:siteId/domains/:domainId/primary`   | `{ domain }`                                         |
+| `DELETE /v1/sites/:siteId/domains/:domainId/primary` | `{ domain }`                                         |
+| `DELETE /v1/sites/:siteId/domains/:domainId`         | `204`                                                |
+
+A `domain` is `{ id, hostname, kind, status, isPrimary, records: [{ type, name, value, purpose }], ownershipVerified, createdAt, checkedAt?, failureReason?, errors? }`, where `ownershipVerified` says whether the ownership record was found at the last check and `errors` holds Cloudflare's messages while the domain is not active. `configured` is `false` when the `CLOUDFLARE_*` variables are unset. The hostname is stored lowercase, in punycode and without a trailing dot. The errors:
+
+- `422 invalid_hostname` with `details.reason`: `malformed`, `ip_address`, `single_label`, `wildcard`, `reserved` (the host of `SITES_BASE_URL`, the host of `STUDIO_URL`, a domain of `DOMAINS_RESERVED`, or a name under one of them) or `refused_by_cloudflare`.
+- `409 conflict` with `details.reason`: `hostname_taken` (any site has it), `hostname_on_zone` (see the operator's cleanup above), `domain_limit` (a site has at most 10) or `domain_not_active` (only an active domain can be primary).
+- `403 forbidden` with `details.reason` `site_not_claimed` for adding a domain to a site nobody has claimed.
+- `502 cloudflare_failed` with `details.reason`: `unauthorized`, `quota`, `rate_limited`, `timeout`, `network` or `error`; `503 domains_not_configured` without the `CLOUDFLARE_*` variables.
 ## Screenshot service
 
 `@forge/screenshot` captures desktop and mobile images of draft preview pages for the API, one page per request, in a shared Chromium headless shell. It is internal: only the API calls it, with a shared bearer token, and each capture may load only its own draft. Its setup, HTTP API, configuration and container requirements are in [apps/screenshot/README.md](apps/screenshot/README.md).
@@ -413,7 +475,12 @@ The databases are created when the Postgres volume is first created (`docker/pos
 | `SESSION_SECRET`              | required                                                | API                                       | Secret that signs the sign-in state cookie, at least 32 characters                                                                                                        |
 | `PLATFORM_ADMIN_EMAILS`       | empty                                                   | API                                       | Comma-separated addresses, any case, whose sessions act as [platform admins](#roles)                                                                                      |
 | `AUTH_DEV_LOGIN`              | `false`                                                 | API                                       | `true`, `false`, `1` or `0`; `true` enables `/auth/dev-login` (see below)                                                                                                 |
-| `SITES_BASE_URL`              | `http://localhost:3200`                                 | API                                       | The renderer's address for sites; a site nobody has claimed is served on `<preview token>.<host>`                                                                         |
+| `SITES_BASE_URL`              | `http://localhost:3200`                                 | API                                       | The renderer's address for sites; a site nobody has claimed is served on `<preview token>.<host>`, and no custom domain may be under the host                             |
+| `DOMAINS_RESERVED`            | empty                                                   | API                                       | Comma-separated domains that no custom domain may be or be under, besides the hosts of `SITES_BASE_URL` and `STUDIO_URL`                                                  |
+| `CLOUDFLARE_API_TOKEN`        | unset                                                   | API, `forge` CLI                          | Cloudflare API token for the sites zone's custom hostnames; set together with the two below, unset custom domains cannot be added                                         |
+| `CLOUDFLARE_ZONE_ID`          | unset                                                   | API, `forge` CLI                          | The 32-character id of the sites zone                                                                                                                                     |
+| `CLOUDFLARE_CNAME_TARGET`     | unset                                                   | API, `forge` CLI                          | The hostname customers point their `CNAME` at, such as `customers.<sites domain>`                                                                                         |
+| `CLOUDFLARE_API_BASE`         | `https://api.cloudflare.com/client/v4`                  | API, `forge` CLI                          | Base address of the Cloudflare API; changed only for tests and local fakes                                                                                                |
 | `MCP_PUBLIC_URL`              | `http://localhost:<API_PORT>/mcp`                       | API                                       | Public address of the [MCP endpoint](#mcp-server); its host is always allowed in `Host` and `Origin`                                                                      |
 | `MCP_ALLOWED_HOSTS`           | `localhost,127.0.0.1`                                   | API                                       | Comma-separated further hostnames the `Host` and `Origin` headers of an MCP request may name                                                                              |
 | `SCREENSHOT_URL`              | `http://localhost:3400`                                 | API                                       | Address of the screenshot service                                                                                                                                         |
@@ -432,7 +499,7 @@ The databases are created when the Postgres volume is first created (`docker/pos
 
 Some values are accepted only with a given `NODE_ENV`:
 
-- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET`, `SESSION_SECRET`, `SCREENSHOT_TOKEN`, `SANDBOX_TOKEN`, `FORMS_INTERNAL_TOKEN` and `FORMS_IP_SALT` by the API, `FORMS_SIGNING_SECRET` and `FORMS_INTERNAL_TOKEN` by the renderer, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
+- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET`, `SESSION_SECRET`, `SCREENSHOT_TOKEN`, `SANDBOX_TOKEN`, `FORMS_INTERNAL_TOKEN`, `FORMS_IP_SALT` and `CLOUDFLARE_API_TOKEN` by the API, `FORMS_SIGNING_SECRET` and `FORMS_INTERNAL_TOKEN` by the renderer, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`, except `CLOUDFLARE_API_TOKEN`, which Cloudflare issues (see [One-time Cloudflare setup](#one-time-cloudflare-setup)).
 - **`PREVIEW_SIGNING_SECRET`.** Keep it in the API's secrets only; changing it invalidates every preview link.
 - **`MEDIA_FETCH_ALLOW_PRIVATE`.** `true` is accepted only with `NODE_ENV=test`, so the API never fetches private addresses in development or production.
 - **`AUTH_DEV_LOGIN`.** `true` is accepted only with `NODE_ENV=development`, so sign-in without Google never reaches a test or production deployment.
