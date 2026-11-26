@@ -1,7 +1,7 @@
 import { count, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createDb } from "../client";
-import { pages, sites, workspaces } from "../schema";
+import { pages, sites, snapshots, workspaces } from "../schema";
 import { testDatabaseUrl, truncateAll } from "../testing";
 import { seedDemo } from "./demo";
 
@@ -21,5 +21,14 @@ it("seeds the demo site once, however often it runs", async () => {
     .select({ n: count() })
     .from(pages)
     .where(eq(pages.siteId, first.siteId));
-  expect([workspaceCount?.n, siteCount?.n, pageCount?.n]).toEqual([1, 1, 2]);
+  const [snapshotCount] = await db
+    .select({ n: count() })
+    .from(snapshots)
+    .where(eq(snapshots.siteId, first.siteId));
+  const [site] = await db
+    .select({ publishedSnapshotId: sites.publishedSnapshotId })
+    .from(sites)
+    .where(eq(sites.id, first.siteId));
+  expect([workspaceCount?.n, siteCount?.n, pageCount?.n, snapshotCount?.n]).toEqual([1, 1, 2, 1]);
+  expect(site?.publishedSnapshotId).not.toBeNull();
 });

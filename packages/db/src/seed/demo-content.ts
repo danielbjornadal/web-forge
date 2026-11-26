@@ -1,4 +1,10 @@
-import type { BuiltInSection, Page, RichTextParagraph, SiteSettings } from "@forge/schema";
+import type {
+  BuiltInSection,
+  Page,
+  RichTextParagraph,
+  SiteDocument,
+  SiteSettings,
+} from "@forge/schema";
 
 /** Content of the demo site: a bakery in Bergen. Page ids are filled in by the seed. */
 
@@ -62,7 +68,10 @@ export function demoSettings(ids: { home: string; about: string }): SiteSettings
       description:
         "Håndverksbakeri på Nordnes i Bergen med surdeigsbrød, skillingsboller, kaker på bestilling og god kaffe.",
     },
-    redirects: [{ from: "/om.html", to: "/om-oss", permanent: true }],
+    redirects: [
+      { from: "/about", to: "/om-oss", permanent: true },
+      { from: "/om.html", to: "/om-oss", permanent: true },
+    ],
     header: {
       id: "site-header",
       type: "header",
@@ -79,8 +88,28 @@ export function demoSettings(ids: { home: string; about: string }): SiteSettings
     footer: {
       id: "site-footer",
       type: "footer",
-      variant: "simple",
-      props: { note: "© 2026 Bakeriet Nordnes", showBusinessDetails: true, showSocialLinks: true },
+      variant: "columns",
+      props: {
+        columns: [
+          {
+            heading: "Bakeriet",
+            links: [
+              { type: "page", pageId: ids.home, label: "Hjem" },
+              { type: "page", pageId: ids.about, label: "Om oss" },
+            ],
+          },
+          {
+            heading: "Bestilling",
+            links: [
+              { type: "url", href: "mailto:hei@bakerietnordnes.no", label: "Bestill kake" },
+              { type: "url", href: "tel:+4755301234", label: "Ring oss" },
+            ],
+          },
+        ],
+        note: "© 2026 Bakeriet Nordnes",
+        showBusinessDetails: true,
+        showSocialLinks: true,
+      },
     },
   };
 }
@@ -272,7 +301,76 @@ export function demoPages(ids: { home: string; about: string }): {
             ],
           },
         },
+        {
+          id: "about-faq",
+          type: "faq",
+          variant: "accordion",
+          props: {
+            heading: "Spørsmål og svar",
+            items: [
+              {
+                question: "Hvor lenge før må jeg bestille kake?",
+                answer: {
+                  type: "doc",
+                  content: [
+                    paragraph(
+                      "Helst en uke før. Til bryllup og konfirmasjon anbefaler vi å bestille tre uker i forveien.",
+                    ),
+                  ],
+                },
+              },
+              {
+                question: "Har dere glutenfritt?",
+                answer: {
+                  type: "doc",
+                  content: [
+                    paragraph(
+                      "Vi baker med vanlig mel i samme lokale og kan derfor ikke garantere at noe er helt glutenfritt.",
+                    ),
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          id: "about-cta",
+          type: "callToAction",
+          variant: "banner",
+          props: {
+            heading: "Skal du feire noe?",
+            text: "Fortell oss hva du ønsker deg, så lager vi kaken.",
+            primaryAction: {
+              type: "url",
+              href: "mailto:hei@bakerietnordnes.no",
+              label: "Bestill kake",
+            },
+            secondaryAction: { type: "url", href: "tel:+4755301234", label: "Ring 55 30 12 34" },
+          },
+        },
+        {
+          id: "about-map",
+          type: "map",
+          variant: "contained",
+          props: { heading: "Finn fram" },
+        },
       ],
     },
+  };
+}
+
+/** The demo site's document, as the seed validates it and publishes it. */
+export function demoDocument(ids: { home: string; about: string }): SiteDocument {
+  const content = demoPages(ids);
+  return {
+    site: demoSettings(ids),
+    pages: [
+      { id: ids.home, ...content.home },
+      { id: ids.about, ...content.about },
+    ],
+    collections: [],
+    items: [],
+    media: [],
+    customSections: [],
   };
 }

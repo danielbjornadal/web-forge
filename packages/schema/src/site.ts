@@ -170,6 +170,8 @@ export const siteSettingsSchema = z.strictObject({
   theme: themeTokensSchema,
   locale: z.enum(siteLocales),
   business: businessDetailsSchema.optional(),
+  /** The browser tab icon: a square image, ideally an SVG or a PNG of at least 180 pixels. */
+  favicon: imageValueSchema.optional(),
   seo: z
     .strictObject({
       /** `%s` stands for the page title; without a template the renderer uses `%s | <site name>`. */
@@ -255,12 +257,12 @@ export const mediaRefSchema = z.looseObject({
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
   alt: z.string().max(300).optional(),
-});
-
   filename: z.string().max(255).optional(),
   byteSize: z.number().int().nonnegative().optional(),
   storageKey: storageKeySchema.optional(),
   variants: z.array(mediaVariantSchema).max(20).optional(),
+});
+
 export type MediaRef = z.infer<typeof mediaRefSchema>;
 
 /** A site's custom section type, by slug: `custom:<slug>` sections are validated against its fields. */

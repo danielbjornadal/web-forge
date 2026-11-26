@@ -1,0 +1,163 @@
+import type {
+  MediaRef,
+  MediaVariant,
+  Page,
+  SiteDocument,
+  SiteLocale,
+  Weekday,
+} from "@forge/schema";
+import { weekdays } from "@forge/schema";
+import { escapeHtml, jsonForScript } from "./html";
+import { mediaPath, type SiteUrls, sitePath } from "./urls";
+
+const ogLocales: Record<SiteLocale, string> = {
+  "nb-NO": "nb_NO",
+  "nn-NO": "nn_NO",
+  "en-GB": "en_GB",
+};
+
+const schemaDays: Record<Weekday, string> = {
+  monday: "Monday",
+  tuesday: "Tuesday",
+  wednesday: "Wednesday",
+  thursday: "Thursday",
+  friday: "Friday",
+  saturday: "Saturday",
+  sunday: "Sunday",
+};
+
+/** The page's title through the site's title template (`%s | <site name>` without one). */
+export function pageTitle(document: SiteDocument, page: Page): string {
+  const template = document.site.seo?.titleTemplate ?? `%s | ${document.site.name}`;
+  return template.replace("%s", page.title);
+}
+
+/** The best file of an image for link previews: a JPEG or PNG of at most 1600 pixels, else the original. */
+function socialImage(urls: SiteUrls, media: MediaRef) {
+  const fallback = (media.variants ?? [])
+    .filter((v) => (v.format === "jpeg" || v.format === "png") && v.width <= 1600)
+    .sort((a, b) => b.width - a.width)[0];
+  return {
+    url: `${urls.origin}${mediaPath(urls, media.id, fallback)}`,
+    width: fallback?.width ?? media.width,
+    height: fallback?.height ?? media.height,
+  };
+}
+
+/**
+ * Icon links for the site's favicon: an SVG as it is, otherwise the smallest PNG
+ * of at least 32 pixels (or the original), plus an `apple-touch-icon` when a PNG
+ * or JPEG of at least 180 pixels exists.
+ */
+function iconLinks(document: SiteDocument, urls: SiteUrls): string[] {
+  const favicon = document.site.favicon;
+  const media = favicon && document.media.find((m) => m.id === favicon.mediaId);
+  if (media?.kind !== "image") return [];
+  const href = (variant?: MediaVariant) => escapeHtml(mediaPath(urls, media.id, variant));
+  if (media.mime === "image/svg+xml")
+    return [`<link rel="icon" type="image/svg+xml" href="${href()}">`];
+  const smallest = (formats: string[], minWidth: number) =>
+    (media.variants ?? [])
+      .filter((v) => formats.includes(v.format) && v.width >= minWidth)
+      .sort((a, b) => a.width - b.width)[0];
+  const icon = smallest(["png"], 32);
+  const touch = smallest(["png", "jpeg"], 180);
+  return [
+    icon
+      ? `<link rel="icon" type="image/png" sizes="${icon.width}x${icon.height}" href="${href(icon)}">`
+      : `<link rel="icon" type="${escapeHtml(media.mime)}" href="${href()}">`,
+    ...(touch
+      ? [
+          `<link rel="apple-touch-icon" sizes="${touch.width}x${touch.height}" href="${href(touch)}">`,
+        ]
+      : []),
+  ];
+}
+
+function localBusiness(document: SiteDocument, urls: SiteUrls, image: string | undefined) {
+  const business = document.site.business;
+  if (!business) return undefined;
+  const hours = business.openingHours;
+  const groups = new Map<string, { opens: string; closes: string; days: string[] }>();
+  for (const day of weekdays)
+    for (const interval of hours?.weekly[day] ?? []) {
+      const key = `${interval.opens}-${interval.closes}`;
+      const group = groups.get(key) ?? { ...interval, days: [] };
+      group.days.push(schemaDays[day]);
+      groups.set(key, group);
+    }
+  const address = business.address;
+  return {
+    "@context": "https://schema.org",
+    "@type": "LocalBusiness",
+    name: business.name ?? document.site.name,
+    url: `${urls.origin}/`,
+    ...(document.site.seo?.description && { description: document.site.seo.description }),
+    ...(image && { image }),
+    ...(business.phone && { telephone: business.phone }),
+    ...(business.email && { email: business.email }),
+    ...(address && {
+      address: {
+        "@type": "PostalAddress",
+        streetAddress: address.street,
+        postalCode: address.postalCode,
+        addressLocality: address.city,
+        ...(address.country && { addressCountry: address.country }),
+      },
+    }),
+    ...(groups.size > 0 && {
+      openingHoursSpecification: [...groups.values()].map((group) => ({
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: group.days,
+        opens: group.opens,
+        closes: group.closes === "24:00" ? "23:59" : group.closes,
+      })),
+    }),
+    ...(business.socialLinks?.length && { sameAs: business.socialLinks.map((link) => link.url) }),
+  };
+}
+
+/** The search and link-preview tags of a page's `<head>`. */
+export function seoHead(input: {
+  document: SiteDocument;
+  page: Page;
+  /** `origin` is the canonical origin: the primary domain when the site has one. */
+  urls: SiteUrls;
+  noindex: boolean;
+}): string {
+  const { document, page, urls } = input;
+  const site = document.site;
+  const title = pageTitle(document, page);
+  const description = page.description ?? site.seo?.description;
+  const canonical = `${urls.origin}${sitePath({ ...urls, basePath: "" }, page.path, false)}`;
+  const imageValue = site.seo?.socialImage;
+  const imageRef = imageValue && document.media.find((m) => m.id === imageValue.mediaId);
+  const image = imageRef?.kind === "image" ? socialImage(urls, imageRef) : undefined;
+  const alt = imageValue?.alt ?? imageRef?.alt;
+
+  const tags = [
+    `<title>${escapeHtml(title)}</title>`,
+    description && `<meta name="description" content="${escapeHtml(description)}">`,
+    input.noindex && `<meta name="robots" content="noindex, nofollow">`,
+    `<link rel="canonical" href="${escapeHtml(canonical)}">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="${escapeHtml(site.name)}">`,
+    `<meta property="og:title" content="${escapeHtml(title)}">`,
+    description && `<meta property="og:description" content="${escapeHtml(description)}">`,
+    `<meta property="og:url" content="${escapeHtml(canonical)}">`,
+    `<meta property="og:locale" content="${ogLocales[site.locale]}">`,
+    image && `<meta property="og:image" content="${escapeHtml(image.url)}">`,
+    image?.width && `<meta property="og:image:width" content="${image.width}">`,
+    image?.height && `<meta property="og:image:height" content="${image.height}">`,
+    image && alt && `<meta property="og:image:alt" content="${escapeHtml(alt)}">`,
+    `<meta name="twitter:card" content="${image ? "summary_large_image" : "summary"}">`,
+    `<meta name="theme-color" content="${escapeHtml(site.theme.colours.primary)}">`,
+    ...iconLinks(document, urls),
+  ];
+  if (page.path === "/") {
+    const business = localBusiness(document, urls, image?.url);
+    if (business)
+      tags.push(`<script type="application/ld+json">${jsonForScript(business)}</script>`);
+  }
+  return tags.filter(Boolean).join("\n");
+}

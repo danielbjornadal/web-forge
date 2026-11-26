@@ -178,6 +178,9 @@ export function validateSiteDocument(input: unknown): SiteDocumentValidation {
       path: ["site", "seo", "socialImage"],
     });
 
+  const favicon = doc.site.favicon;
+  if (favicon) references.push({ kind: "media", id: favicon.mediaId, path: ["site", "favicon"] });
+
   const known = {
     page: new Set(doc.pages.map((p) => p.id)),
     media: new Set(doc.media.map((m) => m.id)),

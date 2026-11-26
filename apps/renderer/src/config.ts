@@ -1,0 +1,72 @@
+import { env, loadConfig } from "@forge/config";
+import { z } from "zod";
+
+const hostname = () =>
+  z
+    .string()
+    .toLowerCase()
+    .regex(
+      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/,
+      {
+        message: "Expected a hostname such as sites.example.com",
+      },
+    );
+
+const schema = z
+  .object({
+    NODE_ENV: env.nodeEnv(),
+    LOG_LEVEL: env.logLevel(),
+    RENDERER_HOST: z.string().min(1).default("0.0.0.0"),
+    RENDERER_PORT: env.port(3200),
+    DATABASE_URL: env.postgresUrl(),
+    S3_ENDPOINT: env.url(),
+    S3_REGION: z.string().min(1).default("us-east-1"),
+    S3_ACCESS_KEY_ID: z.string().min(1),
+    S3_SECRET_ACCESS_KEY: z.string().min(1),
+    S3_BUCKET: z.string().min(3),
+    S3_FORCE_PATH_STYLE: env.boolean(true),
+    SITES_DOMAIN: hostname().default("localhost"),
+    PREVIEW_HOST: hostname().default("preview.localhost"),
+    RENDERER_SLUG_HOSTS: env.boolean(false),
+    API_INTERNAL_URL: env.url().default("http://localhost:3100"),
+    STUDIO_ORIGIN: env
+      .url()
+      .default("http://localhost:5173")
+      .transform((value) => new URL(value).origin),
+    RENDERER_DOCUMENT_CACHE_MB: z.coerce.number().int().min(1).max(4096).default(64),
+  })
+  .superRefine((c, ctx) => {
+    if (c.RENDERER_SLUG_HOSTS && c.NODE_ENV === "production")
+      ctx.addIssue({
+        code: "custom",
+        path: ["RENDERER_SLUG_HOSTS"],
+        message: "Slug hostnames are for development; they are refused in production",
+      });
+  });
+
+export type RendererConfig = ReturnType<typeof loadRendererConfig>;
+
+export function loadRendererConfig(source?: Record<string, string | undefined>) {
+  const c = loadConfig(schema, source);
+  return {
+    nodeEnv: c.NODE_ENV,
+    logLevel: c.LOG_LEVEL,
+    host: c.RENDERER_HOST,
+    port: c.RENDERER_PORT,
+    databaseUrl: c.DATABASE_URL,
+    s3: {
+      endpoint: c.S3_ENDPOINT,
+      region: c.S3_REGION,
+      accessKeyId: c.S3_ACCESS_KEY_ID,
+      secretAccessKey: c.S3_SECRET_ACCESS_KEY,
+      forcePathStyle: c.S3_FORCE_PATH_STYLE,
+      bucket: c.S3_BUCKET,
+    },
+    sitesDomain: c.SITES_DOMAIN,
+    previewHost: c.PREVIEW_HOST,
+    slugHosts: c.RENDERER_SLUG_HOSTS,
+    apiInternalUrl: c.API_INTERNAL_URL.replace(/\/+$/, ""),
+    studioOrigin: c.STUDIO_ORIGIN,
+    documentCacheBytes: c.RENDERER_DOCUMENT_CACHE_MB * 1024 * 1024,
+  };
+}

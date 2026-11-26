@@ -54,6 +54,12 @@ export async function findSiteBySlug(db: Database, slug: string): Promise<Render
   return row ?? null;
 }
 
+/** The site's current status and published snapshot, by id. */
+export async function findSiteById(db: Database, id: string): Promise<RendererSite | null> {
+  const [row] = await db.select(siteColumns).from(sites).where(eq(sites.id, id)).limit(1);
+  return row ?? null;
+}
+
 export async function findSiteByPreviewToken(
   db: Database,
   token: string,

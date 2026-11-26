@@ -1,0 +1,149 @@
+/*
+ * The one script of every site. Each page works without it; it only enhances:
+ * the mobile menu, carousels, the gallery lightbox and contact forms.
+ */
+
+const english = document.documentElement.lang.startsWith("en");
+const labels = english
+  ? { close: "Close", previous: "Previous", next: "Next" }
+  : { close: "Lukk", previous: "Forrige", next: "Neste" };
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function setUpMenus() {
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>("details[data-menu]")) {
+    const summary = menu.querySelector("summary");
+    menu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        summary?.focus();
+      }
+    });
+    for (const link of menu.querySelectorAll("a"))
+      link.addEventListener("click", () => {
+        menu.open = false;
+      });
+    document.addEventListener("click", (event) => {
+      if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
+    });
+  }
+}
+
+function setUpCarousels() {
+  for (const carousel of document.querySelectorAll<HTMLElement>("[data-carousel]")) {
+    const track = carousel.querySelector<HTMLElement>("[data-carousel-track]");
+    const controls = carousel.querySelector<HTMLElement>("[data-carousel-controls]");
+    if (!track || !controls) continue;
+    controls.hidden = false;
+    const step = (direction: number) => {
+      const item = track.querySelector<HTMLElement>("[data-carousel-item]");
+      const gap = Number.parseFloat(getComputedStyle(track).columnGap) || 0;
+      const width = item ? item.offsetWidth + gap : track.clientWidth;
+      track.scrollBy({ left: direction * width, behavior: reducedMotion ? "auto" : "smooth" });
+    };
+    controls.querySelector("[data-carousel-prev]")?.addEventListener("click", () => step(-1));
+    controls.querySelector("[data-carousel-next]")?.addEventListener("click", () => step(1));
+  }
+}
+
+function button(label: string, text: string, className: string): HTMLButtonElement {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.className = className;
+  element.setAttribute("aria-label", label);
+  element.textContent = text;
+  return element;
+}
+
+function setUpLightbox() {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("a[data-lightbox]")];
+  if (links.length === 0) return;
+
+  const dialog = document.createElement("dialog");
+  dialog.className =
+    "m-auto max-h-none max-w-none bg-transparent p-0 text-white backdrop:bg-black/85 open:flex h-dvh w-dvw items-center justify-center";
+  const figure = document.createElement("figure");
+  figure.className = "flex max-h-full max-w-full flex-col items-center gap-3 p-4";
+  const image = document.createElement("img");
+  image.className = "max-h-[80dvh] max-w-[90vw] object-contain";
+  const caption = document.createElement("figcaption");
+  caption.className = "text-center text-sm";
+  figure.append(image, caption);
+  const control =
+    "absolute flex size-12 items-center justify-center rounded-full bg-black/60 text-2xl text-white hover:bg-black/80";
+  const close = button(labels.close, "×", `${control} top-4 right-4`);
+  const previous = button(labels.previous, "‹", `${control} left-4 top-1/2 -translate-y-1/2`);
+  const next = button(labels.next, "›", `${control} right-4 top-1/2 -translate-y-1/2`);
+  dialog.append(figure, close, previous, next);
+  document.body.append(dialog);
+
+  let group: HTMLAnchorElement[] = [];
+  let index = 0;
+  let opener: HTMLAnchorElement | undefined;
+
+  const show = (at: number) => {
+    index = (at + group.length) % group.length;
+    const link = group[index];
+    if (!link) return;
+    image.src = link.href;
+    image.alt = link.querySelector("img")?.alt ?? "";
+    caption.textContent = link.dataset.caption ?? "";
+    previous.hidden = next.hidden = group.length < 2;
+  };
+
+  for (const link of links)
+    link.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+      event.preventDefault();
+      group = links.filter((other) => other.dataset.lightbox === link.dataset.lightbox);
+      opener = link;
+      show(group.indexOf(link));
+      dialog.showModal();
+      close.focus();
+    });
+
+  close.addEventListener("click", () => dialog.close());
+  previous.addEventListener("click", () => show(index - 1));
+  next.addEventListener("click", () => show(index + 1));
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowLeft") show(index - 1);
+    if (event.key === "ArrowRight") show(index + 1);
+  });
+  dialog.addEventListener("close", () => {
+    image.removeAttribute("src");
+    opener?.focus();
+  });
+}
+
+function setUpForms() {
+  for (const form of document.querySelectorAll<HTMLFormElement>("form[data-forge-form]")) {
+    const status = form.querySelector<HTMLElement>("[data-form-status]");
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (status) status.textContent = form.dataset.sending ?? "";
+      if (submit) submit.disabled = true;
+      try {
+        const response = await fetch(form.action, {
+          method: "POST",
+          body: new FormData(form),
+          headers: { Accept: "application/json" },
+        });
+        if (!response.ok) throw new Error(`Status ${response.status}`);
+        form.reset();
+        if (status) status.textContent = form.dataset.sent ?? "";
+      } catch {
+        if (status) status.textContent = form.dataset.failed ?? "";
+      } finally {
+        if (submit) submit.disabled = false;
+      }
+    });
+  }
+}
+
+setUpMenus();
+setUpCarousels();
+setUpLightbox();
+setUpForms();

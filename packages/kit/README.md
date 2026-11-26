@@ -1,0 +1,39 @@
+# Kit
+
+`@forge/kit` holds the primitives that built-in sections and custom sections are written with. Custom sections import only `react` and `@forge/kit`, so the kit's exports are a stable interface.
+
+## Rules
+
+- **Pure and synchronous.** A primitive renders the same markup for the same props and render context. No effects, no state, no data fetching, and no browser APIs while rendering.
+- **No `Intl`.** Custom sections render in a sandbox without `Intl`, so the formatters are written in plain JavaScript.
+- **No HTML strings.** Rich text renders to elements; nothing in the kit uses `dangerouslySetInnerHTML`.
+
+## Render context
+
+`RenderContext` is a React context the renderer provides around every page; `useRenderContext()` reads it. It holds the site's locale and settings, the theme, the mode (`published` or `preview`), the page being rendered, today's date in the site's time zone, and resolvers for page links, site paths, media items and the contact form's address.
+
+## Primitives
+
+| Export        | Renders                                                                                                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Container`   | Content centred at a readable width (`narrow`, `default` or `wide`) with side padding                                                                                                    |
+| `Section`     | The outer `<section>` of a section: its anchor id, theme spacing, and `data-section-id` in preview                                                                                       |
+| `Heading`     | `<h1>`–`<h6>` in the theme's heading font                                                                                                                                                |
+| `Link`        | An anchor for a link value: page links resolve through the render context, external links opening a new tab get `rel="noopener noreferrer"`, the current page gets `aria-current="page"` |
+| `Button`      | A button-styled `Link`, or a `<button>`; variants `primary`, `secondary`, `accent`, `light` and `outline`                                                                                |
+| `Image`       | `<picture>` with AVIF and WebP sources from the media item's variants, a JPEG or PNG fallback, `width` and `height`, lazy unless `priority`                                              |
+| `RichText`    | A rich text document as paragraphs, headings, lists and marks; unknown nodes are left out                                                                                                |
+| `Icon`        | An inline SVG icon from a small set (`iconNames`), hidden from assistive technology unless it has a `title`                                                                              |
+| `field(name)` | `{ "data-field": name }` in preview mode and `{}` otherwise; spread it on the element that shows a field                                                                                 |
+
+## Formatters
+
+`formatTime`, `formatTimeRange`, `formatDate`, `formatWeekday`, `formatWeekdayRange`, `formatNumber`, `formatPrice` and `formatFileSize` format for `nb-NO`, `nn-NO` and `en-GB`. Dates put the day first (`30.10.2026`, `30. oktober 2026`, `30 October 2026`), times use the 24-hour clock (`08:00–16:00`), and Norwegian weekday and month names are lower case.
+
+## Styling
+
+Style with Tailwind utility classes. The theme maps them to the site's theme tokens: `bg-primary`, `text-text` and the other colour tokens, `font-heading` and `font-body`, `rounded-theme`, `py-section` and `gap-gutter`. `rich-text` styles rich text. `siteStylesheet` is the Tailwind entry the renderer compiles.
+
+## Tests
+
+`npx vitest run --project kit`.
