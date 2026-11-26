@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 
 /** Paths the API answers itself; everything else that is a GET belongs to the Studio. */
-const apiPaths = /^\/(v1|auth|mcp|healthz|readyz)(\/|$)/;
+const apiPaths = /^\/(v1|auth|mcp|internal|healthz|readyz)(\/|$)/;
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

@@ -79,6 +79,7 @@ jobs:
             SOURCE=${{ github.server_url }}/${{ github.repository }}
             REVISION=${{ github.sha }}
             VERSION=${{ steps.version.outputs.version }}
+            VITE_SITE_URL_TEMPLATE=${{ vars.SITE_URL_TEMPLATE }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,scope=${{ matrix.app }},mode=max
           # The screenshot stage runs apt-get upgrade, so it is rebuilt every time to pick up
@@ -134,5 +135,6 @@ jobs:
             SOURCE=${{ github.server_url }}/${{ github.repository }}
             REVISION=${{ github.sha }}
             VERSION=${{ steps.version.outputs.version }}
+            VITE_SITE_URL_TEMPLATE=${{ vars.SITE_URL_TEMPLATE }}
           provenance: mode=max
           sbom: true

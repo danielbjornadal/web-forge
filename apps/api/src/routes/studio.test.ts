@@ -39,6 +39,7 @@ it.each([
   { path: "/assets/%2e%2e/%2e%2e/secret.txt", status: 404, body: "Not found", cache: null },
   { path: "/assets/linked.txt", status: 404, body: "Not found", cache: null },
   { path: "/v1/unknown", status: 404, body: '{"error"', cache: null },
+  { path: "/internal/unknown", status: 404, body: '{"error"', cache: null },
 ])("GET $path: $status", async ({ path, status, body, cache }) => {
   const response = await app.request(path);
   expect(response.status).toBe(status);
