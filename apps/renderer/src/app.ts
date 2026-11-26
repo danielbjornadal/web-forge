@@ -68,9 +68,13 @@ export function createApp(deps: AppDeps) {
     "X-Robots-Tag": "noindex, nofollow",
     "Cache-Control": "private, no-store",
   };
-  const assetUrls = { stylesheet: deps.assets.stylesheet.path, script: deps.assets.script.path };
+  const assetUrls = {
+    stylesheet: deps.assets.stylesheet.path,
+    script: deps.assets.script.path,
+    previewScript: deps.assets.previewScript.path,
+  };
   const assetsByPath = new Map(
-    [deps.assets.stylesheet, deps.assets.script].map((a) => [a.path, a]),
+    [deps.assets.stylesheet, deps.assets.script, deps.assets.previewScript].map((a) => [a.path, a]),
   );
 
   const app = new Hono<AppEnv>();
@@ -151,6 +155,7 @@ export function createApp(deps: AppDeps) {
       noindex,
       issues: input.issues,
       assets: assetUrls,
+      studioOrigin: deps.studioOrigin,
       now: now(),
     });
     const headers: Record<string, string> = { ...input.headers };

@@ -72,6 +72,11 @@ const app = createApp({
   assets: {
     stylesheet: { path: "/_forge/assets/site.a.css", contentType: "text/css", body: "" },
     script: { path: "/_forge/assets/site.a.js", contentType: "text/javascript", body: "" },
+    previewScript: {
+      path: "/_forge/assets/preview.a.js",
+      contentType: "text/javascript",
+      body: "",
+    },
   },
   readiness: {},
   previewHost: "preview.test",
@@ -143,6 +148,17 @@ it.each<[string, string, string, number, Check?]>([
     async (_r, body) => {
       expect(body).not.toBe(await previewPage(""));
       expect(await previewPage("?template=unknown")).toBe(await previewPage(""));
+    },
+  ],
+  [
+    "the preview script on a preview page only",
+    "preview.test",
+    `/_preview/${previewToken}/`,
+    200,
+    async (_r, body) => {
+      expect(body).toContain('src="/_forge/assets/preview.a.js"');
+      expect(body).toContain('data-studio-origin="http://studio.test"');
+      expect(await request("bakeri.no", "/").then((r) => r.text())).not.toContain("preview.a.js");
     },
   ],
   ["a preview with an invalid token", "preview.test", "/_preview/not-a-valid-token-0000/", 404],

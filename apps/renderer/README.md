@@ -38,6 +38,7 @@ A site is indexable only when it is claimed and served on a row of `domains`. Ev
 | `/_forge/healthz`                                                   | any            | `200` while the process runs                                                                  |
 | `/_forge/readyz`                                                    | any            | `200` when Postgres and the media bucket answer, `503` with the failed check otherwise        |
 | `/_forge/assets/site.<hash>.css`, `/_forge/assets/site.<hash>.js`   | any            | The stylesheet and the script, cached for a year                                              |
+| `/_forge/assets/preview.<hash>.js`                                  | any            | The preview script, cached for a year                                                         |
 | `/_forge/forms/<sectionId>`                                         | site           | Reserved for contact form posts; answers `405` until form handling exists                     |
 | `/robots.txt`                                                       | site           | Allows everything and names the sitemap for an indexable site; disallows everything otherwise |
 | `/sitemap.xml`                                                      | site           | Every page without `noindex`, on the canonical host                                           |
@@ -61,6 +62,7 @@ The Studio and agents get a preview address from the content API: `http://<PREVI
 The preview renders the draft in preview mode:
 
 - Fields carry `data-field` and sections `data-section-id`, so a click in the Studio's frame can jump to the field.
+- `<html data-studio-origin>` holds `STUDIO_ORIGIN`, and the page loads the preview script (`src/client/preview.ts`), which does nothing outside a frame. Inside the Studio's frame a click inside a section posts `{ type: "forge:select", sectionId, field }` (the nearest `data-field`) to the parent frame instead of following links or buttons, forms are not submitted, and hovering outlines a section. The parent can send `{ type: "forge:highlight", sectionId }`, which outlines the section and scrolls to it when it is out of view, and `{ type: "forge:restore-scroll", y }`. The page posts `{ type: "forge:scroll", y }` as it scrolls. Messages go only to `STUDIO_ORIGIN` and are accepted only from the parent frame on that origin.
 - Page links, media addresses and redirects stay under `/_preview/<token>/`.
 - `?template=<id>` shows the draft in another template; page links keep the parameter. Unknown ids are ignored.
 - A banner lists the draft's problems when `issues` is not empty. A section whose props do not validate shows a notice instead of its content.
@@ -89,7 +91,7 @@ Map and video sections build their embed addresses from fixed hosts and validate
 
 ## Assets
 
-At start-up the renderer compiles the Tailwind stylesheet from `siteStylesheet` in `@forge/kit`, with the class names found in the source of the kit, the sections and the renderer's `src/render/` and `src/client/`. It bundles `src/client/site.ts` with esbuild. Both are served under names that hold a hash of their content.
+At start-up the renderer compiles the Tailwind stylesheet from `siteStylesheet` in `@forge/kit`, with the class names found in the source of the kit, the sections and the renderer's `src/render/` and `src/client/`. It bundles `src/client/site.ts`, and `src/client/preview.ts` for draft previews only, with esbuild. All are served under names that hold a hash of their content.
 
 The script only enhances pages that work without it: it closes the mobile menu on Escape or a link, shows the carousel buttons, opens gallery photos in a lightbox, and sends the contact form in the background.
 

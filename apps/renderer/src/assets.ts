@@ -12,7 +12,8 @@ export type Asset = {
   body: string;
 };
 
-export type SiteAssets = { stylesheet: Asset; script: Asset };
+/** `previewScript` runs only on draft previews, inside the Studio's frame. */
+export type SiteAssets = { stylesheet: Asset; script: Asset; previewScript: Asset };
 
 const packageDir = (specifier: string) =>
   dirname(dirname(fileURLToPath(import.meta.resolve(specifier))));
@@ -63,20 +64,24 @@ export async function buildStylesheet(): Promise<Asset> {
   return asset("site", "css", "text/css; charset=utf-8", css);
 }
 
-/** Bundles the site script (`src/client/site.ts`) with esbuild. */
-export async function buildScript(): Promise<Asset> {
+/** Bundles a script of `src/client/` (`site` or `preview`) with esbuild. */
+export async function buildScript(name: "site" | "preview" = "site"): Promise<Asset> {
   const { transform } = await import("esbuild");
-  const file = join(dirname(fileURLToPath(import.meta.url)), "client", "site.ts");
+  const file = join(dirname(fileURLToPath(import.meta.url)), "client", `${name}.ts`);
   const result = await transform(await readFile(file, "utf8"), {
     loader: "ts",
     format: "iife",
     target: "es2020",
     minify: true,
   });
-  return asset("site", "js", "text/javascript; charset=utf-8", result.code);
+  return asset(name, "js", "text/javascript; charset=utf-8", result.code);
 }
 
 export async function buildAssets(): Promise<SiteAssets> {
-  const [stylesheet, script] = await Promise.all([buildStylesheet(), buildScript()]);
-  return { stylesheet, script };
+  const [stylesheet, script, previewScript] = await Promise.all([
+    buildStylesheet(),
+    buildScript("site"),
+    buildScript("preview"),
+  ]);
+  return { stylesheet, script, previewScript };
 }

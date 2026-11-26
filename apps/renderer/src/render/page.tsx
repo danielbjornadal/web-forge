@@ -8,7 +8,8 @@ import { cssForStyle, escapeHtml } from "./html";
 import { seoHead } from "./seo";
 import { mediaPath, type SiteUrls, sitePath } from "./urls";
 
-export type AssetUrls = { stylesheet: string; script: string };
+/** `previewScript` is included in preview mode only. */
+export type AssetUrls = { stylesheet: string; script: string; previewScript: string };
 
 export type PageRenderInput = {
   document: SiteDocument;
@@ -20,6 +21,8 @@ export type PageRenderInput = {
   /** Problems of a draft, listed in a banner in preview. */
   issues?: Issue[];
   assets: AssetUrls;
+  /** The Studio's origin, which the preview script talks to; used in preview mode. */
+  studioOrigin: string;
   now: Date;
 };
 
@@ -106,9 +109,11 @@ export function renderPage(input: PageRenderInput): string {
   );
   const theme = document.site.theme;
   const css = [themeToCss(theme), fontStackCss(theme), fontFaceCss(theme)].join("");
+  const preview = input.mode === "preview";
+  const studio = preview ? ` data-studio-origin="${escapeHtml(input.studioOrigin)}"` : "";
   return [
     "<!doctype html>",
-    `<html lang="${escapeHtml(document.site.locale)}">`,
+    `<html lang="${escapeHtml(document.site.locale)}"${studio}>`,
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -116,6 +121,7 @@ export function renderPage(input: PageRenderInput): string {
     `<link rel="stylesheet" href="${escapeHtml(input.assets.stylesheet)}">`,
     `<style>${cssForStyle(css)}</style>`,
     `<script src="${escapeHtml(input.assets.script)}" defer></script>`,
+    ...(preview ? [`<script src="${escapeHtml(input.assets.previewScript)}" defer></script>`] : []),
     "</head>",
     `<body class="min-h-screen bg-background text-text font-body antialiased">${body}</body>`,
     "</html>",

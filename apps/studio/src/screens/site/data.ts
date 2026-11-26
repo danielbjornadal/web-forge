@@ -1,0 +1,87 @@
+import {
+  type Fields,
+  isSectionType,
+  type SectionVariant,
+  type SiteDocument,
+  sectionTypes,
+} from "@forge/schema";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { api } from "../../api/endpoints";
+import type { SiteView } from "../../api/types";
+
+export function useSite(siteId: string) {
+  return useQuery({ queryKey: ["site", siteId], queryFn: () => api.getSite(siteId) });
+}
+
+export function usePages(siteId: string) {
+  return useQuery({ queryKey: ["pages", siteId], queryFn: () => api.listPages(siteId) });
+}
+
+export function useDraft(siteId: string) {
+  return useQuery({ queryKey: ["draft", siteId], queryFn: () => api.getDraft(siteId) });
+}
+
+export function useCollections(siteId: string) {
+  return useQuery({
+    queryKey: ["collections", siteId],
+    queryFn: () => api.listCollections(siteId),
+  });
+}
+
+/** Stores a site the API answered, so every screen shows it without reading it again. */
+export function useSetSite() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (site: SiteView) => {
+      queryClient.setQueryData(["site", site.id], site);
+      void queryClient.invalidateQueries({ queryKey: ["draft", site.id] });
+    },
+    [queryClient],
+  );
+}
+
+export type SectionTypeInfo = {
+  type: string;
+  label: string;
+  description: string;
+  variants: readonly SectionVariant[];
+  fields: Fields;
+  custom: boolean;
+};
+
+/** A section type's label, variants and fields: built-in, or a custom section of the draft. */
+export function sectionTypeInfo(
+  type: string,
+  document: SiteDocument | undefined,
+): SectionTypeInfo | null {
+  if (isSectionType(type)) {
+    const def = sectionTypes[type];
+    return {
+      type,
+      label: def.label,
+      description: def.description,
+      variants: def.variants,
+      fields: def.fields,
+      custom: false,
+    };
+  }
+  const slug = type.startsWith("custom:") ? type.slice(7) : null;
+  const custom = document?.customSections.find((c) => c.slug === slug);
+  if (!custom) return null;
+  return {
+    type,
+    label: custom.name,
+    description: "",
+    variants: [],
+    fields: custom.fields,
+    custom: true,
+  };
+}
+
+/** The address of a live site, from `VITE_SITE_URL_TEMPLATE`; none when it is not set. */
+export function liveSiteUrl(site: Pick<SiteView, "previewToken" | "slug">): string | null {
+  const template = import.meta.env.VITE_SITE_URL_TEMPLATE;
+  if (!template) return null;
+  return template.replace("{previewToken}", site.previewToken).replace("{slug}", site.slug);
+}

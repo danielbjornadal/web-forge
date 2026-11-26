@@ -1,0 +1,134 @@
+import type {
+  FieldsDescriptor,
+  Issue,
+  MediaKind,
+  MediaVariant,
+  Section,
+  SiteDocument,
+  SiteSettings,
+} from "@forge/schema";
+
+export type SiteRole = "owner" | "editor";
+export type SiteStatus = "draft" | "claimed" | "archived";
+
+export type Me = {
+  user: { id: string; email: string; name: string; avatarUrl: string | null };
+  isPlatformAdmin: boolean;
+  sites: { id: string; name: string; slug: string; role: SiteRole; status: SiteStatus }[];
+};
+
+export type SiteView = {
+  id: string;
+  workspaceId: string;
+  slug: string;
+  name: string;
+  status: SiteStatus;
+  templateId: string;
+  settings: SiteSettings;
+  draftRevision: number;
+  publishedSnapshotId: string | null;
+  previewToken: string;
+  claimedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PageView = {
+  id: string;
+  path: string;
+  title: string;
+  description?: string;
+  noindex?: boolean;
+  position: number;
+  revision: number;
+  sections: Section[];
+  updatedAt: string;
+};
+
+export type PageSummary = Omit<PageView, "sections"> & {
+  sections: { id: string; type: string; variant?: string }[];
+};
+
+export type DraftResult = {
+  siteId: string;
+  draftRevision: number;
+  document: SiteDocument;
+  issues: Issue[];
+  valid: boolean;
+};
+
+export type MediaView = {
+  id: string;
+  kind: MediaKind;
+  mime: string;
+  width: number | null;
+  height: number | null;
+  alt: string | null;
+  filename: string | null;
+  byteSize: number;
+  sha256: string;
+  sourceUrl: string | null;
+  storageKey: string;
+  variants: MediaVariant[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type MediaUsage =
+  | { in: "settings"; path: (string | number)[] }
+  | { in: "page"; pageId: string; pagePath: string; path: (string | number)[] }
+  | { in: "item"; collectionId: string; itemId: string; path: (string | number)[] }
+  | { in: "published_snapshot"; snapshotId: string; path: (string | number)[] };
+
+export type CollectionView = {
+  id: string;
+  slug: string;
+  name: string;
+  fields: FieldsDescriptor;
+  itemCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ItemView = {
+  id: string;
+  collectionId: string;
+  data: Record<string, unknown>;
+  position: number;
+  updatedAt: string;
+};
+
+export type SnapshotSummary = {
+  id: string;
+  number: number;
+  createdBy: string;
+  createdAt: string;
+  isPublished: boolean;
+};
+
+export type PreviewLink = { token: string; url: string; expiresAt: string };
+
+export type Member = {
+  userId: string;
+  email: string;
+  name: string;
+  role: SiteRole;
+  isYou: boolean;
+};
+export type Invite = { id: string; email: string; role: SiteRole; expiresAt: string };
+
+export type Claim = {
+  site: { id: string; name: string };
+  expiresAt: string;
+  emailRequired: boolean;
+  emailMatches: boolean;
+};
+
+export type InviteDetails = {
+  site: { id: string; name: string };
+  role: SiteRole;
+  expiresAt: string;
+  emailMatches: boolean;
+};
+
+export type NewSection = { type: string; variant?: string; props: Record<string, unknown> };

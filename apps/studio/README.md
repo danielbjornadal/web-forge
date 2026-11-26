@@ -1,0 +1,133 @@
+# Studio
+
+`@forge/studio` is the editor where site owners sign in with Google and change the site an AI agent built for them: forms for each section beside a live preview of the draft, where a click on something in the preview opens its field. Nothing reaches the live site until the owner presses Publish. The Studio speaks English and Norwegian (bokmål).
+
+It is a Vite and React single-page app. In production the API serves the built Studio on its own origin: `/` is the Studio, `/v1` and `/auth` are the API.
+
+## Development
+
+The Studio needs the API and the renderer running (see the [quick start](../../README.md#quick-start) and the [renderer's README](../renderer/README.md#running-it)):
+
+```sh
+npm run dev -w @forge/api
+npm run dev -w @forge/renderer
+npm run dev -w @forge/studio
+```
+
+The Studio then answers on <http://localhost:5173>. Vite proxies `/v1` and `/auth` to the API on `http://localhost:3100`, so the browser sees one origin, as in production. The renderer's `STUDIO_ORIGIN` must be `http://localhost:5173` (its default) for the preview to load in the Studio's frame.
+
+### Development sign-in
+
+A development build (`npm run dev`) shows a development sign-in form under the Google button. It takes an e-mail address and a name and opens the API's `/auth/dev-login?email=…&name=…&returnTo=…`, which signs in that person without Google. The route exists only when the API runs with `AUTH_DEV_LOGIN=true`, which it accepts only with `NODE_ENV=development`. Production builds leave the form out (`import.meta.env.DEV`).
+
+### Configuration
+
+| Variable                 | Default                                                      | Value                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_SITE_URL_TEMPLATE` | `http://{previewToken}.localhost:3200` in `.env.development` | Address of a live site for the View site links; `{previewToken}` and `{slug}` are filled in from the site. Without it the Studio shows no link to the live site |
+
+Vite reads it at build time from `apps/studio/.env*` or the environment, so set it before `npm run build`.
+
+## Build and serving
+
+```sh
+npm run build -w @forge/studio
+```
+
+writes the app to `apps/studio/dist/`. The API serves it when `STUDIO_DIST_DIR` points at that directory (see [Studio and sign-in](../../README.md#studio-and-sign-in) in the main README): files of the build, hashed files under `/assets/` cached for a year, and `index.html` for every other `GET` outside `/v1`, `/auth`, `/mcp`, `/healthz` and `/readyz`, so the Studio's own router takes over. Its Content-Security-Policy allows frames from the origin of the API's `PREVIEW_BASE_URL` only.
+
+When the API serves the Studio, `STUDIO_URL` on the API and `STUDIO_ORIGIN` on the renderer are the API's public address.
+
+## Screens
+
+| Path                          | Screen                                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `/sign-in`                    | Sign in with Google, and the development sign-in form in development builds                                                |
+| `/claim/<token>`              | Takes over a site from a claim link                                                                                        |
+| `/invite/<token>`             | Accepts an invitation to a site                                                                                            |
+| `/`                           | The signed-in person's sites, with their status and last publish; platform administrators can also open any site by its id |
+| `/sites/<id>/edit[/<pageId>]` | The editor: a page's sections, the header and footer, and the preview at desktop or mobile width                           |
+| `/sites/<id>/pages`           | Adds, renames, reorders and deletes pages; address, search description and `noindex` per page                              |
+| `/sites/<id>/media`           | The media library: upload, fetch from an address, descriptions, file names, deletion of files nothing uses                 |
+| `/sites/<id>/collections`     | Collections, their fields and their items                                                                                  |
+| `/sites/<id>/design`          | Template (with a preview of the draft in each template), colours with a WCAG AA contrast check, fonts, corners and spacing |
+| `/sites/<id>/settings`        | Site name and language, business details, social profiles, opening hours with exceptions, search and sharing, redirects    |
+| `/sites/<id>/publish`         | Publish, and the published versions with a rollback to any of them                                                         |
+| `/sites/<id>/members`         | People: members, their roles and invitations; owners and platform administrators only                                      |
+
+Roles are `owner` and `editor`. An archived site shows a notice and takes no changes. A visitor who is not signed in, on a claim or invitation link too, is sent to sign in first and comes back to the page afterwards. The editor opens a field from `?section=<sectionId|header|footer>&field=<path>`, which the lists of things to fix link to.
+
+## How editing works
+
+- **Forms from field descriptors.** A section's form is generated from its fields: `toDescriptor(sectionTypes[type].fields)` for built-in types, the field list in the draft's `customSections` for `custom:<slug>`. Values are checked with the field's own zod schema (`fieldsSchema`) before anything is saved, and errors show under the field. One rule is the Studio's own: an image needs a description unless it is marked decorative (`alt: ""`). `invalid_props` issues from the API are shown on the fields their `path` points at.
+- **Page sessions.** Each open page has a session that keeps the owner's edits and saves each section 0.8 seconds after its last change, one request at a time, with the page's `revision`. Adding, moving, duplicating and removing sections queue behind those saves; a removed section can be undone from its notice. When the answer is `409 revision_conflict` (someone else, often the AI agent, changed the page), the session reloads the page, keeps the owner's changes to props nobody else changed, keeps the other version of props both changed, says so, and saves again, up to three attempts. A new section whose required fields cannot be filled in for the owner (an image, for example) stays in the Studio, marked as not added, until its form is valid. Leaving a page saves what is pending, and the next session of that page loads once that save is done, or after 15 seconds.
+- **Header and footer.** They are edited in the editor and saved to the site settings with the site's `draftRevision` by one store per site, which lives while the app runs and keeps saving after the owner leaves the editor. When someone else changed other fields of the header or footer, the owner's changes are merged in; when they changed the same field, or replaced the section, the edit waits until the owner chooses Keep my version or Use theirs.
+- **Settings and design** are saved with their Save buttons. On a `revision_conflict` the Studio saves again when nobody else changed the same settings, and otherwise loads the other version and says so.
+- **Time limits.** A request fails with `timeout` after 30 seconds, an upload after 5 minutes and a publish after 2 minutes. A failed save is shown in the editor's save status and sent again on the next edit.
+- **Publishing.** Publish, in the editor or on the Publish screen, first waits for every pending save of the site's pages. A header or footer edit that is unsaved or waiting for the owner's choice stops the publish with a link to it in the editor. Otherwise the Studio reads `GET /v1/sites/:siteId/draft` and lists its issues with links to the fields, or confirms and publishes; an `invalid_document` answer lists the issues the same way.
+- **Signing out** saves every open page and every header and footer edit first. When something could not be saved, the Studio asks before signing out and discarding it.
+
+## Preview
+
+The preview is a frame on the address from `POST /v1/sites/:siteId/preview-links` (one hour), renewed every 50 minutes. After each save it reloads in a second, hidden frame, which is scrolled to where the owner was and then swapped in.
+
+The renderer's [preview script](../renderer/README.md#draft-preview) reports clicks (`forge:select`, with the section and the nearest field) and scrolling (`forge:scroll`). A click opens that section's form and focuses the field; the selected section is outlined in the preview (`forge:highlight`), and `forge:restore-scroll` keeps the position across reloads. The Studio accepts messages only from the origin of the preview address and of a known shape, and posts only to that origin.
+
+## Languages and dates
+
+The catalogues are `src/i18n/en.ts` and `src/i18n/nb.ts`; `src/i18n/schema-nb.ts` translates the labels and help of the built-in sections and fields. The first visit follows the browser's languages (`nb`, `nn` and `no` give Norwegian, otherwise English); the choice in the user menu is kept in `localStorage` (`forge.lang`).
+
+Dates and times are shown in Norwegian time with the day before the month and a 24-hour clock in both languages: `30.10.2026 14:30` in English, `30.10.2026 kl. 14:30` in Norwegian. Calendar dates are written out: `Friday 30 October 2026`, `fredag 30. oktober 2026`.
+
+## The API it expects
+
+Every request is sent with `credentials: "same-origin"` and the header `X-Forge-Studio: 1`, which the API requires of state-changing requests that ride on the session cookie. Errors are read from the API's `{ "error": { "code", "message", "details" } }`; a `401` on any request moves to `/sign-in?returnTo=<the current path>`.
+
+It uses these [content routes](../../README.md#content-api) under `/v1/sites/:siteId`, with the session instead of an API key:
+
+| Area        | Routes                                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Site        | `GET` (the site), `PATCH /settings`, `GET /draft`, `POST /publish`, `GET /snapshots`, `POST /rollback`, `POST /preview-links` |
+| Pages       | `GET`, `POST /pages`, `GET`, `PATCH`, `DELETE /pages/:pageId`, `POST /pages/reorder`                                          |
+| Sections    | `POST /pages/:pageId/sections`, `PATCH`, `DELETE /pages/:pageId/sections/:sectionId`, `POST …/:sectionId/move`, `…/duplicate` |
+| Media       | `GET`, `POST /media`, `POST /media/import`, `PATCH`, `DELETE /media/:mediaId`, `GET /media/:mediaId/content[?variant=]`       |
+| Collections | `GET`, `POST /collections`, `PATCH`, `DELETE /collections/:id`, items under `/collections/:id/items`, `POST …/items/reorder`  |
+
+Besides them, the Studio calls:
+
+| Request                                      | Answer                                                                                                           |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, role, status }] }`, or `401` |
+| `GET /auth/google/start?returnTo=<path>`     | Full-page navigation; the API signs in with Google and redirects back to `returnTo` with a session cookie        |
+| `GET /auth/dev-login?email=&name=&returnTo=` | Development only: the same, without Google                                                                       |
+| `POST /auth/logout`                          | `204`                                                                                                            |
+| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                 |
+| `POST /v1/claims/:token/redeem`              | `{ siteId }`; errors `claim_expired`, `claim_used`, `claim_email_mismatch`, `not_found`                          |
+| `GET /v1/invites/:token`                     | `{ site: { id, name }, role, expiresAt, emailMatches }`                                                          |
+| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                     |
+| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, role, isYou }], invites: [{ id, email, role, expiresAt }] }` (owners only)   |
+| `POST /v1/sites/:siteId/invites`             | Body `{ email, role }`; answers `{ url, expiresAt }`                                                             |
+| `DELETE /v1/sites/:siteId/invites/:id`       | Withdraws an invitation                                                                                          |
+| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ role }`                                                                                                  |
+| `DELETE /v1/sites/:siteId/members/:userId`   | Removes a member; `409 last_owner` for the last owner                                                            |
+
+## Structure
+
+| Path                 | What it is                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/api/`           | The API client (`client.ts`) with its time limits, every call the Studio makes (`endpoints.ts`), response types                                                 |
+| `src/auth/`          | The signed-in person (`useMe`), the guard for signed-in screens, the user menu, saving before sign-out, the development sign-in form                            |
+| `src/editor/`        | Editing logic without screens: page sessions, the header and footer store, settings saves, the publish check, validation, rich text, preview messages, contrast |
+| `src/editor/fields/` | The generated forms: one widget per field kind, the media picker                                                                                                |
+| `src/screens/`       | Sign-in, claim, invitation, not-found and the sites dashboard                                                                                                   |
+| `src/screens/site/`  | The screens of one site: editor, pages, media, collections, design, settings, publish and history, people                                                       |
+| `src/i18n/`          | The message catalogues (`en.ts`, `nb.ts`, which must have the same keys), Norwegian for the schema's labels, date formatting                                    |
+| `src/ui/`            | The Studio's own components: buttons, inputs, switch, dialog, toast, tabs, sortable lists                                                                       |
+
+## Tests
+
+```sh
+npx vitest run --project studio
+```
+
+runs in jsdom: the generated forms for each field kind, rich text conversion, the conflict handling of page sessions and of the header and footer store, preview message origins and the theme contrast check.
