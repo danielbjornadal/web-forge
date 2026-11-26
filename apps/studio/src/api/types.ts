@@ -133,6 +133,31 @@ export type InviteDetails = {
 
 export type NewSection = { type: string; variant?: string; props: Record<string, unknown> };
 
+export type DomainStatus = "pending" | "active" | "failed";
+
+/** A DNS record the customer creates at their DNS provider for a domain. */
+export type DomainRecord = {
+  type: "CNAME" | "TXT";
+  name: string;
+  value: string;
+  purpose: "routing" | "ownership" | "certificate";
+};
+
+/** One of a site's own hostnames. */
+export type DomainView = {
+  id: string;
+  hostname: string;
+  kind: "preview" | "custom";
+  status: DomainStatus;
+  isPrimary: boolean;
+  records: DomainRecord[];
+  ownershipVerified: boolean;
+  createdAt: string;
+  checkedAt?: string;
+  failureReason?: string;
+  errors?: string[];
+};
+
 export type SubmissionStatus = "new" | "read" | "spam";
 
 /** A message sent with a site's contact form. */

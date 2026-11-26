@@ -25,6 +25,7 @@ const SettingsScreen = screen(() => import("./screens/site/settings-screen"), "S
 const PublishScreen = screen(() => import("./screens/site/publish-screen"), "PublishScreen");
 const MembersScreen = screen(() => import("./screens/site/members-screen"), "MembersScreen");
 const InboxScreen = screen(() => import("./screens/site/inbox-screen"), "InboxScreen");
+const DomainsScreen = screen(() => import("./screens/site/domains-screen"), "DomainsScreen");
 
 function newQueryClient() {
   return new QueryClient({
@@ -76,6 +77,7 @@ function Shell() {
             <Route path="publish" element={<PublishScreen />} />
             <Route path="inbox" element={<InboxScreen />} />
             <Route path="members" element={<MembersScreen />} />
+            <Route path="domains" element={<DomainsScreen />} />
           </Route>
           <Route path="*" element={<NotFoundScreen />} />
         </Routes>

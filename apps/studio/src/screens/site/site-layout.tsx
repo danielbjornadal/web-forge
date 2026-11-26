@@ -26,7 +26,12 @@ export function SiteLayout() {
     { to: `${base}/settings`, label: t.nav.settings },
     { to: `${base}/publish`, label: t.nav.publish },
     { to: `${base}/inbox`, label: t.nav.inbox, badge: unread },
-    ...(canManage ? [{ to: `${base}/members`, label: t.nav.members }] : []),
+    ...(canManage
+      ? [
+          { to: `${base}/members`, label: t.nav.members },
+          { to: `${base}/domains`, label: t.nav.domains },
+        ]
+      : []),
   ];
   const url = site.data ? liveSiteUrl(site.data) : null;
   return (

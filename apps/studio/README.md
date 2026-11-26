@@ -55,6 +55,7 @@ When the API serves the Studio, `STUDIO_URL` on the API and `STUDIO_ORIGIN` on t
 | `/sites/<id>/publish`         | Publish, and the published versions with a rollback to any of them                                                                                                                                                                        |
 | `/sites/<id>/inbox`           | Messages from the site's contact forms, newest first, 25 at a time: read, mark unread or spam, delete. Opening a new message marks it read; the navigation shows how many are new, and warns in a message whose e-mail to the site failed |
 | `/sites/<id>/members`         | People: members, their roles and invitations; owners and platform administrators only                                                                                                                                                     |
+| `/sites/<id>/domains`         | The site's address and its own domains: adding one, the DNS records to create with a short guide, status, check now, the primary domain, removal; owners and platform administrators only                                                 |
 
 Roles are `owner` and `editor`. An archived site shows a notice and takes no changes. A visitor who is not signed in, on a claim or invitation link too, is sent to sign in first and comes back to the page afterwards. The editor opens a field from `?section=<sectionId|header|footer>&field=<path>`, which the lists of things to fix link to.
 
@@ -94,6 +95,7 @@ It uses these [content routes](../../README.md#content-api) under `/v1/sites/:si
 | Media       | `GET`, `POST /media`, `POST /media/import`, `PATCH`, `DELETE /media/:mediaId`, `GET /media/:mediaId/content[?variant=]`         |
 | Collections | `GET`, `POST /collections`, `PATCH`, `DELETE /collections/:id`, items under `/collections/:id/items`, `POST …/items/reorder`    |
 | Messages    | `GET /form-submissions?status=&limit=&offset=`, `PATCH /form-submissions/:id` with `{ status }`, `DELETE /form-submissions/:id` |
+| Domains     | `GET`, `POST /domains`, `POST /domains/:id/refresh`, `POST` and `DELETE /domains/:id/primary`, `DELETE /domains/:id`            |
 
 Besides them, the Studio calls:
 
@@ -122,7 +124,7 @@ Besides them, the Studio calls:
 | `src/editor/`        | Editing logic without screens: page sessions, the header and footer store, settings saves, the publish check, validation, rich text, preview messages, contrast |
 | `src/editor/fields/` | The generated forms: one widget per field kind, the media picker                                                                                                |
 | `src/screens/`       | Sign-in, claim, invitation, not-found and the sites dashboard                                                                                                   |
-| `src/screens/site/`  | The screens of one site: editor, pages, media, collections, design, settings, publish and history, messages, people                                             |
+| `src/screens/site/`  | The screens of one site: editor, pages, media, collections, design, settings, publish and history, messages, people, domains                                    |
 | `src/i18n/`          | The message catalogues (`en.ts`, `nb.ts`, which must have the same keys), Norwegian for the schema's labels, date formatting                                    |
 | `src/ui/`            | The Studio's own components: buttons, inputs, switch, dialog, toast, tabs, sortable lists                                                                       |
 
@@ -132,4 +134,4 @@ Besides them, the Studio calls:
 npx vitest run --project studio
 ```
 
-runs in jsdom: the generated forms for each field kind, rich text conversion, the conflict handling of page sessions and of the header and footer store, preview message origins, the theme contrast check, and the count of new messages after one is marked read.
+runs in jsdom: the generated forms for each field kind, rich text conversion, the conflict handling of page sessions and of the header and footer store, preview message origins, the theme contrast check, the count of new messages after one is marked read, and the messages shown for the API's refusals of a new domain.

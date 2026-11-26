@@ -3,6 +3,7 @@ import { request, upload } from "./client";
 import type {
   Claim,
   CollectionView,
+  DomainView,
   DraftResult,
   Invite,
   InviteDetails,
@@ -233,6 +234,26 @@ export const api = {
     request<unknown>(`${site(siteId)}/members/${enc(userId)}`, { method: "PATCH", body: { role } }),
   removeMember: (siteId: string, userId: string) =>
     request<void>(`${site(siteId)}/members/${enc(userId)}`, { method: "DELETE" }),
+
+  listDomains: (siteId: string) =>
+    request<{ domains: DomainView[]; configured: boolean }>(`${site(siteId)}/domains`),
+  addDomain: (siteId: string, hostname: string) =>
+    request<{ domain: DomainView }>(`${site(siteId)}/domains`, {
+      method: "POST",
+      body: { hostname },
+    }).then((r) => r.domain),
+  refreshDomain: (siteId: string, domainId: string) =>
+    request<{ domain: DomainView }>(`${site(siteId)}/domains/${enc(domainId)}/refresh`, {
+      method: "POST",
+      body: {},
+    }).then((r) => r.domain),
+  setPrimaryDomain: (siteId: string, domainId: string, primary: boolean) =>
+    request<{ domain: DomainView }>(`${site(siteId)}/domains/${enc(domainId)}/primary`, {
+      method: primary ? "POST" : "DELETE",
+      ...(primary && { body: {} }),
+    }).then((r) => r.domain),
+  removeDomain: (siteId: string, domainId: string) =>
+    request<void>(`${site(siteId)}/domains/${enc(domainId)}`, { method: "DELETE" }),
 
   listSubmissions: (
     siteId: string,
