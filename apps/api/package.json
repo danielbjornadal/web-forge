@@ -15,6 +15,7 @@
     "@forge/config": "^0.0.0",
     "@forge/db": "^0.0.0",
     "@forge/schema": "^0.0.0",
+    "@forge/sections": "^0.0.0",
     "@forge/storage": "^0.0.0",
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/hono": "^2.0.2",

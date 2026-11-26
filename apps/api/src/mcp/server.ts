@@ -1,0 +1,76 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { authoringGuide } from "./guide";
+import type { ToolContext } from "./tool";
+import { registerCollectionTools } from "./tools/collections";
+import { registerDiscoveryTools } from "./tools/discovery";
+import { registerMediaTools } from "./tools/media";
+import { registerPageTools } from "./tools/pages";
+import { registerPublishingTools } from "./tools/publishing";
+import { registerSiteTools } from "./tools/sites";
+
+const instructions =
+  "Web Forge builds websites for small businesses as data. Read the authoring guide (forge_get_guide or the resource forge://guide) before building a site; the prompt rebuild_site lays out the whole workflow.";
+
+function rebuildPrompt(sourceUrl: string, businessName: string): string {
+  return `Rebuild the website of ${businessName} (${sourceUrl}) as a new site in Web Forge, following the authoring guide (forge_get_guide).
+
+1. Study ${sourceUrl} and every page it links to: business name, services, prices, opening hours, address, phone, e-mail, social links, testimonials, team, about text, photos, logo, brand colours and the old page paths.
+2. Choose a template with forge_list_templates.
+3. Create the site with forge_create_site: the locale of the source's language, a theme from the brand colours with readable contrast, and the business details.
+4. Import the logo and every photo you keep with forge_import_media, each with alt text.
+5. Build the home page with forge_set_page_sections, then the other pages with forge_create_page. forge_get_section_type gives each section type's props.
+6. Set the header, footer, SEO title template and redirects from the old paths with forge_update_site_settings.
+7. Run forge_validate_site and fix every issue.
+8. Check each page with forge_screenshot_page on desktop and mobile, and fix what looks wrong.
+9. Publish with forge_publish_site.
+10. Create a claim link for the owner with forge_create_claim_link.
+
+Keep every fact exact, write the text fresh in the site's language, and never invent prices, reviews, people or certifications. Report the site's address, the claim link and anything you could not find on the source site.`;
+}
+
+/** The MCP server of one request: every tool acts as `ctx.principal`. */
+export function createForgeMcpServer(ctx: ToolContext): McpServer {
+  const server = new McpServer({ name: "web-forge", version: "1.0.0" }, { instructions });
+
+  registerDiscoveryTools(server, ctx);
+  registerSiteTools(server, ctx);
+  registerPageTools(server, ctx);
+  registerCollectionTools(server, ctx);
+  registerMediaTools(server, ctx);
+  registerPublishingTools(server, ctx);
+
+  server.registerResource(
+    "guide",
+    "forge://guide",
+    {
+      title: "Web Forge authoring guide",
+      description:
+        "How to rebuild a business's website in Web Forge, and the rules for its content.",
+      mimeType: "text/markdown",
+    },
+    async (uri) => ({
+      contents: [{ uri: uri.href, mimeType: "text/markdown", text: authoringGuide }],
+    }),
+  );
+
+  server.registerPrompt(
+    "rebuild_site",
+    {
+      title: "Rebuild a business's website",
+      description:
+        "The workflow for recreating a small business's website in Web Forge and handing it over.",
+      argsSchema: z.object({
+        sourceUrl: z.string().describe("The address of the business's current website."),
+        businessName: z.string().describe("The business's name."),
+      }),
+    },
+    ({ sourceUrl, businessName }) => ({
+      messages: [
+        { role: "user", content: { type: "text", text: rebuildPrompt(sourceUrl, businessName) } },
+      ],
+    }),
+  );
+
+  return server;
+}

@@ -31,6 +31,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     clock: { now: () => new Date() },
     templates: knownTemplates,
     preview: { signingSecret: testSigningSecret, baseUrl: "http://preview.localhost:3200" },
+    studio: { url: "http://studio.localhost:5173" },
     media: {
       maxBytes: {
         image: 1024 * 1024,

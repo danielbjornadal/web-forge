@@ -25,7 +25,7 @@ import { recordAudit } from "../audit";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { MediaKindLimits, ServiceDeps } from "../deps";
 import { touchDraft } from "../draft";
-import { fetchPublicUrl, nodeFetchTransport } from "./fetch-url";
+import { discardBody, fetchPublicUrl, nodeFetchTransport } from "./fetch-url";
 import { processImage } from "./images";
 import { type IngestedFile, ingestStream } from "./ingest";
 import { originalKey, variantKey } from "./storage";
@@ -253,7 +253,7 @@ export async function importMediaFromUrl(
   const declared = Number(response.headers["content-length"]);
   const largest = Math.max(limits.image, limits.document, limits.audio, limits.video);
   if (Number.isFinite(declared) && declared > largest) {
-    response.body.destroy();
+    discardBody(response.body);
     throw new AppError("payload_too_large", `A file may be at most ${largest} bytes`, {
       maxBytes: largest,
     });
@@ -262,7 +262,7 @@ export async function importMediaFromUrl(
   try {
     file = await ingestStream(response.body, limits);
   } catch (error) {
-    response.body.destroy();
+    discardBody(response.body);
     if (error instanceof AppError) throw error;
     throw new AppError(
       "fetch_failed",

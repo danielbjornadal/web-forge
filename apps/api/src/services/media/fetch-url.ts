@@ -41,6 +41,15 @@ export function isPublicAddress(address: string): boolean {
   return ip.range() === "unicast";
 }
 
+/**
+ * Drops a response body that will not be read. An undici body emits `error` when it is
+ * destroyed unread, which would crash the process without a listener.
+ */
+export function discardBody(body: Readable): void {
+  body.on("error", () => {});
+  body.destroy();
+}
+
 const refused = (message: string, reason: string) =>
   new AppError("url_not_allowed", message, { reason });
 
@@ -119,7 +128,7 @@ export async function fetchPublicUrl(
     }
     const location = header(response.headers, "location");
     if (redirectStatuses.has(response.status) && location) {
-      response.body.destroy();
+      discardBody(response.body);
       if (hop >= policy.maxRedirects)
         throw new AppError("fetch_failed", `More than ${policy.maxRedirects} redirects`);
       try {
@@ -130,7 +139,7 @@ export async function fetchPublicUrl(
       continue;
     }
     if (response.status < 200 || response.status > 299) {
-      response.body.destroy();
+      discardBody(response.body);
       throw new AppError("fetch_failed", `The address answered ${response.status}`, {
         status: response.status,
       });

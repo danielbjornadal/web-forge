@@ -11,7 +11,14 @@ import {
 } from "../../test/support";
 import type { Principal } from "../auth/principal";
 import type { ServiceDeps } from "./deps";
-import { addSection, createPage, deletePage, listPages, updateSection } from "./pages";
+import {
+  addSection,
+  createPage,
+  deletePage,
+  listPages,
+  setPageSections,
+  updateSection,
+} from "./pages";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let deps: ServiceDeps;
@@ -42,6 +49,42 @@ it("refuses a section change made against a stale page revision", async () => {
   }).catch((e: unknown) => e);
   expect(stale).toMatchObject({ code: "revision_conflict", details: { currentRevision: 2 } });
 });
+
+it.each([
+  {
+    name: "a stale revision",
+    revision: 1,
+    sections: [{ type: "hero", props: { heading: "Hei" } }],
+    expected: { code: "revision_conflict", details: { currentRevision: 2 } },
+  },
+  {
+    name: "an invalid section, naming its index",
+    revision: 2,
+    sections: [
+      { type: "hero", props: { heading: "Hei" } },
+      { type: "services", props: { items: [] } },
+    ],
+    expected: {
+      code: "invalid_props",
+      details: { issues: [expect.objectContaining({ path: ["sections", 1, "props", "items"] })] },
+    },
+  },
+] as const)(
+  "refuses replacing a page's sections with $name",
+  async ({ revision, sections, expected }) => {
+    const { siteId, homeId } = await seedSite(db, workspaceId, `set-${revision}`);
+    const { page } = await setPageSections(deps, principal, siteId, homeId, {
+      revision: 1,
+      sections: [{ type: "hero", props: { heading: "Velkommen" } }],
+    });
+    expect(page.revision).toBe(2);
+    const refused = await setPageSections(deps, principal, siteId, homeId, {
+      revision,
+      sections: [...sections],
+    }).catch((e: unknown) => e);
+    expect(refused).toMatchObject(expected);
+  },
+);
 
 it("keeps page positions dense when pages are inserted and deleted", async () => {
   const { siteId } = await seedSite(db, workspaceId, "positions");

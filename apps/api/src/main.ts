@@ -28,12 +28,26 @@ const app = createApp({
     clock: systemClock,
     templates: knownTemplates,
     preview: config.preview,
+    studio: config.studio,
     media: config.media,
+  },
+  mcp: {
+    allowedHosts: config.mcp.allowedHosts,
+    sitesBaseUrl: config.sitesBaseUrl,
+    screenshot: config.screenshot,
   },
 });
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
-  logger.info({ address: info.address, port: info.port }, "API listening");
+  logger.info(
+    {
+      address: info.address,
+      port: info.port,
+      mcp: config.mcp.publicUrl,
+      screenshots: config.screenshot !== null,
+    },
+    "API listening",
+  );
 });
 
 let shuttingDown = false;

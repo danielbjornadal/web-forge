@@ -1,4 +1,4 @@
-import { env, loadConfig } from "@forge/config";
+import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
 import { parseAllowedPrefixes, parseSharedPaths } from "./allow-list";
 
@@ -35,6 +35,7 @@ const schema = z
     SCREENSHOT_CHROMIUM_EXECUTABLE: z.string().min(1).optional(),
   })
   .superRefine((c, ctx) => {
+    refuseExampleSecret(ctx, c.NODE_ENV, "SCREENSHOT_TOKEN", c.SCREENSHOT_TOKEN);
     if (
       c.NODE_ENV === "production" &&
       c.SCREENSHOT_CHROMIUM_NO_SANDBOX &&

@@ -1,4 +1,4 @@
-import { env, loadConfig } from "@forge/config";
+import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
 
 const MB = 1024 * 1024;
@@ -21,6 +21,20 @@ const portList = z
     }
     return ports;
   });
+
+const hostList = z
+  .string()
+  .default("localhost,127.0.0.1")
+  .transform((value) =>
+    value
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter((h) => h !== ""),
+  );
+
+const httpUrl = () => z.url({ protocol: /^https?$/ });
+
+const trimSlashes = (url: string) => url.replace(/\/+$/, "");
 
 /** The value in `.env.example`, which production refuses. */
 const examplePreviewSecret = "dev-preview-signing-secret-change-me-0123456789";
@@ -48,6 +62,13 @@ const schema = z
     MEDIA_FETCH_TIMEOUT_MS: z.coerce.number().int().min(1000).default(20_000),
     MEDIA_FETCH_ALLOWED_PORTS: portList,
     MEDIA_FETCH_ALLOW_PRIVATE: env.boolean(false),
+    STUDIO_URL: httpUrl().default("http://localhost:5173"),
+    SITES_BASE_URL: httpUrl().default("http://localhost:3200"),
+    MCP_PUBLIC_URL: httpUrl().optional(),
+    MCP_ALLOWED_HOSTS: hostList,
+    SCREENSHOT_URL: httpUrl().default("http://localhost:3400"),
+    SCREENSHOT_TOKEN: z.string().min(32, "At least 32 characters").optional(),
+    SCREENSHOT_PREVIEW_BASE_URL: httpUrl().optional(),
   })
   .superRefine((c, ctx) => {
     if (c.MEDIA_FETCH_ALLOW_PRIVATE && c.NODE_ENV !== "test")
@@ -66,12 +87,15 @@ const schema = z
         path: ["PREVIEW_SIGNING_SECRET"],
         message: "is the example value; generate one with `openssl rand -hex 32`",
       });
+    refuseExampleSecret(ctx, c.NODE_ENV, "SCREENSHOT_TOKEN", c.SCREENSHOT_TOKEN);
   });
 
 export type ApiConfig = ReturnType<typeof loadApiConfig>;
 
 export function loadApiConfig(source?: Record<string, string | undefined>) {
   const c = loadConfig(schema, source);
+  const previewBaseUrl = trimSlashes(c.PREVIEW_BASE_URL);
+  const mcpPublicUrl = c.MCP_PUBLIC_URL ?? `http://localhost:${c.API_PORT}/mcp`;
   return {
     nodeEnv: c.NODE_ENV,
     logLevel: c.LOG_LEVEL,
@@ -88,8 +112,21 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     },
     preview: {
       signingSecret: c.PREVIEW_SIGNING_SECRET,
-      baseUrl: c.PREVIEW_BASE_URL.replace(/\/+$/, ""),
+      baseUrl: previewBaseUrl,
     },
+    studio: { url: trimSlashes(c.STUDIO_URL) },
+    sitesBaseUrl: trimSlashes(c.SITES_BASE_URL),
+    mcp: {
+      publicUrl: mcpPublicUrl,
+      allowedHosts: [...new Set([...c.MCP_ALLOWED_HOSTS, new URL(mcpPublicUrl).hostname])],
+    },
+    screenshot: c.SCREENSHOT_TOKEN
+      ? {
+          url: trimSlashes(c.SCREENSHOT_URL),
+          token: c.SCREENSHOT_TOKEN,
+          previewBaseUrl: trimSlashes(c.SCREENSHOT_PREVIEW_BASE_URL ?? previewBaseUrl),
+        }
+      : null,
     media: {
       maxBytes: {
         image: c.MEDIA_MAX_IMAGE_BYTES,

@@ -40,6 +40,24 @@ export function loadConfigOrExit<T>(load: () => T): T {
   }
 }
 
+/**
+ * Reports a secret that still holds a placeholder from `.env.example` (every
+ * one contains `change-me`) when NODE_ENV is production.
+ */
+export function refuseExampleSecret(
+  ctx: z.RefinementCtx,
+  nodeEnv: string,
+  name: string,
+  value: string | undefined,
+): void {
+  if (nodeEnv === "production" && value?.toLowerCase().includes("change-me"))
+    ctx.addIssue({
+      code: "custom",
+      path: [name],
+      message: "is the example value; generate one with `openssl rand -hex 32`",
+    });
+}
+
 /** Common variable types. */
 export const env = {
   url: () => z.url(),

@@ -1,0 +1,191 @@
+import type {
+  CallToolResult,
+  ContentBlock,
+  McpServer,
+  StandardSchemaWithJSON,
+  ToolAnnotations,
+} from "@modelcontextprotocol/server";
+import { ZodError, type z } from "zod";
+import type { Principal } from "../auth/principal";
+import { AppError } from "../errors";
+import type { Logger } from "../logger";
+import type { ServiceDeps } from "../services/deps";
+import type { ScreenshotSettings } from "./screenshot";
+
+export type McpOptions = {
+  /** Hostnames the `Host` and `Origin` headers of an MCP request may name. */
+  allowedHosts: string[];
+  /** The renderer's address for sites; an unclaimed site answers on `<preview token>.<host>`. */
+  sitesBaseUrl: string;
+  /** The screenshot service; `forge_screenshot_page` exists only when it is configured. */
+  screenshot: ScreenshotSettings | null;
+};
+
+/** What every tool of one MCP request works with. */
+export type ToolContext = {
+  deps: ServiceDeps;
+  principal: Principal;
+  logger: Logger;
+  options: McpOptions;
+};
+
+/** A failure of something the tools call besides the services, such as the screenshot service. */
+export class ToolFailure extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = "ToolFailure";
+  }
+}
+
+export type ToolOutput =
+  | { summary: string; data: Record<string, unknown> }
+  | { summary: string; content: ContentBlock[] };
+
+const closedWorld = { openWorldHint: false } satisfies ToolAnnotations;
+
+/** Annotation presets: reads; additive writes; writes that set a value; writes that remove or replace content. */
+export const annotations = {
+  read: { ...closedWorld, readOnlyHint: true },
+  create: { ...closedWorld, readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  update: { ...closedWorld, readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  remove: { ...closedWorld, readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+} satisfies Record<string, ToolAnnotations>;
+
+/**
+ * Lets every argument through the SDK and keeps the schema's JSON Schema for
+ * `tools/list`. The tool parses the arguments itself, so invalid ones answer in the
+ * same `{ code, message, details }` shape as every other refusal.
+ */
+function documented<S extends z.ZodType>(schema: S): StandardSchemaWithJSON<z.input<S>> {
+  const standard = schema["~standard"];
+  return {
+    "~standard": {
+      version: 1,
+      vendor: "forge",
+      validate: (value: unknown) => ({ value: value as z.input<S> }),
+      jsonSchema: standard.jsonSchema,
+    },
+  } as StandardSchemaWithJSON<z.input<S>>;
+}
+
+/** What an agent should do about each refusal; joined to the error so it can correct itself. */
+const hints: Partial<Record<string, string>> = {
+  validation_failed:
+    "Fix the arguments listed in details (path and message) and call the tool again.",
+  invalid_props:
+    "Fix the props at each issue path. forge_get_section_type gives the JSON Schema and an example of a section type's props.",
+  invalid_document:
+    "The draft has issues: forge_validate_site lists them by page and section. Fix them, then publish again.",
+  revision_conflict:
+    "The content changed since you read it. Read it again (forge_get_page for a page, forge_get_site for the site), reapply your change and send details.currentRevision.",
+  not_found:
+    "Check the id. forge_list_sites lists your sites; forge_get_site lists a site's pages; the list tools give the other ids.",
+  conflict: "Pick another slug or path, or change the existing one instead.",
+  media_in_use:
+    "details.usages lists where the media is used. Remove or replace those references first; a published snapshot keeps using it until the next publish.",
+  url_not_allowed:
+    "Only public http(s) addresses on port 80 or 443 can be imported. Download the file yourself and send it with forge_upload_media instead.",
+  fetch_failed:
+    "The source did not deliver the file. Check the address, or upload the file with forge_upload_media.",
+  unsupported_media_type:
+    "The file is not an accepted image, document, video or audio file, or it is an SVG with scripts.",
+  payload_too_large: "The file is over the limit in details.maxBytes; use a smaller version.",
+  busy: "The screenshot service is busy. Wait details.retryAfterSeconds seconds and try again.",
+  timeout: "The page took too long to capture. Try again, or capture with fullPage false.",
+  navigation_failed:
+    "The preview page did not load. Check that the page path exists (forge_get_site lists the paths).",
+  image_too_large: "Capture with fullPage false, or capture the page in parts.",
+};
+
+const scopeHint = (scope: unknown) =>
+  `The API key lacks the scope ${String(scope)}. Ask the operator for a key with it; retrying will not help.`;
+
+function errorBody(error: unknown, logger: Logger) {
+  if (error instanceof AppError || error instanceof ToolFailure) {
+    const details = error.details as Record<string, unknown> | undefined;
+    const hint =
+      error.code === "forbidden" && details?.reason === "missing_scope"
+        ? scopeHint(details.scope)
+        : error.code === "forbidden" && details?.reason === "site_archived"
+          ? "The site is archived and can only be read."
+          : hints[error.code];
+    return {
+      code: error.code,
+      message: error.message,
+      ...(error.details !== undefined && { details: error.details }),
+      ...(hint && { hint }),
+    };
+  }
+  if (error instanceof ZodError)
+    return {
+      code: "validation_failed",
+      message: "The arguments are invalid",
+      details: error.issues.map((issue) => ({
+        path: issue.path.map(String),
+        message: issue.message,
+      })),
+      hint: hints.validation_failed,
+    };
+  logger.error({ err: error }, "MCP tool failed");
+  return { code: "internal_error", message: "Something went wrong; try again later." };
+}
+
+/** A tool error result: `isError` with the JSON `{ code, message, details?, hint? }`. */
+export function toolError(error: unknown, logger: Logger): CallToolResult {
+  return {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify(errorBody(error, logger)) }],
+  };
+}
+
+export type ToolDefinition<S extends z.ZodObject> = {
+  title: string;
+  description: string;
+  input: S;
+  output?: z.ZodType;
+  annotations: ToolAnnotations;
+};
+
+/**
+ * Registers a tool whose arguments are parsed with `input` and whose result is
+ * `structuredContent` with a summary line and the same data as JSON text, for
+ * clients that read only text. Every failure becomes a tool error.
+ */
+export function defineTool<S extends z.ZodObject>(
+  server: McpServer,
+  ctx: ToolContext,
+  name: string,
+  definition: ToolDefinition<S>,
+  run: (args: z.output<S>) => Promise<ToolOutput>,
+): void {
+  server.registerTool(
+    name,
+    {
+      title: definition.title,
+      description: definition.description,
+      inputSchema: documented(definition.input),
+      ...(definition.output && { outputSchema: documented(definition.output) }),
+      annotations: { title: definition.title, ...definition.annotations },
+    },
+    async (raw: unknown): Promise<CallToolResult> => {
+      try {
+        const output = await run(definition.input.parse(raw ?? {}));
+        if ("content" in output)
+          return { content: [...output.content, { type: "text", text: output.summary }] };
+        return {
+          structuredContent: output.data,
+          content: [
+            { type: "text", text: output.summary },
+            { type: "text", text: JSON.stringify(output.data) },
+          ],
+        };
+      } catch (error) {
+        return toolError(error, ctx.logger);
+      }
+    },
+  );
+}

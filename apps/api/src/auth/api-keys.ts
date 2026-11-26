@@ -3,26 +3,8 @@ import { type ApiKey, and, apiKeys, desc, eq, isNull, lt, or, sites, workspaces 
 import { AppError } from "../errors";
 import { recordAudit } from "../services/audit";
 import { type DbOrTx, isUuid } from "../services/db";
+import { base32 } from "../services/ids";
 import { type Actor, scopes as knownScopes, type Principal, type Scope } from "./principal";
-
-const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
-
-/** Lowercase base32 without padding. */
-function base32(bytes: Uint8Array): string {
-  let bits = 0;
-  let value = 0;
-  let out = "";
-  for (const byte of bytes) {
-    value = ((value << 8) | byte) & 0xffff;
-    bits += 8;
-    while (bits >= 5) {
-      out += alphabet[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
-  return out;
-}
 
 const keyPattern = /^fk_([a-z2-7]{8})_([a-z2-7]{52})$/;
 

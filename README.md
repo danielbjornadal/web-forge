@@ -1,6 +1,6 @@
 # Web Forge
 
-Web Forge stores websites as data: agents create sites over MCP, a shared renderer serves them, and owners edit them in a Studio. This repository holds the foundation: the content schema, the Postgres database with its migrations and seed, S3-compatible file storage, the content API with its workspace API keys, and the screenshot service.
+Web Forge stores websites as data: agents create sites over MCP, a shared renderer serves them, and owners edit them in a Studio. This repository holds the content schema, the Postgres database with its migrations and seed, S3-compatible file storage, the content API with its workspace API keys and MCP server, the renderer, the screenshot service and the custom-section sandbox.
 
 ## Prerequisites
 
@@ -22,17 +22,32 @@ npm run dev
 
 The API then answers on <http://localhost:3100/healthz> (the process runs) and <http://localhost:3100/readyz> (Postgres and the storage bucket answer as well; `503` with the failed check otherwise). To call the content API, create a workspace and an API key as described in [Getting started](#getting-started).
 
+### Run everything locally
+
+Each service reads the root `.env`; run each `npm run dev` in its own terminal.
+
+1. `docker compose up -d`, `npm run db:migrate` and `npm run db:seed`.
+2. `npm run dev -w @forge/api`: the content API and MCP server on port 3100.
+3. `RENDERER_SLUG_HOSTS=true npm run dev -w @forge/renderer`: the sites on port 3200, by slug as well (see [its README](apps/renderer/README.md)).
+4. `npm run dev -w @forge/screenshot`: screenshots of previews on port 3400; install its browser first as [its README](apps/screenshot/README.md) says.
+5. `npm run dev -w @forge/sandbox`: custom sections on port 3300.
+6. Open <http://demo.localhost:3200> for the seeded demo site.
+
 ## Layout
 
-| Path               | Package             | What it is                                                                                                                                                                                                                  |
-| ------------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`         | `@forge/api`        | Hono API: `src/routes/` for route modules, `src/services/` for services, `src/auth/` for API keys and authorisation, `src/cli/forge.ts` for the `forge` CLI, `createApp(deps)` in `src/app.ts`, settings in `src/config.ts` |
-| `apps/screenshot`  | `@forge/screenshot` | Internal service that captures images of draft preview pages; documented in [its own README](apps/screenshot/README.md)                                                                                                     |
-| `packages/schema`  | `@forge/schema`     | The content contract in zod: field vocabulary, theme tokens, section types, site document and its validation. Runs in Node and the browser                                                                                  |
-| `packages/db`      | `@forge/db`         | Drizzle schema, migrations in `drizzle/`, the migrate and seed scripts, the renderer's queries (`@forge/db/renderer`), test helpers (`@forge/db/testing`)                                                                   |
-| `packages/storage` | `@forge/storage`    | S3 client factory and bucket check                                                                                                                                                                                          |
-| `packages/config`  | `@forge/config`     | `loadConfig()`: environment variables validated with zod, failing with a list of every problem                                                                                                                              |
-| `docker/`          |                     | Files mounted into the development containers                                                                                                                                                                               |
+| Path                | Package             | What it is                                                                                                                                                                                                                  |
+| ------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`          | `@forge/api`        | Hono API: `src/routes/` for route modules, `src/services/` for services, `src/auth/` for API keys and authorisation, `src/cli/forge.ts` for the `forge` CLI, `createApp(deps)` in `src/app.ts`, settings in `src/config.ts` |
+| `apps/renderer`     | `@forge/renderer`   | Serves every site and its draft previews from data; documented in [its own README](apps/renderer/README.md)                                                                                                                 |
+| `apps/screenshot`   | `@forge/screenshot` | Internal service that captures images of draft preview pages; documented in [its own README](apps/screenshot/README.md)                                                                                                     |
+| `apps/sandbox`      | `@forge/sandbox`    | Internal service that compiles and renders custom sections; documented in [its own README](apps/sandbox/README.md)                                                                                                          |
+| `packages/schema`   | `@forge/schema`     | The content contract in zod: field vocabulary, theme tokens, section types, site document and its validation. Runs in Node and the browser                                                                                  |
+| `packages/db`       | `@forge/db`         | Drizzle schema, migrations in `drizzle/`, the migrate and seed scripts, the renderer's queries (`@forge/db/renderer`), test helpers (`@forge/db/testing`)                                                                   |
+| `packages/kit`      | `@forge/kit`        | The primitives built-in and custom sections are written with; documented in [its own README](packages/kit/README.md)                                                                                                        |
+| `packages/sections` | `@forge/sections`   | The React components of the built-in section types and the templates; documented in [its own README](packages/sections/README.md)                                                                                           |
+| `packages/storage`  | `@forge/storage`    | S3 client factory and bucket check                                                                                                                                                                                          |
+| `packages/config`   | `@forge/config`     | `loadConfig()`: environment variables validated with zod, failing with a list of every problem                                                                                                                              |
+| `docker/`           |                     | Files mounted into the development containers                                                                                                                                                                               |
 
 Packages export their TypeScript source. The API runs it with `tsx` in development, and `npm run build -w @forge/api` bundles the API with the `@forge/*` packages into `apps/api/dist/`, which `npm run start -w @forge/api` runs.
 
@@ -80,7 +95,7 @@ Every `/v1` route takes `Authorization: Bearer <key>`, except the preview docume
 | `media:write`     | Uploading, importing, editing and deleting media                                                  |
 | `publish`         | Publishing and rolling back                                                                       |
 | `content:read`    | The read API only: published content, no drafts                                                   |
-| `workspace:admin` | Archiving a site                                                                                  |
+| `workspace:admin` | Archiving a site, creating claim links                                                            |
 
 A key without the scope an action needs answers `403 forbidden` with `details.reason` `missing_scope` and `details.scope`. A key created with `--site <siteId>` is limited to that site: it lists and reaches only that site and cannot create sites. An archived site allows reading only; every other action answers `403 forbidden` with `details.reason` `site_archived`.
 
@@ -165,6 +180,48 @@ Every error answers `{ "error": { "code", "message", "details"? } }`. Clients br
 | `internal_error`         | 500    | An unexpected failure, logged with the request id                                            |
 | `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out       |
 
+## MCP server
+
+The API serves an MCP server at `POST /mcp` (Streamable HTTP, stateless: no sessions, one server per request), through which agents build sites with the same services, scopes and checks as the content API. Other methods answer `405`. A request body is at most 16 MB, room for a 10 MB upload as base64.
+
+**Authentication.** Every request sends a workspace API key as `Authorization: Bearer fk_…` (create one with [`create-key`](#the-forge-cli)). A missing, unknown or revoked key answers `401` with a `WWW-Authenticate` header. The tools act as the key: they see its workspace, or its one site, and need the scopes below.
+
+**Host and Origin.** Against DNS rebinding, the `Host` header, and the `Origin` header when a client sends one, must name a hostname in `MCP_ALLOWED_HOSTS` or the host of `MCP_PUBLIC_URL`; any other answers `403`. A deployment sets `MCP_PUBLIC_URL` to the endpoint's public address (`https://api.example.com/mcp`), and adds further hostnames it is reached on to `MCP_ALLOWED_HOSTS`.
+
+**Connecting a client.** Most MCP clients take the address and the header in their configuration, for example:
+
+```json
+{
+  "mcpServers": {
+    "web-forge": {
+      "url": "http://localhost:3100/mcp",
+      "headers": { "Authorization": "Bearer fk_<prefix>_<secret>" }
+    }
+  }
+}
+```
+
+### Tools
+
+| Area        | Tools                                                                                                                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discovery   | `forge_get_guide`, `forge_list_templates`, `forge_list_section_types`, `forge_get_section_type`                                                                                                                     |
+| Sites       | `forge_list_sites`, `forge_create_site`, `forge_get_site`, `forge_update_site_settings`, `forge_archive_site`                                                                                                       |
+| Pages       | `forge_create_page`, `forge_get_page`, `forge_update_page`, `forge_delete_page`, `forge_reorder_pages`                                                                                                              |
+| Sections    | `forge_set_page_sections`, `forge_add_section`, `forge_update_section`, `forge_move_section`, `forge_duplicate_section`, `forge_remove_section`                                                                     |
+| Collections | `forge_list_collections`, `forge_create_collection`, `forge_update_collection`, `forge_delete_collection`, `forge_list_items`, `forge_create_item`, `forge_update_item`, `forge_delete_item`, `forge_reorder_items` |
+| Media       | `forge_import_media`, `forge_upload_media`, `forge_list_media`, `forge_update_media`, `forge_delete_media`                                                                                                          |
+| Publishing  | `forge_validate_site`, `forge_create_preview_link`, `forge_screenshot_page`, `forge_publish_site`, `forge_list_snapshots`, `forge_rollback_site`, `forge_create_claim_link`                                         |
+
+The discovery tools work with any key. The tools that list, get or validate need `sites:read`; creating and changing sites, pages, sections, collections and items, preview links and screenshots need `sites:write`; importing, uploading, changing and deleting media `media:write`; publishing and rolling back `publish`; archiving a site and creating claim links `workspace:admin`. A refused call is a tool error whose text is the JSON `{ code, message, details?, hint? }`, with the codes of [Errors](#errors) and a `hint` that tells the agent what to do next.
+
+`forge_screenshot_page` exists only when `SCREENSHOT_TOKEN` is set. It needs the [screenshot service](#screenshot-service) at `SCREENSHOT_URL`, with the same token, and the renderer serving previews at `SCREENSHOT_PREVIEW_BASE_URL` (or `PREVIEW_BASE_URL`), which the service's `SCREENSHOT_ALLOWED_PREFIXES` must allow.
+
+### Resource and prompt
+
+- **`forge://guide`** (Markdown): the authoring guide, also returned by `forge_get_guide`. It holds the workflow for rebuilding a business's website and the rules for content, accessibility, images and SEO.
+- **`rebuild_site`** with `sourceUrl` and `businessName`: the steps for recreating a business's website from its current one, from studying the source to publishing and creating a claim link for the owner.
+
 ## Screenshot service
 
 `@forge/screenshot` captures desktop and mobile images of draft preview pages for the API, one page per request, in a shared Chromium headless shell. It is internal: only the API calls it, with a shared bearer token, and each capture may load only its own draft. Its setup, HTTP API, configuration and container requirements are in [apps/screenshot/README.md](apps/screenshot/README.md).
@@ -182,57 +239,67 @@ Every error answers `{ "error": { "code", "message", "details"? } }`. Clients br
 | `npm run db:migrate`  | Applies pending migrations to `DATABASE_URL`                                                    |
 | `npm run db:seed`     | Creates or restores the demo site in `DATABASE_URL`                                             |
 
-`npm run forge -w @forge/api -- <command>` runs the [`forge` CLI](#the-forge-cli), and `npm run dev -w @forge/screenshot` the screenshot service.
+`npm run forge -w @forge/api -- <command>` runs the [`forge` CLI](#the-forge-cli), and `npm run dev -w <package>` starts `@forge/renderer`, `@forge/screenshot` or `@forge/sandbox` (see [Run everything locally](#run-everything-locally)).
 
 ## Development services and ports
 
 `docker-compose.yml` is for development only: its credentials are fixed and documented below, so it publishes every port on `127.0.0.1` and the services cannot be reached from other machines.
 
-| Service            | Address                                                                                            |
-| ------------------ | -------------------------------------------------------------------------------------------------- |
-| API                | <http://localhost:3100> (`npm run dev`, not a container)                                           |
-| Screenshot service | <http://localhost:3400> (`npm run dev -w @forge/screenshot`, not a container)                      |
-| Postgres           | `localhost:55432`, user and password `forge`, databases `forge`, `forge_test` and `forge_api_test` |
-| RustFS S3 API      | <http://localhost:59000>, access key `forge`, secret `forge-dev-secret`, bucket `forge-media`      |
-| RustFS console     | <http://localhost:59001>                                                                           |
-| Mailpit SMTP       | `localhost:51025`                                                                                  |
-| Mailpit inbox      | <http://localhost:58025>                                                                           |
+| Service            | Address                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| API                | <http://localhost:3100> (`npm run dev`, not a container)                                                                 |
+| Renderer           | <http://localhost:3200>, previews on <http://preview.localhost:3200> (`npm run dev -w @forge/renderer`, not a container) |
+| Sandbox            | <http://localhost:3300> (`npm run dev -w @forge/sandbox`, not a container)                                               |
+| Screenshot service | <http://localhost:3400> (`npm run dev -w @forge/screenshot`, not a container)                                            |
+| Postgres           | `localhost:55432`, user and password `forge`, databases `forge`, `forge_test` and `forge_api_test`                       |
+| RustFS S3 API      | <http://localhost:59000>, access key `forge`, secret `forge-dev-secret`, bucket `forge-media`                            |
+| RustFS console     | <http://localhost:59001>                                                                                                 |
+| Mailpit SMTP       | `localhost:51025`                                                                                                        |
+| Mailpit inbox      | <http://localhost:58025>                                                                                                 |
 
 The databases are created when the Postgres volume is first created (`docker/postgres/init.sql`), and the one-shot `rustfs-init` service creates the bucket. To start over with empty services, run `docker compose down -v` and the quick start again.
 
 ## Configuration
 
-`.env.example` lists every variable of the API and the tests with a development value that matches `docker-compose.yml`. The API (`apps/api/src/config.ts`), the database scripts and the `forge` CLI (`packages/db/src/config.ts`) validate their variables at start-up and exit with a list of every one that is missing or invalid. An empty value counts as unset, and a variable set in the environment takes precedence over `.env`. The screenshot service's variables are listed in [its README](apps/screenshot/README.md#configuration).
+`.env.example` lists every variable of the API and the tests, and the tokens the services share, with a development value that matches `docker-compose.yml`. The API (`apps/api/src/config.ts`), the database scripts and the `forge` CLI (`packages/db/src/config.ts`) validate their variables at start-up and exit with a list of every one that is missing or invalid. An empty value counts as unset, and a variable set in the environment takes precedence over `.env`. The variables of the renderer, the screenshot service and the sandbox are listed in their READMEs.
 
-| Variable                    | Default                                                 | Read by                                   | Value                                                                                             |
-| --------------------------- | ------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`              | required                                                | API, `forge` CLI, `db:migrate`, `db:seed` | `postgres://` or `postgresql://` URL                                                              |
-| `TEST_DATABASE_URL`         | `postgres://forge:forge@localhost:55432/forge_test`     | `npm test` (`db` tests)                   | Postgres URL of a database whose name ends in `_test`; the tests empty it                         |
-| `API_TEST_DATABASE_URL`     | `postgres://forge:forge@localhost:55432/forge_api_test` | `npm test` (`api` tests)                  | Postgres URL of a database whose name ends in `_test`; created when missing, the tests empty it   |
-| `NODE_ENV`                  | `development`                                           | API                                       | `development`, `test` or `production`                                                             |
-| `LOG_LEVEL`                 | `info`                                                  | API                                       | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                    |
-| `API_HOST`                  | `0.0.0.0`                                               | API                                       | Interface to listen on                                                                            |
-| `API_PORT`                  | `3100`                                                  | API                                       | Port to listen on                                                                                 |
-| `S3_ENDPOINT`               | required                                                | API                                       | URL of the S3 API                                                                                 |
-| `S3_REGION`                 | `us-east-1`                                             | API                                       | Region                                                                                            |
-| `S3_ACCESS_KEY_ID`          | required                                                | API                                       | Access key                                                                                        |
-| `S3_SECRET_ACCESS_KEY`      | required                                                | API                                       | Secret key                                                                                        |
-| `S3_BUCKET`                 | required                                                | API                                       | Bucket for files; `/readyz` checks that it exists and is accessible                               |
-| `S3_FORCE_PATH_STYLE`       | `true`                                                  | API                                       | `true`, `false`, `1` or `0`; RustFS needs path-style addressing                                   |
-| `PREVIEW_SIGNING_SECRET`    | required                                                | API                                       | Secret that signs preview links, at least 32 characters (see below)                               |
-| `PREVIEW_BASE_URL`          | `http://preview.localhost:3200`                         | API                                       | `http` or `https` address of the renderer that shows previews                                     |
-| `MEDIA_MAX_IMAGE_BYTES`     | `26214400` (25 MB)                                      | API                                       | Largest accepted image, in bytes                                                                  |
-| `MEDIA_MAX_DOCUMENT_BYTES`  | `52428800` (50 MB)                                      | API                                       | Largest accepted document, in bytes                                                               |
-| `MEDIA_MAX_AUDIO_BYTES`     | `52428800` (50 MB)                                      | API                                       | Largest accepted audio file, in bytes                                                             |
-| `MEDIA_MAX_VIDEO_BYTES`     | `209715200` (200 MB)                                    | API                                       | Largest accepted video, in bytes                                                                  |
-| `MEDIA_MAX_IMAGE_PIXELS`    | `100000000`                                             | API                                       | Largest accepted image in pixels (width × height × frames)                                        |
-| `MEDIA_FETCH_TIMEOUT_MS`    | `20000`                                                 | API                                       | Time limit of a whole import by URL, at least `1000`                                              |
-| `MEDIA_FETCH_ALLOWED_PORTS` | empty                                                   | API                                       | Comma-separated ports an import by URL may use besides 80 and 443                                 |
-| `MEDIA_FETCH_ALLOW_PRIVATE` | `false`                                                 | API                                       | `true`, `false`, `1` or `0`; `true` lets imports reach private and loopback addresses (see below) |
+| Variable                      | Default                                                 | Read by                                   | Value                                                                                                            |
+| ----------------------------- | ------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | required                                                | API, `forge` CLI, `db:migrate`, `db:seed` | `postgres://` or `postgresql://` URL                                                                             |
+| `TEST_DATABASE_URL`           | `postgres://forge:forge@localhost:55432/forge_test`     | `npm test` (`db` tests)                   | Postgres URL of a database whose name ends in `_test`; the tests empty it                                        |
+| `API_TEST_DATABASE_URL`       | `postgres://forge:forge@localhost:55432/forge_api_test` | `npm test` (`api` tests)                  | Postgres URL of a database whose name ends in `_test`; created when missing, the tests empty it                  |
+| `NODE_ENV`                    | `development`                                           | API                                       | `development`, `test` or `production`                                                                            |
+| `LOG_LEVEL`                   | `info`                                                  | API                                       | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                   |
+| `API_HOST`                    | `0.0.0.0`                                               | API                                       | Interface to listen on                                                                                           |
+| `API_PORT`                    | `3100`                                                  | API                                       | Port to listen on                                                                                                |
+| `S3_ENDPOINT`                 | required                                                | API                                       | URL of the S3 API                                                                                                |
+| `S3_REGION`                   | `us-east-1`                                             | API                                       | Region                                                                                                           |
+| `S3_ACCESS_KEY_ID`            | required                                                | API                                       | Access key                                                                                                       |
+| `S3_SECRET_ACCESS_KEY`        | required                                                | API                                       | Secret key                                                                                                       |
+| `S3_BUCKET`                   | required                                                | API                                       | Bucket for files; `/readyz` checks that it exists and is accessible                                              |
+| `S3_FORCE_PATH_STYLE`         | `true`                                                  | API                                       | `true`, `false`, `1` or `0`; RustFS needs path-style addressing                                                  |
+| `PREVIEW_SIGNING_SECRET`      | required                                                | API                                       | Secret that signs preview links, at least 32 characters (see below)                                              |
+| `PREVIEW_BASE_URL`            | `http://preview.localhost:3200`                         | API                                       | `http` or `https` address of the renderer that shows previews                                                    |
+| `MEDIA_MAX_IMAGE_BYTES`       | `26214400` (25 MB)                                      | API                                       | Largest accepted image, in bytes                                                                                 |
+| `MEDIA_MAX_DOCUMENT_BYTES`    | `52428800` (50 MB)                                      | API                                       | Largest accepted document, in bytes                                                                              |
+| `MEDIA_MAX_AUDIO_BYTES`       | `52428800` (50 MB)                                      | API                                       | Largest accepted audio file, in bytes                                                                            |
+| `MEDIA_MAX_VIDEO_BYTES`       | `209715200` (200 MB)                                    | API                                       | Largest accepted video, in bytes                                                                                 |
+| `MEDIA_MAX_IMAGE_PIXELS`      | `100000000`                                             | API                                       | Largest accepted image in pixels (width × height × frames)                                                       |
+| `MEDIA_FETCH_TIMEOUT_MS`      | `20000`                                                 | API                                       | Time limit of a whole import by URL, at least `1000`                                                             |
+| `MEDIA_FETCH_ALLOWED_PORTS`   | empty                                                   | API                                       | Comma-separated ports an import by URL may use besides 80 and 443                                                |
+| `MEDIA_FETCH_ALLOW_PRIVATE`   | `false`                                                 | API                                       | `true`, `false`, `1` or `0`; `true` lets imports reach private and loopback addresses (see below)                |
+| `STUDIO_URL`                  | `http://localhost:5173`                                 | API                                       | Address of the Studio; claim links are `<STUDIO_URL>/claim/<token>`                                              |
+| `SITES_BASE_URL`              | `http://localhost:3200`                                 | API                                       | The renderer's address for sites; a site nobody has claimed is served on `<preview token>.<host>`                |
+| `MCP_PUBLIC_URL`              | `http://localhost:<API_PORT>/mcp`                       | API                                       | Public address of the [MCP endpoint](#mcp-server); its host is always allowed in `Host` and `Origin`             |
+| `MCP_ALLOWED_HOSTS`           | `localhost,127.0.0.1`                                   | API                                       | Comma-separated further hostnames the `Host` and `Origin` headers of an MCP request may name                     |
+| `SCREENSHOT_URL`              | `http://localhost:3400`                                 | API                                       | Address of the screenshot service                                                                                |
+| `SCREENSHOT_TOKEN`            | unset                                                   | API, screenshot service                   | Bearer token of the screenshot service, at least 32 characters; unset, the API offers no `forge_screenshot_page` |
+| `SCREENSHOT_PREVIEW_BASE_URL` | `PREVIEW_BASE_URL`                                      | API                                       | The renderer's preview address as the screenshot service reaches it                                              |
 
-Two values are refused outside development and tests:
+Some values are refused outside development and tests:
 
-- **`PREVIEW_SIGNING_SECRET`.** With `NODE_ENV=production` the API refuses the value from `.env.example` and any value containing `change-me`. Generate one with `openssl rand -hex 32` and keep it in the API's secrets only; changing it invalidates every preview link.
+- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET` and `SCREENSHOT_TOKEN` by the API, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
+- **`PREVIEW_SIGNING_SECRET`.** Keep it in the API's secrets only; changing it invalidates every preview link.
 - **`MEDIA_FETCH_ALLOW_PRIVATE`.** `true` is accepted only with `NODE_ENV=test`, so the API never fetches private addresses in development or production.
 
 ## Development

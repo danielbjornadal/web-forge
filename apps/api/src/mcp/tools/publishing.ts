@@ -1,0 +1,211 @@
+import { pagePathSchema } from "@forge/schema";
+import { templates } from "@forge/sections";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { createClaimLink, createClaimLinkInputSchema } from "../../services/claims";
+import { getDraft } from "../../services/draft";
+import { createPreviewLink, createPreviewLinkInputSchema } from "../../services/preview";
+import { listSnapshots, publishSite, rollbackSite } from "../../services/publish";
+import { getSite } from "../../services/sites";
+import { siteId } from "../inputs";
+import { captureScreenshot } from "../screenshot";
+import { annotations, defineTool, type ToolContext } from "../tool";
+import { groupIssues, osloTime, siteAddress } from "../views";
+
+/** How long the preview link behind a screenshot lives. */
+const SCREENSHOT_LINK_TTL_SECONDS = 300;
+
+const snapshotOutput = z.looseObject({
+  snapshot: z.looseObject({ id: z.string(), number: z.number() }),
+});
+
+export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
+  const { deps, principal, options } = ctx;
+
+  defineTool(
+    server,
+    ctx,
+    "forge_validate_site",
+    {
+      title: "Validate the draft",
+      description:
+        "Checks the whole draft as a publish would: section props, page links, media and collection references, paths. Lists the issues grouped by site settings, page (with each section's index, id and type) and collection, each with a readable location.",
+      input: z.strictObject({ siteId }),
+      output: z.looseObject({
+        valid: z.boolean(),
+        issueCount: z.number(),
+        groups: z.array(z.unknown()),
+      }),
+      annotations: annotations.read,
+    },
+    async ({ siteId: site }) => {
+      const draft = await getDraft(deps, principal, site);
+      return {
+        summary: draft.valid
+          ? `The draft (revision ${draft.draftRevision}) is valid and can be published.`
+          : `The draft (revision ${draft.draftRevision}) has ${draft.issues.length} issues to fix before publishing.`,
+        data: {
+          valid: draft.valid,
+          draftRevision: draft.draftRevision,
+          issueCount: draft.issues.length,
+          groups: groupIssues(draft.document, draft.issues),
+        },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_create_preview_link",
+    {
+      title: "Create a preview link",
+      description:
+        "A signed link that shows the current draft, including unpublished changes, until it expires. Anyone with the link sees the draft: share it only with the people who should.",
+      input: z.strictObject({
+        siteId,
+        path: createPreviewLinkInputSchema.shape.path.describe(
+          "The page to open; the home page by default.",
+        ),
+        ttlSeconds: createPreviewLinkInputSchema.shape.ttlSeconds.describe(
+          "How long the link works, 60–21600 seconds.",
+        ),
+      }),
+      output: z.looseObject({ url: z.string(), expiresAt: z.string() }),
+      annotations: annotations.create,
+    },
+    async ({ siteId: site, ...input }) => {
+      const { url, expiresAt } = await createPreviewLink(deps, principal, site, input);
+      return { summary: `Preview until ${osloTime(expiresAt)}: ${url}`, data: { url, expiresAt } };
+    },
+  );
+
+  const screenshot = options.screenshot;
+  if (screenshot)
+    defineTool(
+      server,
+      ctx,
+      "forge_screenshot_page",
+      {
+        title: "Screenshot a draft page",
+        description:
+          "An image of a draft page as visitors will see it, desktop (1440 px wide) or mobile (390 px wide). Use it to check the layout, images, contrast and text length before publishing; template shows the draft in another template without changing the site.",
+        input: z.strictObject({
+          siteId,
+          path: pagePathSchema.default("/").describe("The page's path."),
+          viewport: z.enum(["desktop", "mobile"]).default("desktop"),
+          fullPage: z
+            .boolean()
+            .default(true)
+            .describe("true captures the whole page, false only the first screen."),
+          template: z
+            .enum(Object.keys(templates) as [string, ...string[]])
+            .optional()
+            .describe("Show the draft in this template instead of the site's own."),
+        }),
+        annotations: annotations.read,
+      },
+      async ({ siteId: site, path, viewport, fullPage, template }) => {
+        const link = await createPreviewLink(
+          { ...deps, preview: { ...deps.preview, baseUrl: screenshot.previewBaseUrl } },
+          principal,
+          site,
+          { path, ttlSeconds: SCREENSHOT_LINK_TTL_SECONDS },
+        );
+        const url = template ? `${link.url}?template=${encodeURIComponent(template)}` : link.url;
+        const shot = await captureScreenshot(screenshot, { url, viewport, fullPage });
+        const size = shot.width && shot.height ? `${shot.width}×${shot.height} px` : "unknown size";
+        return {
+          summary: `${path} on ${viewport}${template ? ` in the ${template} template` : ""}: ${size}, ${shot.mimeType}${shot.truncated ? ", cut off: the page is taller than the capture limit" : ""}.`,
+          content: [{ type: "image", data: shot.data.toString("base64"), mimeType: shot.mimeType }],
+        };
+      },
+    );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_publish_site",
+    {
+      title: "Publish the site",
+      description:
+        "Makes the current draft live as the site's next snapshot. A draft with issues is refused with invalid_document; run forge_validate_site first. Returns the snapshot and the address the site is served on.",
+      input: z.strictObject({ siteId }),
+      output: snapshotOutput,
+      annotations: annotations.create,
+    },
+    async ({ siteId: site }) => {
+      const snapshot = await publishSite(deps, principal, site);
+      const { siteUrl } = siteAddress(await getSite(deps, principal, site), options.sitesBaseUrl);
+      return {
+        summary: `Published snapshot ${snapshot.number}; the site is served at ${siteUrl}.`,
+        data: { snapshot, siteUrl },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_list_snapshots",
+    {
+      title: "List snapshots",
+      description: "The site's published versions, newest first, marking the one being served.",
+      input: z.strictObject({ siteId }),
+      output: z.looseObject({ snapshots: z.array(z.looseObject({ id: z.string() })) }),
+      annotations: annotations.read,
+    },
+    async ({ siteId: site }) => {
+      const snapshots = await listSnapshots(deps, principal, site);
+      return { summary: `${snapshots.length} snapshots`, data: { snapshots } };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_rollback_site",
+    {
+      title: "Roll back the site",
+      description:
+        "Serves an earlier snapshot of the site again. The draft stays as it is; the next publish replaces the rollback.",
+      input: z.strictObject({
+        siteId,
+        snapshotId: z.string().describe("A snapshot id from forge_list_snapshots."),
+      }),
+      output: snapshotOutput,
+      annotations: { ...annotations.update, destructiveHint: true },
+    },
+    async ({ siteId: site, snapshotId }) => {
+      const snapshot = await rollbackSite(deps, principal, site, snapshotId);
+      return { summary: `Serving snapshot ${snapshot.number} again.`, data: { snapshot } };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_create_claim_link",
+    {
+      title: "Create a claim link",
+      description:
+        "A single-use link for the business owner to take over the site: they sign in with Google in the Studio and become its owner. It expires after ttlDays, and the site's older unused links stop working. With email, only a Google account with that verified address can use it. Needs the workspace:admin scope.",
+      input: z.strictObject({
+        siteId,
+        email: createClaimLinkInputSchema.shape.email.describe(
+          "The owner's e-mail address, when known.",
+        ),
+        ttlDays: createClaimLinkInputSchema.shape.ttlDays.describe("Days the link works, 1–30."),
+      }),
+      output: z.looseObject({ url: z.string(), expiresAt: z.string() }),
+      annotations: { ...annotations.create, destructiveHint: true },
+    },
+    async ({ siteId: site, ...input }) => {
+      const { url, expiresAt, claimLink } = await createClaimLink(deps, principal, site, input);
+      return {
+        summary: `Claim link, valid until ${osloTime(expiresAt)}: ${url}. It is shown only now; pass it to the owner.`,
+        data: { url, expiresAt, claimLinkId: claimLink.id, email: claimLink.email },
+      };
+    },
+  );
+}

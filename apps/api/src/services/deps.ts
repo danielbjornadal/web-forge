@@ -39,6 +39,8 @@ export type ServiceDeps = {
   clock: Clock;
   templates: TemplateRegistry;
   preview: { signingSecret: string; baseUrl: string };
+  /** The Studio, where claim links lead: `<url>/claim/<token>`. */
+  studio: { url: string };
   media: MediaSettings;
   /** DNS and HTTP used by imports by URL; tests replace them. */
   fetchTransport?: UrlFetchTransport;

@@ -1,5 +1,12 @@
 import { and, asc, eq, gt, gte, max, type PageRow, pages, sql } from "@forge/db";
-import { type Issue, type PageDoc, pagePathSchema, pageSchema, type Section } from "@forge/schema";
+import {
+  type Issue,
+  type PageDoc,
+  pagePathSchema,
+  pageSchema,
+  type Section,
+  sectionIdSchema,
+} from "@forge/schema";
 import { z } from "zod";
 import { authorizeSite } from "../auth/authorize";
 import type { Principal } from "../auth/principal";
@@ -93,12 +100,16 @@ export async function getPage(
   return pageView(row);
 }
 
-/** Validates new sections and gives each an id; issue paths start at `sections.<index>`. */
+/**
+ * Validates new sections and gives each an id: `ids[index]` when given, a new one
+ * otherwise. Issue paths start at `prefix(index)`.
+ */
 async function prepareSections(
   tx: Tx,
   siteId: string,
   input: unknown[],
   prefix: (index: number) => (string | number)[],
+  ids: readonly (string | undefined)[] = [],
 ): Promise<Section[]> {
   const issues: Issue[] = [];
   const sections: Section[] = [];
@@ -106,7 +117,7 @@ async function prepareSections(
     const section = newSectionSchema.parse(raw);
     issues.push(...(await sectionIssues(tx, siteId, section, prefix(index))));
     sections.push({
-      id: newSectionId(),
+      id: ids[index] ?? newSectionId(),
       type: section.type,
       ...(section.variant !== undefined && { variant: section.variant }),
       props: section.props,
@@ -547,6 +558,57 @@ export async function duplicateSection(
         doc: { ...doc, sections },
         details: { sectionId, copyId: copy.id },
         result: { sectionId: copy.id },
+      };
+    },
+  );
+}
+
+export const setPageSectionsInputSchema = z.strictObject({
+  revision,
+  /**
+   * The page's whole section list, in order. A section may name the `id` of a section the
+   * page has, to keep that id; every other section gets a new one.
+   */
+  sections: z.array(newSectionSchema.extend({ id: sectionIdSchema.optional() })).max(100),
+});
+
+export type SetPageSectionsInput = z.input<typeof setPageSectionsInputSchema>;
+
+/** Replaces the page's sections; every section is validated, with issue paths at `sections.<index>`. */
+export async function setPageSections(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  pageId: string,
+  input: SetPageSectionsInput,
+): Promise<{ page: PageView; sectionIds: string[] }> {
+  const data = setPageSectionsInputSchema.parse(input);
+  return changePage(
+    deps,
+    principal,
+    siteId,
+    pageId,
+    data.revision,
+    "page.set_sections",
+    async (_row, doc, tx) => {
+      const current = new Set(doc.sections.map((s) => s.id));
+      const used = new Set<string>();
+      const ids = data.sections.map(({ id }) => {
+        if (id === undefined || !current.has(id) || used.has(id)) return undefined;
+        used.add(id);
+        return id;
+      });
+      const sections = await prepareSections(
+        tx,
+        siteId,
+        data.sections.map(({ id: _, ...section }) => section),
+        (i) => ["sections", i],
+        ids,
+      );
+      return {
+        doc: { ...doc, sections },
+        details: { sections: sections.length, kept: used.size },
+        result: { sectionIds: sections.map((s) => s.id) },
       };
     },
   );

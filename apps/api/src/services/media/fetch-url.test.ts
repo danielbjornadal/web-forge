@@ -17,7 +17,17 @@ const dns: Record<string, ResolvedAddress[]> = {
     { address: "10.0.0.7", family: 4 },
   ],
   "redirect.example": [{ address: "93.184.216.35", family: 4 }],
+  "hop.example": [{ address: "93.184.216.36", family: 4 }],
 };
+
+/** A body that, like undici's, emits `error` when it is destroyed before it is read. */
+const abortingBody = () =>
+  new Readable({
+    read() {},
+    destroy(_error, callback) {
+      callback(new Error("Request aborted"));
+    },
+  });
 
 /** Answers from the table above; records the addresses each request was pinned to. */
 function fakeTransport() {
@@ -33,6 +43,12 @@ function fakeTransport() {
           status: 302,
           headers: { location: "http://127.0.0.1/admin" },
           body: Readable.from([]),
+        };
+      if (url.hostname === "hop.example")
+        return {
+          status: 301,
+          headers: { location: "https://public.example/logo.png" },
+          body: abortingBody(),
         };
       return { status: 200, headers: {}, body: Readable.from([Buffer.from("ok")]) };
     },
@@ -70,15 +86,21 @@ it.each([
   expect(connected.flat().every((a) => a.startsWith("93.184.216."))).toBe(true);
 });
 
-it("fetches a public address over a connection pinned to the vetted address", async () => {
-  const { transport, connected } = fakeTransport();
-  const { url, response } = await fetchPublicUrl(
-    "https://public.example/logo.png",
-    transport,
-    policy,
-    new AbortController().signal,
-  );
-  expect(url.href).toBe("https://public.example/logo.png");
-  expect(response.status).toBe(200);
-  expect(connected).toEqual([["93.184.216.34"]]);
-});
+it.each([
+  { start: "https://public.example/logo.png", connected: [["93.184.216.34"]] },
+  { start: "https://hop.example/logo.png", connected: [["93.184.216.36"], ["93.184.216.34"]] },
+])(
+  "fetches $start over connections pinned to the vetted addresses",
+  async ({ start, connected: expected }) => {
+    const { transport, connected } = fakeTransport();
+    const { url, response } = await fetchPublicUrl(
+      start,
+      transport,
+      policy,
+      new AbortController().signal,
+    );
+    expect(url.href).toBe("https://public.example/logo.png");
+    expect(response.status).toBe(200);
+    expect(connected).toEqual(expected);
+  },
+);
