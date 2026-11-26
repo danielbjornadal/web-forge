@@ -1,0 +1,138 @@
+# Builds the four images once the checks of ci.yml pass on the same commit, scans each with Trivy
+# and pushes it only when the scan passes. All four go into docker.io/bjornadalno/web-forge, told
+# apart by the prefix api-, renderer-, sandbox- or screenshot- on every tag:
+#
+#   main:      <app>-sha-<short>, <app>-<YYYY.MM.DD>-<run number> (Norwegian date), <app>-latest
+#   v* tags:   <app>-sha-<short> and <app>-<version> (v1.4.3 gives api-1.4.3)
+#
+# Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token
+# with read and write access to the repository).
+name: Images
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  image:
+    name: Image ${{ matrix.app }}
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, renderer, sandbox, screenshot]
+    env:
+      APP: ${{ matrix.app }}
+      TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: docker.io/bjornadalno/web-forge
+          flavor: latest=false
+          tags: |
+            type=sha,format=short,prefix=${{ matrix.app }}-sha-
+            type=raw,value=${{ matrix.app }}-{{date 'YYYY.MM.DD' tz='Europe/Oslo'}}-${{ github.run_number }},enable={{is_default_branch}},priority=300
+            type=raw,value=${{ matrix.app }}-latest,enable={{is_default_branch}},priority=50
+            type=semver,pattern={{version}},prefix=${{ matrix.app }}-
+      - name: Image version
+        id: version
+        env:
+          TAG_VERSION: ${{ steps.meta.outputs.version }}
+        run: echo "version=${TAG_VERSION#"$APP-"}" >> "$GITHUB_OUTPUT"
+      # The image is built into the runner's Docker for the scan. The push below runs the same
+      # build again on the same builder, which takes every layer from this build.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.app }}
+          platforms: linux/amd64
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
+            REVISION=${{ github.sha }}
+            VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,scope=${{ matrix.app }},mode=max
+          # The screenshot stage runs apt-get upgrade, so it is rebuilt every time to pick up
+          # Debian's security updates.
+          no-cache-filters: ${{ matrix.app == 'screenshot' && 'screenshot' || '' }}
+          provenance: false
+          sbom: false
+      - name: Scan for code scanning
+        id: sarif
+        env:
+          IMAGE_REF: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            -v "$RUNNER_TEMP:/out" \
+            "$TRIVY_IMAGE" image --image-src docker --scanners vuln \
+            --severity CRITICAL,HIGH --ignore-unfixed \
+            --format sarif --output /out/trivy.sarif "$IMAGE_REF"
+      - name: Upload to code scanning
+        if: steps.sarif.outcome == 'success'
+        # Code scanning needs a public repository or GitHub Advanced Security.
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-${{ matrix.app }}
+      - name: Fail on critical and high vulnerabilities with a fix
+        env:
+          IMAGE_REF: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            "$TRIVY_IMAGE" image --image-src docker --scanners vuln --skip-db-update \
+            --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$IMAGE_REF"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Without cache-from and no-cache-filters, every layer comes from the builder's own cache of
+      # the scanned build, so the pushed image has the scanned layers.
+      - name: Push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.app }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
+            REVISION=${{ github.sha }}
+            VERSION=${{ steps.version.outputs.version }}
+          provenance: mode=max
+          sbom: true

@@ -1,0 +1,18 @@
+# The build context holds only what the images are built from.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!apps/
+!packages/
+!docker/bundle.mjs
+
+**/node_modules
+**/dist
+**/coverage
+**/.env*
+**/*.tsbuildinfo
+**/*.test.ts
+**/*.test.tsx
+apps/*/test
+packages/*/test
