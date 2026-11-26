@@ -5,6 +5,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { buildAssets } from "./assets";
 import { loadRendererConfig } from "./config";
+import { createFormsApi } from "./forms/api";
 import { createLogger } from "./logger";
 import { createDbDocuments, createDbHostResolver } from "./sources/db";
 import { createApiPreviewSource } from "./sources/preview-api";
@@ -52,6 +53,16 @@ const app = createApp({
   previewHost: config.previewHost,
   studioOrigin: config.studioOrigin,
   https: config.nodeEnv === "production",
+  forms: {
+    signingSecret: config.forms.signingSecret,
+    trustedProxies: config.forms.trustedProxies,
+    api: createFormsApi({
+      apiUrl: config.apiInternalUrl,
+      token: config.forms.internalToken,
+      logger,
+    }),
+    ...(config.forms.turnstileSiteKey && { turnstileSiteKey: config.forms.turnstileSiteKey }),
+  },
 });
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {

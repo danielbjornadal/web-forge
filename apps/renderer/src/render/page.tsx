@@ -3,6 +3,7 @@ import type { Issue, Page, SiteDocument } from "@forge/schema";
 import { themeToCss } from "@forge/schema";
 import { messages, SitePage, type Template } from "@forge/sections";
 import { renderToStaticMarkup } from "react-dom/server";
+import { turnstileOrigin } from "../headers";
 import { customSectionCss, customSectionMarker, insertCustomSections } from "./custom";
 import { fontFaceCss, fontStackCss } from "./fonts";
 import { cssForStyle, escapeHtml } from "./html";
@@ -25,7 +26,16 @@ export type PageRenderInput = {
   /** The Studio's origin, which the preview script talks to; used in preview mode. */
   studioOrigin: string;
   now: Date;
+  /** What contact forms on the page need besides their address. */
+  form?: NonNullable<RenderContextValue["form"]>;
 };
+
+/** Whether the page holds a contact section that shows its form. */
+export function pageHasForm(page: Page): boolean {
+  return page.sections.some(
+    (section) => section.type === "contact" && section.props.showForm !== false,
+  );
+}
 
 /** Today in Norway as an ISO date. */
 export function osloDate(now: Date): string {
@@ -62,6 +72,7 @@ export function createRenderContext(input: PageRenderInput): RenderContextValue 
       return value;
     },
     formAction: (sectionId) => `${urls.basePath}/_forge/forms/${encodeURIComponent(sectionId)}`,
+    ...(input.form && { form: input.form }),
     currentPath: input.page.path,
     today: osloDate(input.now),
     renderedAt: input.now.getTime(),
@@ -118,6 +129,10 @@ export function renderPage(input: PageRenderInput): string {
   const preview = input.mode === "preview";
   const studio = preview ? ` data-studio-origin="${escapeHtml(input.studioOrigin)}"` : "";
   const customCss = customSectionCss(document, page);
+  const turnstile =
+    input.mode === "published" && input.form?.turnstileSiteKey && pageHasForm(page)
+      ? [`<script src="${turnstileOrigin}/turnstile/v0/api.js" async defer></script>`]
+      : [];
   return [
     "<!doctype html>",
     `<html lang="${escapeHtml(document.site.locale)}"${studio}>`,
@@ -130,6 +145,7 @@ export function renderPage(input: PageRenderInput): string {
     ...(customCss ? [`<style>${cssForStyle(customCss)}</style>`] : []),
     `<script src="${escapeHtml(input.assets.script)}" defer></script>`,
     ...(preview ? [`<script src="${escapeHtml(input.assets.previewScript)}" defer></script>`] : []),
+    ...turnstile,
     "</head>",
     `<body class="min-h-screen bg-background text-text font-body antialiased">${body}</body>`,
     "</html>",

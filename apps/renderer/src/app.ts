@@ -1,16 +1,19 @@
+import type { RenderContextValue } from "@forge/kit";
 import type { Issue, SiteDocument } from "@forge/schema";
 import { type Template, templateById, templates } from "@forge/sections";
 import { type Context, Hono } from "hono";
 import { requestId } from "hono/request-id";
 import type { SiteAssets } from "./assets";
-import { htmlHeaders } from "./headers";
+import { type FormSettings, receiveFormPost } from "./forms/route";
+import { signFormToken } from "./forms/token";
+import { contentSecurityPolicy, htmlHeaders } from "./headers";
 import type { Logger } from "./logger";
 import { serveMedia } from "./media";
 import { checkReadiness, type ReadinessCheck } from "./readiness";
 import { redactPath } from "./redact";
 import { type ErrorStatus, errorPage } from "./render/errors";
 import { escapeHtml } from "./render/html";
-import { notFoundPage, renderPage } from "./render/page";
+import { notFoundPage, pageHasForm, renderPage } from "./render/page";
 import { type SiteUrls, sitePath } from "./render/urls";
 import { routePath } from "./routing";
 import type { DocumentSource, HostResolver, MediaStore } from "./sources";
@@ -19,6 +22,8 @@ const READINESS_TIMEOUT_MS = 2000;
 const hostPattern = /^[a-z0-9.-]{1,253}$/;
 const previewPath = /^\/_preview\/([A-Za-z0-9._~-]{16,512})(\/.*)?$/;
 const mediaPath = /^\/_media\/([^/]+)\/([^/]+)$/;
+const formPath = /^\/_forge\/forms\/([A-Za-z0-9_-]{1,64})$/;
+const previewFormPath = /^\/_preview\/[^/]+\/_forge\/forms\/[^/]+$/;
 
 export type AppEnv = { Variables: { requestId: string; logger: Logger } };
 
@@ -36,6 +41,8 @@ export type AppDeps = {
   studioOrigin: string;
   /** Canonical and social addresses use https instead of the request's scheme. */
   https: boolean;
+  /** Contact form posts: their signing secret, the API they go to, and Turnstile. */
+  forms: FormSettings;
   now?: () => Date;
 };
 
@@ -63,6 +70,7 @@ function requestHost(c: Ctx): { hostname: string; host: string } | null {
 export function createApp(deps: AppDeps) {
   const now = deps.now ?? (() => new Date());
   const publishedHeaders = htmlHeaders({ frameAncestors: "'none'" });
+  const turnstileCsp = contentSecurityPolicy({ frameAncestors: "'none'", turnstile: true });
   const previewHeaders = {
     ...htmlHeaders({ frameAncestors: deps.studioOrigin, referrerPolicy: "no-referrer" }),
     "X-Robots-Tag": "noindex, nofollow",
@@ -104,6 +112,15 @@ export function createApp(deps: AppDeps) {
   const errorResponse = (status: ErrorStatus, headers = publishedHeaders) =>
     html(status, errorPage(status), { ...headers, "Cache-Control": "no-store" });
 
+  const formContext = (
+    siteId: string,
+    result?: "sent" | "error",
+  ): NonNullable<RenderContextValue["form"]> => ({
+    token: (sectionId) => signFormToken(deps.forms.signingSecret, { siteId, sectionId }, now()),
+    ...(result && { result }),
+    ...(deps.forms.turnstileSiteKey && { turnstileSiteKey: deps.forms.turnstileSiteKey }),
+  });
+
   app.get("/_forge/healthz", (c) => c.json({ status: "ok" }));
   app.get("/_forge/readyz", async (c) => {
     const report = await checkReadiness(deps.readiness, READINESS_TIMEOUT_MS);
@@ -137,6 +154,7 @@ export function createApp(deps: AppDeps) {
       noindex: boolean;
       issues?: Issue[];
       headers: Record<string, string>;
+      form: NonNullable<RenderContextValue["form"]>;
     },
   ): Response {
     const route = routePath(input.document, input.requestPath, (path) =>
@@ -157,8 +175,11 @@ export function createApp(deps: AppDeps) {
       assets: assetUrls,
       studioOrigin: deps.studioOrigin,
       now: now(),
+      form: input.form,
     });
     const headers: Record<string, string> = { ...input.headers };
+    if (input.mode === "published" && input.form.turnstileSiteKey && pageHasForm(page))
+      headers["Content-Security-Policy"] = turnstileCsp;
     if (noindex) headers["X-Robots-Tag"] = "noindex, nofollow";
     if (!headers["Cache-Control"]) headers["Cache-Control"] = "public, max-age=60";
     return html(route.kind === "page" ? 200 : 404, body, headers);
@@ -199,24 +220,39 @@ export function createApp(deps: AppDeps) {
       noindex: true,
       issues: result.issues,
       headers: previewHeaders,
+      form: formContext(result.siteId),
     });
   }
 
   app.all("*", async (c) => {
-    if (c.req.method !== "GET" && c.req.method !== "HEAD")
-      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-    const host = requestHost(c);
-    if (!host) return errorResponse(404);
     const url = new URL(c.req.url);
     const path = url.pathname;
-    if (host.hostname === deps.previewHost) return preview(c, path);
+    const formPost = c.req.method === "POST" ? formPath.exec(path) : null;
+    if (c.req.method !== "GET" && c.req.method !== "HEAD" && !formPost) {
+      if (c.req.method === "POST" && previewFormPath.test(path)) return errorResponse(403);
+      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+    }
+    const host = requestHost(c);
+    if (!host) return errorResponse(404);
+    if (host.hostname === deps.previewHost)
+      return formPost ? errorResponse(403, previewHeaders) : preview(c, path);
 
     const resolved = await deps.hosts.resolve(host.hostname);
     if (!resolved) return errorResponse(404);
     const { site, via } = resolved;
     if (site.status === "archived") return errorResponse(410);
     const document = await deps.documents.published(site);
-    if (!document) return errorResponse(404);
+    if (!document || !site.publishedSnapshotId) return errorResponse(404);
+    if (formPost?.[1])
+      return receiveFormPost(c, {
+        siteId: site.id,
+        snapshotId: site.publishedSnapshotId,
+        document,
+        sectionId: formPost[1],
+        settings: deps.forms,
+        now: now(),
+        errorResponse,
+      });
 
     const noindex = !(site.status === "claimed" && via === "domain");
     const primary = await deps.hosts.primaryHostname(site.id);
@@ -251,6 +287,7 @@ export function createApp(deps: AppDeps) {
         range: c.req.header("range"),
       });
 
+    const sent = c.req.query("sent");
     return respondWithPage(c, {
       document,
       template: templateById(document.site.templateId),
@@ -259,6 +296,7 @@ export function createApp(deps: AppDeps) {
       mode: "published",
       noindex,
       headers: publishedHeaders,
+      form: formContext(site.id, sent === "1" ? "sent" : sent === "error" ? "error" : undefined),
     });
   });
 

@@ -19,6 +19,21 @@ const heading = f.text({ label: "Heading", maxLength: 120 });
 const intro = f.text({ label: "Introduction", multiline: true, maxLength: 600 });
 const action = (label: string, help?: string) => f.link({ label, help });
 
+/** Whether a contact form shows an input, and whether visitors must fill it in. */
+const formInput = <const D extends "required" | "optional" | "hidden">(
+  label: string,
+  fallback: D,
+) =>
+  f.select({
+    label,
+    options: [
+      { value: "required", label: "Required" },
+      { value: "optional", label: "Optional" },
+      { value: "hidden", label: "Hidden" },
+    ],
+    default: fallback,
+  });
+
 export const sectionTypes = {
   header: defineSectionType({
     label: "Header",
@@ -339,7 +354,7 @@ export const sectionTypes = {
   contact: defineSectionType({
     label: "Contact",
     description:
-      "How to reach the business: address, phone and e-mail, falling back to the site's business details.",
+      "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are e-mailed to the business.",
     variants: [
       { id: "split", label: "Split", description: "Contact details beside the text." },
       { id: "centered", label: "Centered", description: "Everything centred in one column." },
@@ -364,6 +379,33 @@ export const sectionTypes = {
         help: "Leave empty to use the business e-mail.",
       }),
       showOpeningHours: f.boolean({ label: "Show opening hours", default: false }),
+      showForm: f.boolean({ label: "Show contact form", default: true }),
+      formHeading: f.text({
+        label: "Form heading",
+        maxLength: 120,
+        help: "Leave empty for Send us a message.",
+      }),
+      nameInput: formInput("Name field", "required"),
+      emailInput: formInput("E-mail field", "required"),
+      phoneInput: formInput("Phone field", "hidden"),
+      messageInput: formInput("Message field", "required"),
+      consentText: f.text({
+        label: "Consent text",
+        multiline: true,
+        maxLength: 500,
+        help: "When set, visitors tick a box with this text before sending, such as agreeing to the privacy policy.",
+      }),
+      recipient: f.text({
+        label: "Send messages to",
+        maxLength: 254,
+        help: "An e-mail address. Leave empty to use the business e-mail.",
+      }),
+      successMessage: f.text({
+        label: "Message after sending",
+        multiline: true,
+        maxLength: 300,
+        help: "Leave empty for a standard thank-you.",
+      }),
     },
   }),
 

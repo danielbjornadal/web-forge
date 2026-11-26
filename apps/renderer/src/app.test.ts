@@ -3,6 +3,9 @@ import { pino } from "pino";
 import { expect, it } from "vitest";
 import { demoDocument } from "../../../packages/db/src/seed/demo-content";
 import { createApp } from "./app";
+import type { FormSubmission } from "./forms/api";
+import { defaultTrustedProxies, parseTrustedProxies } from "./forms/proxies";
+import { signFormToken } from "./forms/token";
 import type {
   DocumentSource,
   HostResolver,
@@ -81,6 +84,11 @@ const media: MediaStore = {
       : { kind: "missing" },
 };
 
+const formsSecret = "test-forms-signing-secret-0123456789abcdef";
+const submissions: FormSubmission[] = [];
+const trustedProxies = parseTrustedProxies(defaultTrustedProxies);
+if ("problems" in trustedProxies) throw new Error("The default trusted proxies are invalid");
+
 const logLines: string[] = [];
 const app = createApp({
   logger: pino({ level: "info" }, { write: (line: string) => logLines.push(line) }),
@@ -101,6 +109,17 @@ const app = createApp({
   studioOrigin: "http://studio.test",
   https: true,
   now: () => new Date("2026-11-26T12:00:00Z"),
+  forms: {
+    signingSecret: formsSecret,
+    api: {
+      submit: async (submission) => {
+        submissions.push(submission);
+        return { ok: true };
+      },
+    },
+    turnstileSiteKey: "0x4AAAAAAA-test",
+    trustedProxies,
+  },
 });
 
 const request = async (host: string, path: string) =>
@@ -164,6 +183,24 @@ it.each<[string, string, string, number, Check?]>([
   ],
   ["an unknown host", "unknown.test", "/", 404],
   ["an archived site", "closed.no", "/", 410],
+  [
+    "a page with a contact form, allowing Turnstile",
+    "bakeri.no",
+    "/",
+    200,
+    (r, body) => {
+      expect(r.headers.get("content-security-policy")).toContain("challenges.cloudflare.com");
+      expect(body).toContain('data-sitekey="0x4AAAAAAA-test"');
+    },
+  ],
+  [
+    "a page without a contact form, not allowing Turnstile",
+    "bakeri.no",
+    "/om-oss",
+    200,
+    (r) =>
+      expect(r.headers.get("content-security-policy")).not.toContain("challenges.cloudflare.com"),
+  ],
   [
     "a redirect of the site",
     "bakeri.no",
@@ -236,4 +273,131 @@ it.each<[string, string, string, number, Check?]>([
   const response = await request(host, path);
   expect(response.status).toBe(status);
   await check?.(response, await response.text());
+});
+
+const renderedAgo = (seconds: number, sectionId = "home-contact") =>
+  signFormToken(
+    formsSecret,
+    { siteId: "claimed", sectionId },
+    new Date(Date.parse("2026-11-26T12:00:00Z") - seconds * 1000),
+  );
+
+const post = (host: string, path: string, body: string, json: boolean, peer: string) =>
+  app.request(
+    `http://${host}${path}`,
+    {
+      method: "POST",
+      headers: {
+        host,
+        "content-type": json ? "application/json" : "application/x-www-form-urlencoded",
+        ...(json && { accept: "application/json" }),
+        "x-real-ip": "203.0.113.7",
+      },
+      body,
+    },
+    { incoming: { socket: { remoteAddress: peer, remotePort: 40_000, remoteFamily: "IPv4" } } },
+  );
+
+const form = (values: Record<string, string>) => new URLSearchParams(values).toString();
+const message = { name: "Kari", email: "kari@example.no", message: "Hei" };
+
+it.each<{
+  name: string;
+  host?: string;
+  path?: string;
+  body: () => string;
+  json?: boolean;
+  /** The connection's peer; by default a proxy inside the trusted ranges. */
+  peer?: string;
+  status: number;
+  forwarded: boolean;
+  check?: Check;
+}>([
+  {
+    name: "a filled-in honeypot as sent, without forwarding it",
+    body: () => form({ ...message, website: "https://spam.example", _ts: renderedAgo(60) }),
+    status: 303,
+    forwarded: false,
+    check: (r) => expect(r.headers.get("location")).toBe("/?sent=1#home-contact"),
+  },
+  {
+    name: "a post sooner than 3 s after rendering as sent, without forwarding it",
+    body: () => form({ ...message, _ts: renderedAgo(1) }),
+    status: 303,
+    forwarded: false,
+  },
+  {
+    name: "a time stamp signed for another section with 400",
+    body: () => form({ ...message, _ts: renderedAgo(60, "home-hours") }),
+    status: 400,
+    forwarded: false,
+  },
+  {
+    name: "a time stamp less than a minute in the future, from another clock",
+    body: () => form({ ...message, _ts: renderedAgo(-30) }),
+    status: 303,
+    forwarded: true,
+  },
+  {
+    name: "a time stamp older than a day with 400",
+    body: () => form({ ...message, _ts: renderedAgo(25 * 3600) }),
+    status: 400,
+    forwarded: false,
+  },
+  {
+    name: "a post on the preview host with 403",
+    host: "preview.test",
+    path: `/_preview/${previewToken}/_forge/forms/home-contact`,
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    status: 403,
+    forwarded: false,
+  },
+  {
+    name: "a section that is not a contact form with 404",
+    path: "/_forge/forms/home-hours",
+    body: () => form({ ...message, _ts: renderedAgo(60, "home-hours") }),
+    status: 404,
+    forwarded: false,
+  },
+  {
+    name: "a form post with a redirect back to the page",
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    status: 303,
+    forwarded: true,
+    check: (r) => {
+      expect(r.headers.get("location")).toBe("/?sent=1#home-contact");
+      expect(submissions.at(-1)).toMatchObject({
+        siteId: "claimed",
+        snapshotId: "claimed-snapshot",
+        sectionId: "home-contact",
+        pagePath: "/",
+        fields: message,
+        ip: "203.0.113.7",
+      });
+    },
+  },
+  {
+    name: "a post from a peer outside the trusted proxies, ignoring its X-Real-IP",
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    peer: "198.51.100.9",
+    status: 303,
+    forwarded: true,
+    check: () => expect(submissions.at(-1)?.ip).toBe("198.51.100.9"),
+  },
+  {
+    name: "a post of the site script with JSON",
+    body: () => JSON.stringify({ ...message, _ts: renderedAgo(60) }),
+    json: true,
+    status: 200,
+    forwarded: true,
+    check: async (r) => expect(await r.json()).toMatchObject({ ok: true }),
+  },
+])("answers $name", async (row) => {
+  const { host = "bakeri.no", path, body, json = false, peer = "10.0.0.5" } = row;
+  const { status, forwarded, check } = row;
+  const before = submissions.length;
+  const response = await post(host, path ?? "/_forge/forms/home-contact", body(), json, peer);
+  expect(response.status).toBe(status);
+  expect(submissions.length).toBe(before + (forwarded ? 1 : 0));
+  await check?.(response, "");
 });

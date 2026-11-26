@@ -6,6 +6,7 @@ import type { ServiceDeps } from "../../services/deps";
 import { collectionRoutes } from "./collections";
 import { contentRoutes } from "./content";
 import { customSectionRoutes } from "./custom-sections";
+import { formSubmissionRoutes } from "./form-submissions";
 import { requestBodyLimit } from "./http";
 import { mediaRoutes } from "./media";
 import { memberRoutes } from "./members";
@@ -38,5 +39,6 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
   app.route("/", customSectionRoutes(deps));
   app.route("/", mediaRoutes(deps));
   app.route("/", contentRoutes(deps));
+  app.route("/", formSubmissionRoutes(deps));
   return app;
 }

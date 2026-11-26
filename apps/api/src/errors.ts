@@ -8,6 +8,7 @@ import type { AppEnv } from "./env";
 export const errorStatus = {
   bad_request: 400,
   validation_failed: 400,
+  captcha_failed: 400,
   unauthorized: 401,
   invalid_preview_token: 401,
   forbidden: 403,
@@ -15,6 +16,7 @@ export const errorStatus = {
   claim_email_mismatch: 403,
   invite_email_mismatch: 403,
   not_found: 404,
+  form_not_found: 404,
   method_not_allowed: 405,
   conflict: 409,
   revision_conflict: 409,
@@ -32,6 +34,7 @@ export const errorStatus = {
   invalid_document: 422,
   url_not_allowed: 422,
   invalid_custom_section: 422,
+  invalid_submission: 422,
   rate_limited: 429,
   internal_error: 500,
   fetch_failed: 502,

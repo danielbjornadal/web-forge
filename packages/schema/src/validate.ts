@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { type Fields, fieldsSchema } from "./fields";
+import { type ContactFormProps, contactPropsIssues } from "./forms";
 import { collectReferences, type IssuePath, type Reference } from "./references";
 import { isSectionType, sectionPropsSchema, sectionTypes } from "./sections";
 import { type CollectionItem, type Section, type SiteDocument, siteDocumentSchema } from "./site";
@@ -146,6 +147,13 @@ export function validateSiteDocument(input: unknown): SiteDocumentValidation {
       return;
     }
     const data = props.data as Record<string, unknown>;
+    if (section.type === "contact") {
+      const problems = contactPropsIssues(data as ContactFormProps, [...path, "props"]);
+      if (problems.length > 0) {
+        issues.push(...problems.map((p) => ({ ...p, code: "invalid_props" as const })));
+        return;
+      }
+    }
     sectionProps.set(section, data);
     references.push(...collectReferences(fields, data, [...path, "props"]));
   };

@@ -1,6 +1,13 @@
 import { Button, Container, Heading, Section, useRenderContext } from "@forge/kit";
+import {
+  type ContactFormField,
+  type ContactFormInput,
+  contactFormFields,
+  contactFormInputs,
+  type SectionProps,
+} from "@forge/schema";
 import { weeklyRows } from "../hours";
-import { useMessages } from "../messages";
+import { type Messages, useMessages } from "../messages";
 import { addressLines, ContactDetails, headingId, SectionIntro } from "../parts";
 import { cx, useTemplateStyle } from "../style";
 import type { SectionComponentProps } from "../types";
@@ -9,15 +16,74 @@ import { HoursTable } from "./opening-hours";
 const input =
   "mt-1 block w-full rounded-theme border border-text/30 bg-background px-3 py-2.5 text-text placeholder:text-muted focus-visible:border-primary";
 
+const inputAttributes: Record<
+  Exclude<ContactFormInput, "message">,
+  { type?: string; autoComplete: string }
+> = {
+  name: { autoComplete: "name" },
+  email: { type: "email", autoComplete: "email" },
+  phone: { type: "tel", autoComplete: "tel" },
+};
+
+function FormInput({
+  sectionId,
+  field,
+  messages,
+}: {
+  sectionId: string;
+  field: ContactFormField;
+  messages: Messages["form"];
+}) {
+  const id = `${sectionId}-${field.name}`;
+  const { maxLength } = contactFormInputs[field.name];
+  return (
+    <div>
+      <label htmlFor={id} className="font-medium">
+        {messages[field.name]}
+        {!field.required && (
+          <>
+            {" "}
+            <span className="font-normal text-muted">({messages.optional})</span>
+          </>
+        )}
+      </label>
+      {field.name === "message" ? (
+        <textarea
+          id={id}
+          name="message"
+          required={field.required}
+          rows={5}
+          maxLength={maxLength}
+          className={input}
+        />
+      ) : (
+        <input
+          id={id}
+          name={field.name}
+          {...inputAttributes[field.name]}
+          required={field.required}
+          maxLength={maxLength}
+          className={input}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
- * The contact form. It posts to the site's form endpoint without script; the
- * site script sends it in the background and shows the result in the status line.
- * `website` is a honeypot and `_ts` the time the form was rendered.
+ * The contact form. It posts to the site's form endpoint without script and the page
+ * shows the outcome after the redirect; the site script sends it in the background and
+ * shows the outcome in the status line. `website` is a honeypot and `_ts` the signed
+ * time the form was rendered.
  */
-function ContactForm({ sectionId }: { sectionId: string }) {
+function ContactForm({ sectionId, props }: { sectionId: string; props: SectionProps["contact"] }) {
   const context = useRenderContext();
   const { form } = useMessages();
-  const fieldId = (name: string) => `${sectionId}-${name}`;
+  const fields = contactFormFields(props);
+  const sent = props.successMessage || form.sent;
+  const result = context.form?.result;
+  const turnstileSiteKey =
+    context.mode === "published" ? context.form?.turnstileSiteKey : undefined;
   return (
     <form
       method="post"
@@ -25,74 +91,40 @@ function ContactForm({ sectionId }: { sectionId: string }) {
       className="space-y-4"
       data-forge-form
       data-sending={form.sending}
-      data-sent={form.sent}
+      data-sent={sent}
       data-failed={form.failed}
     >
       <Heading level={3} className="text-xl font-semibold">
-        {form.heading}
+        {props.formHeading || form.heading}
       </Heading>
-      <div>
-        <label htmlFor={fieldId("name")} className="font-medium">
-          {form.name}
-        </label>
-        <input
-          id={fieldId("name")}
-          name="name"
-          required
-          autoComplete="name"
-          maxLength={120}
-          className={input}
-        />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor={fieldId("email")} className="font-medium">
-            {form.email}
-          </label>
+      <p role="status" aria-live="polite" className="font-medium empty:hidden" data-form-status>
+        {result === "sent" ? sent : result === "error" ? form.failed : null}
+      </p>
+      {fields.map((field) => (
+        <FormInput key={field.name} sectionId={sectionId} field={field} messages={form} />
+      ))}
+      {props.consentText && (
+        <div className="flex items-start gap-3">
           <input
-            id={fieldId("email")}
-            name="email"
-            type="email"
+            id={`${sectionId}-consent`}
+            name="consent"
+            type="checkbox"
+            value="yes"
             required
-            autoComplete="email"
-            maxLength={254}
-            className={input}
+            className="mt-1 size-4 shrink-0 accent-primary"
           />
-        </div>
-        <div>
-          <label htmlFor={fieldId("phone")} className="font-medium">
-            {form.phone} <span className="font-normal text-muted">({form.optional})</span>
+          <label htmlFor={`${sectionId}-consent`} className="whitespace-pre-line">
+            {props.consentText}
           </label>
-          <input
-            id={fieldId("phone")}
-            name="phone"
-            type="tel"
-            autoComplete="tel"
-            maxLength={40}
-            className={input}
-          />
         </div>
-      </div>
-      <div>
-        <label htmlFor={fieldId("message")} className="font-medium">
-          {form.message}
-        </label>
-        <textarea
-          id={fieldId("message")}
-          name="message"
-          required
-          rows={5}
-          maxLength={5000}
-          className={input}
-        />
-      </div>
+      )}
       <div className="absolute -left-[9999px] h-px w-px overflow-hidden" aria-hidden="true">
-        <label htmlFor={fieldId("website")}>{form.honeypot}</label>
-        <input id={fieldId("website")} name="website" tabIndex={-1} autoComplete="off" />
+        <label htmlFor={`${sectionId}-website`}>{form.honeypot}</label>
+        <input id={`${sectionId}-website`} name="website" tabIndex={-1} autoComplete="off" />
       </div>
-      <input type="hidden" name="_ts" value={String(context.renderedAt)} />
+      <input type="hidden" name="_ts" value={context.form?.token(sectionId) ?? ""} />
+      {turnstileSiteKey && <div className="cf-turnstile" data-sitekey={turnstileSiteKey} />}
       <Button type="submit">{form.submit}</Button>
-      <p role="status" aria-live="polite" className="min-h-6 font-medium" data-form-status />
     </form>
   );
 }
@@ -110,6 +142,7 @@ export function ContactSection({ id, variant, props }: SectionComponentProps<"co
       ? weeklyRows(business.openingHours, context.locale, messages.closed)
       : [];
   const centered = variant === "centered";
+  const form = props.showForm ? <ContactForm sectionId={id} props={props} /> : null;
 
   const details = (
     <div className="space-y-8">
@@ -127,14 +160,12 @@ export function ContactSection({ id, variant, props }: SectionComponentProps<"co
 
   return (
     <Section id={id} labelledBy={props.heading ? headingId(id) : undefined} className="relative">
-      <Container width={centered ? "narrow" : "default"}>
-        {centered ? (
+      <Container width={centered || !form ? "narrow" : "default"}>
+        {centered || !form ? (
           <>
             <SectionIntro sectionId={id} heading={props.heading} intro={props.intro} />
             <div className="flex justify-center">{details}</div>
-            <div className={cx(style.card, "mt-12")}>
-              <ContactForm sectionId={id} />
-            </div>
+            {form && <div className={cx(style.card, "mt-12")}>{form}</div>}
           </>
         ) : (
           <div className="grid gap-12 md:grid-cols-2">
@@ -147,9 +178,7 @@ export function ContactSection({ id, variant, props }: SectionComponentProps<"co
               />
               {details}
             </div>
-            <div className={style.card}>
-              <ContactForm sectionId={id} />
-            </div>
+            <div className={style.card}>{form}</div>
           </div>
         )}
       </Container>

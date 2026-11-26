@@ -32,7 +32,7 @@ Each service reads the root `.env`; run each `npm run dev` in its own terminal.
 4. `npm run dev -w @forge/screenshot`: screenshots of previews on port 3400; install its browser first as [its README](apps/screenshot/README.md) says.
 5. `npm run dev -w @forge/sandbox`: custom sections on port 3300.
 6. `npm run dev -w @forge/studio`: the [Studio](apps/studio/README.md) on <http://localhost:5173>. With `AUTH_DEV_LOGIN=true` in `.env`, sign in with the development login, no Google client needed. To see the demo site there, add your address to `PLATFORM_ADMIN_EMAILS`, or claim it: `npm run forge -w @forge/api -- create-claim-link --site <id printed by db:seed>` and open the printed link.
-7. Open <http://demo.localhost:3200> for the seeded demo site.
+7. Open <http://demo.localhost:3200> for the seeded demo site. Messages sent with its contact form arrive in Mailpit at <http://localhost:58025>.
 
 ## Layout
 
@@ -65,6 +65,7 @@ The API under `/v1` is how agents, the Studio and frontends build and read sites
 - **Publishing**: a publish validates the draft and stores it as the site's next numbered snapshot, which is what the site serves. The snapshots are the site's history; a rollback serves an earlier one again.
 - **Preview links**: signed, expiring links that show the current draft through the renderer.
 - **Read API**: the published site document and its collections for bespoke frontends, with the snapshot id as `ETag`.
+- **Contact forms**: the messages visitors send with a site's contact form, e-mailed to the business and kept in an inbox for a retention period.
 
 ### Getting started
 
@@ -117,6 +118,7 @@ npm run forge -w @forge/api -- <command>
 | `list-keys --workspace <slug>`                                                         | Lists the workspace's keys, newest first, with prefix, scopes, last use and revocation time; never the secrets                                                                                                                                                 |
 | `revoke-key <id>`                                                                      | Revokes a key by id; it answers `401` from then on. Revoking it again keeps the first revocation time                                                                                                                                                          |
 | `create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]`            | Creates a [claim link](#claim-links-and-invitations) to `STUDIO_URL` and prints it once on stdout, with its details on stderr. It expires after `--ttl-days` (default 14), `--email` limits it to that address, and the site's older unused links stop working |
+| `purge-form-submissions`                                                               | Deletes the [contact form submissions](#contact-forms) older than `FORMS_RETENTION_DAYS` and prints how many; for a Kubernetes CronJob                                                                                                                         |
 
 `npm run forge -w @forge/api -- help` prints the commands and the known scopes.
 
@@ -135,6 +137,7 @@ Every path below starts with `/v1/sites/:siteId`, except where a full path is gi
 | Publishing      | `POST /publish`, `GET /snapshots`, `GET /snapshots/:snapshotId` (with its document), `POST /rollback` with `{ "snapshotId" }`                                                                         |
 | Previews        | `POST /preview-links`; `GET /v1/preview/document` with `Authorization: Preview <token>`                                                                                                               |
 | Read API        | `GET /v1/content/sites/:siteId`, `GET /v1/content/sites/:siteId/collections/:slug`                                                                                                                    |
+| Forms           | `GET /form-submissions` (`?status=`, `?limit=` up to 200, default 50, `?offset=`), `GET`, `PATCH` and `DELETE /form-submissions/:submissionId`                                                        |
 
 **Concurrent edits.** Each page has a `revision` and each site a `draftRevision`. A change to a page or its sections sends the page's `revision` it read (`?revision=` when removing a section), and `PATCH /settings` sends the site's `draftRevision`. When someone changed it in between, the answer is `409 revision_conflict` with `details.currentRevision`: read again and reapply.
 
@@ -172,6 +175,30 @@ A custom section is a section type of one site: a TSX component with a field lis
 
 `GET /v1/content/sites/:siteId` answers the published site document, and `GET /v1/content/sites/:siteId/collections/:slug` one published collection with `{ "collection", "items" }`. A key needs `content:read` or `sites:read`. Both answer `404 not_found` until the site is published, and send the published snapshot's id as `ETag` with `Cache-Control: private, no-cache`. Send it back as `If-None-Match` to get `304` while nothing new is published.
 
+#### Contact forms
+
+A `contact` section shows a contact form unless `showForm` is `false`. Its props choose the inputs and where messages go:
+
+| Prop                                                    | Default                                      | Does                                                                                  |
+| ------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `nameInput`, `emailInput`, `phoneInput`, `messageInput` | `required`, `required`, `hidden`, `required` | `required`, `optional` or `hidden` for each input                                     |
+| `consentText`                                           | none                                         | Set, visitors tick a box with this text before sending; the submission keeps the text |
+| `recipient`                                             | the business e-mail of the site settings     | The address messages are e-mailed to; publishing refuses one that is not an address   |
+| `formHeading`, `successMessage`                         | the template's text in the site's language   | The form's heading, and what the page says after sending                              |
+
+The [renderer](apps/renderer/README.md#contact-forms) receives the posts on the site's host, drops bots (a honeypot input and a signed time stamp: a post sooner than 3 seconds after the page was rendered) and forwards the rest, with the visitor's address from `X-Real-IP` only when the connection comes from one of the renderer's `RENDERER_TRUSTED_PROXIES`, to `POST /internal/forms/submissions` with `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`. That route is for the renderer inside the cluster: keep `/internal` off the public ingress. The API then:
+
+1. **Finds the form** in the site's published snapshot, which the post must name: a post from an older snapshot, an archived site or a section without a form answers `404 form_not_found`.
+2. **Checks the values** against that form: only the inputs the form shows are kept, trimmed; the name may be 200 characters, the e-mail 320 and a valid address, the phone 50 and the message 5000; required inputs and the consent box must be filled in. Otherwise it answers `422 invalid_submission` with `details.issues` (`{ field, reason }`, `reason` `required`, `too_long` or `invalid`).
+3. **Checks Turnstile**, when `TURNSTILE_SECRET_KEY` is set: a post without an answer Cloudflare's Siteverify accepts answers `400 captcha_failed`.
+4. **Applies the rate limits**, counted in Postgres: `FORMS_RATE_LIMIT_PER_IP` submissions per visitor and site in 10 minutes (an IPv6 visitor is their /64, and posts without a valid address share one count per site), and `FORMS_RATE_LIMIT_PER_SITE` per site in an hour. Beyond them it answers `429 rate_limited`.
+5. **Stores the submission** with status `new`: the values, the page path and section id, an HMAC-SHA256 of the visitor's address with `FORMS_IP_SALT` (32 hex digits) and the user agent (300 characters at most).
+6. **E-mails it** through `SMTP_URL` from `MAIL_FROM` to the form's recipient, as plain text and HTML, with the submitter's e-mail as `Reply-To` and the time in Norwegian time (`26.11.2026 kl. 14:30`). The subject is `Ny melding fra nettsiden: <site name>`, or `New message from your website: <site name>` for an `en-GB` site. A failed e-mail keeps the submission, with `mailStatus` `failed`; a form without a recipient gives `skipped`.
+
+**Inbox.** The routes under `/v1/sites/:siteId/form-submissions` take a session or a key like the rest of `/v1`: reading needs `sites:read` (any member), changing the status and deleting `sites:write` (owners and editors). A submission is `{ id, createdAt, pagePath, sectionId, status, data, mailStatus }`, with `data` holding `name`, `email`, `phone`, `message` and `consent` as filled in; platform admins also get `ipHash` and `userAgent` from `GET …/:submissionId`. The list answers `{ items, total }` newest first, `GET` and `PATCH` (body `{ status }`, one of `new`, `read` and `spam`) answer `{ submission }`, and `DELETE` answers `204`. The audit log records status changes and deletions with the submission's id only.
+
+**Retention and privacy.** Submissions older than `FORMS_RETENTION_DAYS` are deleted once a day by the API, one process at a time across replicas, and by [`purge-form-submissions`](#the-forge-cli). Logs carry the ids of submissions and sites, never what was sent, an e-mail address or a visitor's address.
+
 ### Errors
 
 Every error answers `{ "error": { "code", "message", "details"? } }`. Clients branch on `code`; `message` is for people and may change. Every answer carries an `X-Request-Id` header, which the log lines of the request carry as well.
@@ -180,6 +207,7 @@ Every error answers `{ "error": { "code", "message", "details"? } }`. Clients br
 | ------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `bad_request`            | 400    | The request is malformed, such as a broken multipart body                                                                                                    |
 | `validation_failed`      | 400    | The body or query breaks the input schema; `details` lists `{ path, message }` per problem                                                                   |
+| `captcha_failed`         | 400    | A contact form submission lacks a Turnstile answer that Cloudflare accepts                                                                                   |
 | `unauthorized`           | 401    | The API key is missing, malformed, unknown or revoked, or there is no valid session                                                                          |
 | `invalid_preview_token`  | 401    | The preview token is missing, invalid or expired                                                                                                             |
 | `forbidden`              | 403    | The key lacks a scope, is limited to one site, the role does not allow the action, a route is for people only, or the site is archived; see `details.reason` |
@@ -187,6 +215,7 @@ Every error answers `{ "error": { "code", "message", "details"? } }`. Clients br
 | `claim_email_mismatch`   | 403    | The claim link is for another e-mail address                                                                                                                 |
 | `invite_email_mismatch`  | 403    | The invitation is for another e-mail address                                                                                                                 |
 | `not_found`              | 404    | No such route or resource, or one the key or person may not see                                                                                              |
+| `form_not_found`         | 404    | A contact form submission names no form of the site's published snapshot                                                                                     |
 | `conflict`               | 409    | A slug or page path is taken, the home page cannot be deleted, a page holds 100 sections, or an invited address is already a member                          |
 | `revision_conflict`      | 409    | The page, site or custom section changed since it was read; `details.currentRevision`                                                                        |
 | `draft_changed`          | 409    | The draft kept changing while it was being published; publish again                                                                                          |
@@ -203,6 +232,8 @@ Every error answers `{ "error": { "code", "message", "details"? } }`. Clients br
 | `invalid_document`       | 422    | The draft has issues that block publishing; `details.issues`                                                                                                 |
 | `url_not_allowed`        | 422    | An import address is refused; `details.reason`                                                                                                               |
 | `invalid_custom_section` | 422    | The sandbox does not compile the custom section; `details.diagnostics`                                                                                       |
+| `invalid_submission`     | 422    | A contact form submission is not filled in correctly; `details.issues`                                                                                       |
+| `rate_limited`           | 429    | A contact form received too many submissions from the visitor or for the site                                                                                |
 | `internal_error`         | 500    | An unexpected failure, logged with the request id                                                                                                            |
 | `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out                                                                       |
 | `auth_not_configured`    | 503    | Sign-in with Google is requested but no Google client is configured                                                                                          |
@@ -259,7 +290,7 @@ An agent places a custom section with the section tools and the type `custom:<sl
 
 The [Studio](apps/studio/README.md) is where people edit the sites they are members of. They sign in with Google, the API keeps their session in a cookie, and every `/v1` route takes that session as it takes an API key, deciding per site what the person may do.
 
-**Serving.** With `STUDIO_DIST_DIR` set to the built Studio (`npm run build -w @forge/studio` writes `apps/studio/dist/`), the API serves it on its own origin: every `GET` outside `/v1`, `/auth`, `/mcp`, `/healthz` and `/readyz` answers a file of the build, or `index.html` for the Studio's own routes. `STUDIO_URL` is then the API's public address. In development the Studio runs on Vite at <http://localhost:5173>, which proxies `/v1` and `/auth` to the API on port 3100, so the browser sees one origin there as well.
+**Serving.** With `STUDIO_DIST_DIR` set to the built Studio (`npm run build -w @forge/studio` writes `apps/studio/dist/`), the API serves it on its own origin: every `GET` outside `/v1`, `/auth`, `/mcp`, `/internal`, `/healthz` and `/readyz` answers a file of the build, or `index.html` for the Studio's own routes. `STUDIO_URL` is then the API's public address. In development the Studio runs on Vite at <http://localhost:5173>, which proxies `/v1` and `/auth` to the API on port 3100, so the browser sees one origin there as well.
 
 ### Signing in
 
@@ -390,10 +421,18 @@ The databases are created when the Postgres volume is first created (`docker/pos
 | `SCREENSHOT_PREVIEW_BASE_URL` | `PREVIEW_BASE_URL`                                      | API                                       | The renderer's preview address as the screenshot service reaches it                                                                                                       |
 | `SANDBOX_URL`                 | `http://localhost:3300`                                 | API                                       | Address of the [custom-section sandbox](apps/sandbox/README.md)                                                                                                           |
 | `SANDBOX_TOKEN`               | unset                                                   | API, sandbox                              | Bearer token of the sandbox, at least 32 characters; unset, the API cannot save or render [custom sections](#custom-sections)                                             |
+| `FORMS_INTERNAL_TOKEN`        | required                                                | API, renderer                             | Bearer token of `/internal`, which the renderer sends with contact form posts, at least 32 characters                                                                     |
+| `FORMS_IP_SALT`               | required                                                | API                                       | Key of the HMAC that stores a visitor's address as `ip_hash`, at least 32 characters; changing it resets the rate limits per visitor                                      |
+| `FORMS_RETENTION_DAYS`        | `180`                                                   | API, `forge` CLI                          | Days a contact form submission is kept (1–3650)                                                                                                                           |
+| `FORMS_RATE_LIMIT_PER_IP`     | `5`                                                     | API                                       | Submissions accepted per visitor and site in 10 minutes                                                                                                                   |
+| `FORMS_RATE_LIMIT_PER_SITE`   | `100`                                                   | API                                       | Submissions accepted per site in an hour                                                                                                                                  |
+| `SMTP_URL`                    | required                                                | API                                       | `smtp://` or `smtps://` URL of the server submissions are e-mailed through, with `user:password@` when it needs them                                                      |
+| `MAIL_FROM`                   | required                                                | API                                       | Sender of those e-mails, such as `Web Forge <no-reply@example.com>`                                                                                                       |
+| `TURNSTILE_SECRET_KEY`        | unset                                                   | API                                       | Cloudflare Turnstile secret key; set, every submission needs an accepted Turnstile answer. Set it together with the renderer's `TURNSTILE_SITE_KEY`                       |
 
 Some values are accepted only with a given `NODE_ENV`:
 
-- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET`, `SESSION_SECRET`, `SCREENSHOT_TOKEN` and `SANDBOX_TOKEN` by the API, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
+- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET`, `SESSION_SECRET`, `SCREENSHOT_TOKEN`, `SANDBOX_TOKEN`, `FORMS_INTERNAL_TOKEN` and `FORMS_IP_SALT` by the API, `FORMS_SIGNING_SECRET` and `FORMS_INTERNAL_TOKEN` by the renderer, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
 - **`PREVIEW_SIGNING_SECRET`.** Keep it in the API's secrets only; changing it invalidates every preview link.
 - **`MEDIA_FETCH_ALLOW_PRIVATE`.** `true` is accepted only with `NODE_ENV=test`, so the API never fetches private addresses in development or production.
 - **`AUTH_DEV_LOGIN`.** `true` is accepted only with `NODE_ENV=development`, so sign-in without Google never reaches a test or production deployment.

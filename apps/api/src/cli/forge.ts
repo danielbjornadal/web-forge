@@ -13,6 +13,7 @@ import { type Actor, type Scope, scopes } from "../auth/principal";
 import { AppError } from "../errors";
 import { createClaimLink } from "../services/claims";
 import { systemClock } from "../services/deps";
+import { purgeFormSubmissions } from "../services/forms/retention";
 
 const usage = `Usage: npm run forge -w @forge/api -- <command>
 
@@ -22,6 +23,7 @@ Commands:
   list-keys --workspace <slug>
   revoke-key <id>
   create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]
+  purge-form-submissions
 
 Scopes: ${scopes.join(", ")}`;
 
@@ -29,6 +31,10 @@ const actor: Actor = { kind: "system", name: "cli" };
 
 const studioSchema = z.object({
   STUDIO_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:5173"),
+});
+
+const retentionSchema = z.object({
+  FORMS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
 });
 
 class UsageError extends Error {}
@@ -117,6 +123,16 @@ async function main(argv: string[]): Promise<void> {
         );
         console.log(url);
         console.error(JSON.stringify(claimLink, null, 2));
+        return;
+      }
+      case "purge-form-submissions": {
+        const { FORMS_RETENTION_DAYS } = loadConfigOrExit(() => loadConfig(retentionSchema));
+        const result = await purgeFormSubmissions(db, {
+          retentionDays: FORMS_RETENTION_DAYS,
+          now: systemClock.now(),
+          actor,
+        });
+        console.log(JSON.stringify({ ...result, retentionDays: FORMS_RETENTION_DAYS }, null, 2));
         return;
       }
       default:

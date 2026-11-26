@@ -1,5 +1,6 @@
-import { env, loadConfig } from "@forge/config";
+import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
+import { defaultTrustedProxies, parseTrustedProxies } from "./forms/proxies";
 
 const hostname = () =>
   z
@@ -35,6 +36,18 @@ const schema = z
       .transform((value) => new URL(value).origin),
     RENDERER_DOCUMENT_CACHE_MB: z.coerce.number().int().min(1).max(4096).default(64),
     RENDERER_PREVIEW_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
+    FORMS_SIGNING_SECRET: z.string().min(32, "At least 32 characters"),
+    FORMS_INTERNAL_TOKEN: z.string().min(32, "At least 32 characters"),
+    TURNSTILE_SITE_KEY: z.string().min(1).max(200).optional(),
+    RENDERER_TRUSTED_PROXIES: z
+      .string()
+      .default(defaultTrustedProxies)
+      .transform((value, ctx) => {
+        const parsed = parseTrustedProxies(value);
+        if (!("problems" in parsed)) return parsed;
+        for (const message of parsed.problems) ctx.addIssue({ code: "custom", message });
+        return z.NEVER;
+      }),
   })
   .superRefine((c, ctx) => {
     if (c.RENDERER_SLUG_HOSTS && c.NODE_ENV === "production")
@@ -43,6 +56,8 @@ const schema = z
         path: ["RENDERER_SLUG_HOSTS"],
         message: "Slug hostnames are for development; they are refused in production",
       });
+    refuseExampleSecret(ctx, c.NODE_ENV, "FORMS_SIGNING_SECRET", c.FORMS_SIGNING_SECRET);
+    refuseExampleSecret(ctx, c.NODE_ENV, "FORMS_INTERNAL_TOKEN", c.FORMS_INTERNAL_TOKEN);
   });
 
 export type RendererConfig = ReturnType<typeof loadRendererConfig>;
@@ -70,5 +85,11 @@ export function loadRendererConfig(source?: Record<string, string | undefined>) 
     studioOrigin: c.STUDIO_ORIGIN,
     documentCacheBytes: c.RENDERER_DOCUMENT_CACHE_MB * 1024 * 1024,
     previewTimeoutMs: c.RENDERER_PREVIEW_TIMEOUT_MS,
+    forms: {
+      signingSecret: c.FORMS_SIGNING_SECRET,
+      internalToken: c.FORMS_INTERNAL_TOKEN,
+      turnstileSiteKey: c.TURNSTILE_SITE_KEY,
+      trustedProxies: c.RENDERER_TRUSTED_PROXIES,
+    },
   };
 }

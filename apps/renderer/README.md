@@ -2,7 +2,7 @@
 
 `@forge/renderer` serves every site from data. It looks up the site a request's hostname belongs to, loads the document of the site's published snapshot and renders the requested page to static HTML with React, without hydration. It also serves draft previews for the Studio and agents, the sitemap, `robots.txt`, redirects, the site's media files and one stylesheet and one script shared by every site.
 
-The renderer only reads: snapshots, sites and domains from Postgres (through `@forge/db/renderer`, whose database role may read nothing else), files from the media bucket, and draft documents from the content API.
+The renderer only reads: snapshots, sites and domains from Postgres (through `@forge/db/renderer`, whose database role may read nothing else), files from the media bucket, and draft documents from the content API. Contact form posts it checks and forwards to the content API, which stores them.
 
 ## Running it
 
@@ -33,19 +33,19 @@ A site is indexable only when it is claimed and served on a row of `domains`. Ev
 
 ## Routes
 
-| Route                                                               | Host           | Answers                                                                                       |
-| ------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------- |
-| `/_forge/healthz`                                                   | any            | `200` while the process runs                                                                  |
-| `/_forge/readyz`                                                    | any            | `200` when Postgres and the media bucket answer, `503` with the failed check otherwise        |
-| `/_forge/assets/site.<hash>.css`, `/_forge/assets/site.<hash>.js`   | any            | The stylesheet and the script, cached for a year                                              |
-| `/_forge/assets/preview.<hash>.js`                                  | any            | The preview script, cached for a year                                                         |
-| `/_forge/forms/<sectionId>`                                         | site           | Reserved for contact form posts; answers `405` until form handling exists                     |
-| `/robots.txt`                                                       | site           | Allows everything and names the sitemap for an indexable site; disallows everything otherwise |
-| `/sitemap.xml`                                                      | site           | Every page without `noindex`, on the canonical host                                           |
-| `/_media/<mediaId>/original`, `/_media/<mediaId>/w<width>.<format>` | site           | A file of a media item the published document refers to                                       |
-| `/<path>`                                                           | site           | The page with the path, a redirect, or the site's not-found page                              |
-| `/_preview/<token>/<path>`                                          | `PREVIEW_HOST` | A page of the draft behind a preview token                                                    |
-| `/_preview/<token>/_media/…`                                        | `PREVIEW_HOST` | A file of a media item the draft refers to                                                    |
+| Route                                                               | Host           | Answers                                                                                            |
+| ------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------- |
+| `/_forge/healthz`                                                   | any            | `200` while the process runs                                                                       |
+| `/_forge/readyz`                                                    | any            | `200` when Postgres and the media bucket answer, `503` with the failed check otherwise             |
+| `/_forge/assets/site.<hash>.css`, `/_forge/assets/site.<hash>.js`   | any            | The stylesheet and the script, cached for a year                                                   |
+| `/_forge/assets/preview.<hash>.js`                                  | any            | The preview script, cached for a year                                                              |
+| `POST /_forge/forms/<sectionId>`                                    | site           | A post of the contact form of a section of the published site; see [Contact forms](#contact-forms) |
+| `/robots.txt`                                                       | site           | Allows everything and names the sitemap for an indexable site; disallows everything otherwise      |
+| `/sitemap.xml`                                                      | site           | Every page without `noindex`, on the canonical host                                                |
+| `/_media/<mediaId>/original`, `/_media/<mediaId>/w<width>.<format>` | site           | A file of a media item the published document refers to                                            |
+| `/<path>`                                                           | site           | The page with the path, a redirect, or the site's not-found page                                   |
+| `/_preview/<token>/<path>`                                          | `PREVIEW_HOST` | A page of the draft behind a preview token                                                         |
+| `/_preview/<token>/_media/…`                                        | `PREVIEW_HOST` | A file of a media item the draft refers to                                                         |
 
 Kubernetes probes use `/_forge/healthz` (liveness) and `/_forge/readyz` (readiness).
 
@@ -73,6 +73,23 @@ The preview renders the draft in preview mode:
 
 Preview answers carry `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` and `frame-ancestors` allowing `STUDIO_ORIGIN`. Logs show preview paths as `/_preview/[redacted]/…`, since the token grants access to the draft.
 
+## Contact forms
+
+A contact section with a form posts to `/_forge/forms/<sectionId>` on the site's own host. The renderer finds the site from the host as for pages and the section in the published snapshot; a section that is not a contact section with a form answers `404`, and a post on `PREVIEW_HOST` `403`, since drafts take no messages.
+
+1. **Body.** `application/x-www-form-urlencoded`, or a JSON object of strings, of at most 32 KB (`413` above, `400` for another type).
+2. **Honeypot.** A value in the hidden `website` input is a bot: the post is answered as sent and dropped.
+3. **Time stamp.** Every form carries `_ts`, `<unix seconds>.<HMAC>` signed with `FORMS_SIGNING_SECRET` for the site and section when the page was rendered. A post 0 to 3 seconds after that is answered as sent and dropped. A time stamp up to 60 seconds in the future, from a replica whose clock runs ahead, is accepted; a missing, forged, more than 24 hours old or further future time stamp answers `400`.
+4. **Forwarding.** The other values go to `POST ${API_INTERNAL_URL}/internal/forms/submissions` with `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`, with the site, snapshot, section and page path, the visitor's address, the user agent and the Turnstile answer. The API checks the values against the form, applies the rate limits, stores the submission and e-mails it.
+
+**The visitor's address** is the `X-Real-IP` header when the connection comes from an address in `RENDERER_TRUSTED_PROXIES`, the proxies in front of the renderer (Traefik sets the header from Cloudflare's `CF-Connecting-IP`). From any other peer the header is ignored and the peer's own address is used, so a visitor cannot pick the address the API rate-limits them by. Set `RENDERER_TRUSTED_PROXIES` to the ranges the proxies connect from, and keep the renderer unreachable except through them.
+
+A form post without script answers `303` to the page with `?sent=1#<sectionId>`, or `?sent=error#<sectionId>` when the API refused it or failed; the page then shows the section's message after sending, or that the message was not sent, in each contact form on it. The site script posts in the background with `Accept: application/json` and gets `{ "ok": true, "message" }` (`200`), or `{ "ok": false, "message" }` with `400`, `413`, `422` (the form is not filled in correctly), `429` (too many messages) or `502` (the API failed), and shows `message` in the form.
+
+**Turnstile.** With `TURNSTILE_SITE_KEY` set, contact forms on published pages show the Cloudflare Turnstile widget, and only pages with a form load its script and allow `https://challenges.cloudflare.com` in `script-src` and `frame-src`. The API's `TURNSTILE_SECRET_KEY` must be set at the same time; it refuses posts without an accepted answer.
+
+Logs carry the site and section ids of a dropped or refused post and its reason, never what was posted or the visitor's address.
+
 ## Media delivery
 
 A media address names a media item of the document being served and one of its files: `original`, or a variant such as `w800.avif`. The renderer looks the item up in the published snapshot, or in the draft for a preview, and streams the object with the storage key the document gives. Keys the document does not reference are never served.
@@ -89,7 +106,7 @@ A media address names a media item of the document being served and one of its f
 
 ## Security headers
 
-Every HTML answer carries a Content-Security-Policy that allows scripts, styles, images, fonts and media from the site itself only (plus inline styles and `data:` images), frames only from the map and video hosts `https://www.google.com/maps/embed`, `https://www.openstreetmap.org`, `https://www.youtube-nocookie.com` and `https://player.vimeo.com`, forms that post to the site only, no `<base>`, no plugins, and `frame-ancestors 'none'` for published pages. It also sends `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff` and a `Permissions-Policy` that turns off camera, microphone, geolocation, payment, USB and topics.
+Every HTML answer carries a Content-Security-Policy that allows scripts, styles, images, fonts and media from the site itself only (plus inline styles and `data:` images), frames only from the map and video hosts `https://www.google.com/maps/embed`, `https://www.openstreetmap.org`, `https://www.youtube-nocookie.com` and `https://player.vimeo.com` (and Turnstile's script and frame on pages with a contact form when it is configured), forms that post to the site only, no `<base>`, no plugins, and `frame-ancestors 'none'` for published pages. It also sends `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff` and a `Permissions-Policy` that turns off camera, microphone, geolocation, payment, USB and topics.
 
 Map and video sections build their embed addresses from fixed hosts and validated ids, never from the text an author typed.
 
@@ -97,7 +114,7 @@ Map and video sections build their embed addresses from fixed hosts and validate
 
 At start-up the renderer compiles the Tailwind stylesheet from `siteStylesheet` in `@forge/kit`, with the class names found in the source of the kit, the sections and the renderer's `src/render/` and `src/client/`. It bundles `src/client/site.ts`, and `src/client/preview.ts` for draft previews only, with esbuild. All are served under names that hold a hash of their content.
 
-The script only enhances pages that work without it: it closes the mobile menu on Escape or a link, shows the carousel buttons, opens gallery photos in a lightbox, and sends the contact form in the background.
+The script only enhances pages that work without it: it closes the mobile menu on Escape or a link, shows the carousel buttons, opens gallery photos in a lightbox, and sends contact forms in the background and shows the answer in the form.
 
 Fonts come from system font stacks behind each theme family. `fontFaceCss` in `src/render/fonts.ts` is where `@font-face` rules for self-hosted font files go; fonts are never loaded from a third-party host.
 
@@ -105,26 +122,32 @@ Fonts come from system font stacks behind each theme family. `fontFaceCss` in `s
 
 The renderer validates its variables at start-up and exits with a list of every one that is missing or invalid. An empty value counts as unset.
 
-| Variable                      | Default                 | Value                                                                                                               |
-| ----------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                    | `development`           | `development`, `test` or `production`; production makes canonical addresses `https` and refuses slug hostnames      |
-| `LOG_LEVEL`                   | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                      |
-| `RENDERER_HOST`               | `0.0.0.0`               | Interface to listen on                                                                                              |
-| `RENDERER_PORT`               | `3200`                  | Port to listen on                                                                                                   |
-| `DATABASE_URL`                | required                | Postgres URL of the renderer's read-only role                                                                       |
-| `S3_ENDPOINT`                 | required                | URL of the S3 API                                                                                                   |
-| `S3_REGION`                   | `us-east-1`             | Region                                                                                                              |
-| `S3_ACCESS_KEY_ID`            | required                | Access key                                                                                                          |
-| `S3_SECRET_ACCESS_KEY`        | required                | Secret key                                                                                                          |
-| `S3_BUCKET`                   | required                | The media bucket                                                                                                    |
-| `S3_FORCE_PATH_STYLE`         | `true`                  | `true`, `false`, `1` or `0`                                                                                         |
-| `SITES_DOMAIN`                | `localhost`             | Domain under which preview-token and slug hostnames live                                                            |
-| `PREVIEW_HOST`                | `preview.localhost`     | Hostname of draft previews                                                                                          |
-| `RENDERER_SLUG_HOSTS`         | `false`                 | Serve `<slug>.<SITES_DOMAIN>`; development only                                                                     |
-| `API_INTERNAL_URL`            | `http://localhost:3100` | Address of the content API for draft documents                                                                      |
-| `STUDIO_ORIGIN`               | `http://localhost:5173` | Origin allowed to frame previews                                                                                    |
-| `RENDERER_DOCUMENT_CACHE_MB`  | `64`                    | Size of the in-memory cache of published documents                                                                  |
-| `RENDERER_PREVIEW_TIMEOUT_MS` | `15000`                 | How long the renderer waits for a draft document, 1000–120000; longer than the API's 8 seconds of preview rendering |
+| Variable                      | Default                                                                | Value                                                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                    | `development`                                                          | `development`, `test` or `production`; production makes canonical addresses `https` and refuses slug hostnames      |
+| `LOG_LEVEL`                   | `info`                                                                 | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                      |
+| `RENDERER_HOST`               | `0.0.0.0`                                                              | Interface to listen on                                                                                              |
+| `RENDERER_PORT`               | `3200`                                                                 | Port to listen on                                                                                                   |
+| `DATABASE_URL`                | required                                                               | Postgres URL of the renderer's read-only role                                                                       |
+| `S3_ENDPOINT`                 | required                                                               | URL of the S3 API                                                                                                   |
+| `S3_REGION`                   | `us-east-1`                                                            | Region                                                                                                              |
+| `S3_ACCESS_KEY_ID`            | required                                                               | Access key                                                                                                          |
+| `S3_SECRET_ACCESS_KEY`        | required                                                               | Secret key                                                                                                          |
+| `S3_BUCKET`                   | required                                                               | The media bucket                                                                                                    |
+| `S3_FORCE_PATH_STYLE`         | `true`                                                                 | `true`, `false`, `1` or `0`                                                                                         |
+| `SITES_DOMAIN`                | `localhost`                                                            | Domain under which preview-token and slug hostnames live                                                            |
+| `PREVIEW_HOST`                | `preview.localhost`                                                    | Hostname of draft previews                                                                                          |
+| `RENDERER_SLUG_HOSTS`         | `false`                                                                | Serve `<slug>.<SITES_DOMAIN>`; development only                                                                     |
+| `API_INTERNAL_URL`            | `http://localhost:3100`                                                | Address of the content API for draft documents and contact form posts                                               |
+| `STUDIO_ORIGIN`               | `http://localhost:5173`                                                | Origin allowed to frame previews                                                                                    |
+| `RENDERER_DOCUMENT_CACHE_MB`  | `64`                                                                   | Size of the in-memory cache of published documents                                                                  |
+| `RENDERER_PREVIEW_TIMEOUT_MS` | `15000`                                                                | How long the renderer waits for a draft document, 1000–120000; longer than the API's 8 seconds of preview rendering |
+| `FORMS_SIGNING_SECRET`        | required                                                               | Signs the time stamp of every contact form, at least 32 characters; only the renderer holds it                      |
+| `FORMS_INTERNAL_TOKEN`        | required                                                               | Bearer token of the API's `/internal` routes, at least 32 characters; the same value as the API's                   |
+| `TURNSTILE_SITE_KEY`          | unset                                                                  | Cloudflare Turnstile site key; set, contact forms show the widget                                                   |
+| `RENDERER_TRUSTED_PROXIES`    | `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | Comma-separated CIDRs or addresses of the proxies whose `X-Real-IP` names the visitor of a contact form post        |
+
+With `NODE_ENV=production`, `FORMS_SIGNING_SECRET` and `FORMS_INTERNAL_TOKEN` containing `change-me`, as the placeholders in `.env.example` do, are refused at start-up. Generate each with `openssl rand -hex 32`.
 
 ## Tests
 

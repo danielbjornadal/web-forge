@@ -22,6 +22,15 @@ export type RenderContextValue = {
   resolveMedia(mediaId: string): ResolvedMedia | undefined;
   /** Where the contact form of a section posts to. */
   formAction(sectionId: string): string;
+  /** What contact forms need besides their address; absent where forms are not sent. */
+  form?: {
+    /** The signed time stamp a section's form carries in `_ts`. */
+    token(sectionId: string): string;
+    /** The outcome of the visitor's last post without script, from `?sent=` in the page's address. */
+    result?: "sent" | "error";
+    /** The Cloudflare Turnstile site key; set, forms show the Turnstile widget. */
+    turnstileSiteKey?: string;
+  };
   /** The path of the page being rendered, for marking the current menu item. */
   currentPath: string;
   /** Today in the site's time zone, as an ISO date (`2026-11-26`). */

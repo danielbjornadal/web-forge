@@ -40,6 +40,7 @@ function sample(def: FieldDef, mode: Mode, name: string): unknown {
   switch (def.kind) {
     case "text":
       if (name === "url") return "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+      if (name === "recipient") return "post@example.no";
       return def.multiline
         ? "Første linje\nAndre linje"
         : `Eksempel ${name}`.slice(0, def.maxLength);

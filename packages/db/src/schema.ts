@@ -52,6 +52,8 @@ export const customSectionStatuses = ["pending", "ready", "failed"] as const;
 export const domainKinds = ["preview", "custom"] as const;
 export const domainStatuses = ["pending", "active", "failed"] as const;
 export const submissionStatuses = ["new", "read", "spam"] as const;
+/** `pending` until the e-mail to the site is tried; `skipped` when the site has no address to send to. */
+export const submissionMailStatuses = ["pending", "sent", "failed", "skipped"] as const;
 
 /** An operator of agents. Sites and API keys belong to a workspace. */
 export const workspaces = pgTable("workspaces", {
@@ -336,11 +338,19 @@ export const formSubmissions = pgTable(
     ipHash: text("ip_hash"),
     userAgent: text("user_agent"),
     status: text("status", { enum: submissionStatuses }).notNull().default("new"),
+    mailStatus: text("mail_status", { enum: submissionMailStatuses }).notNull().default("pending"),
+    /** Why the e-mail failed or was skipped: an error code, never an address or content. */
+    mailError: text("mail_error"),
     createdAt: createdAt(),
   },
   (t) => [
     index("form_submissions_site_created_idx").on(t.siteId, t.createdAt),
+    /** Rate limits count a visitor's recent submissions to a site. */
+    index("form_submissions_site_ip_created_idx").on(t.siteId, t.ipHash, t.createdAt),
+    /** Retention deletes by age across sites. */
+    index("form_submissions_created_idx").on(t.createdAt),
     oneOf("form_submissions_status_check", t.status, submissionStatuses),
+    oneOf("form_submissions_mail_status_check", t.mailStatus, submissionMailStatuses),
   ],
 );
 

@@ -1,4 +1,15 @@
 const texts = {
+  400: {
+    title: "Skjemaet ble ikke sendt – Form not sent",
+    lines: [
+      "Skjemaet ble ikke sendt. Last inn siden på nytt og prøv igjen.",
+      "The form was not sent. Reload the page and try again.",
+    ],
+  },
+  403: {
+    title: "Ikke tillatt – Not allowed",
+    lines: ["Dette er ikke tillatt her.", "This is not allowed here."],
+  },
   404: {
     title: "Siden finnes ikke – Page not found",
     lines: ["Siden finnes ikke.", "Page not found."],
@@ -6,6 +17,13 @@ const texts = {
   410: {
     title: "Nettstedet er lagt ned – Site closed",
     lines: ["Dette nettstedet er lagt ned.", "This site has been closed."],
+  },
+  413: {
+    title: "For mye tekst – Too much text",
+    lines: [
+      "Skjemaet inneholdt for mye tekst. Gå tilbake, gjør meldingen kortere og prøv igjen.",
+      "The form held too much text. Go back, shorten the message and try again.",
+    ],
   },
   500: {
     title: "Noe gikk galt – Something went wrong",

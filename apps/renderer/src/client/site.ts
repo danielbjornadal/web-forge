@@ -117,6 +117,8 @@ function setUpLightbox() {
   });
 }
 
+type TurnstileApi = { reset(container: Element): void };
+
 function setUpForms() {
   for (const form of document.querySelectorAll<HTMLFormElement>("form[data-forge-form]")) {
     const status = form.querySelector<HTMLElement>("[data-form-status]");
@@ -125,19 +127,29 @@ function setUpForms() {
       event.preventDefault();
       if (status) status.textContent = form.dataset.sending ?? "";
       if (submit) submit.disabled = true;
+      const body = new URLSearchParams();
+      for (const [name, value] of new FormData(form))
+        if (typeof value === "string") body.append(name, value);
       try {
         const response = await fetch(form.action, {
           method: "POST",
-          body: new FormData(form),
+          body,
           headers: { Accept: "application/json" },
         });
-        if (!response.ok) throw new Error(`Status ${response.status}`);
+        const answer = (await response.json().catch(() => null)) as {
+          ok?: boolean;
+          message?: string;
+        } | null;
+        if (!response.ok || !answer?.ok) throw new Error(`Status ${response.status}`);
         form.reset();
-        if (status) status.textContent = form.dataset.sent ?? "";
+        if (status) status.textContent = answer.message ?? form.dataset.sent ?? "";
       } catch {
         if (status) status.textContent = form.dataset.failed ?? "";
       } finally {
         if (submit) submit.disabled = false;
+        const widget = form.querySelector(".cf-turnstile");
+        const turnstile = (window as { turnstile?: TurnstileApi }).turnstile;
+        if (widget && turnstile) turnstile.reset(widget);
       }
     });
   }

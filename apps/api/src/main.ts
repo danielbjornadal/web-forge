@@ -7,6 +7,9 @@ import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
 import { createRenderCache } from "./services/custom-render";
 import { knownTemplates, systemClock } from "./services/deps";
+import { smtpMailer } from "./services/forms/mailer";
+import { scheduleFormRetention } from "./services/forms/retention";
+import { turnstileVerifier } from "./services/forms/turnstile";
 import { s3MediaStorage } from "./services/media/storage";
 import { createSandboxClient } from "./services/sandbox";
 
@@ -16,6 +19,7 @@ const config = loadConfigOrExit(() => loadApiConfig());
 const logger = createLogger(config.logLevel);
 const database = createDb(config.databaseUrl);
 const s3 = createS3Client(config.s3);
+const mailer = smtpMailer(config.forms.smtpUrl, config.forms.mailFrom);
 
 const app = createApp({
   logger,
@@ -44,6 +48,23 @@ const app = createApp({
     sitesBaseUrl: config.sitesBaseUrl,
     screenshot: config.screenshot,
   },
+  internal: {
+    internalToken: config.forms.internalToken,
+    db: database.db,
+    clock: systemClock,
+    logger,
+    forms: { ipSalt: config.forms.ipSalt, rateLimits: config.forms.rateLimits },
+    mailer,
+    captcha: config.forms.turnstileSecretKey
+      ? turnstileVerifier({ secretKey: config.forms.turnstileSecretKey, logger })
+      : null,
+  },
+});
+
+const stopRetention = scheduleFormRetention({
+  db: database.db,
+  logger,
+  retentionDays: config.forms.retentionDays,
 });
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
@@ -57,6 +78,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       googleSignIn: config.auth.google !== null,
       devLogin: config.auth.devLogin,
       studio: config.studio.distDir,
+      turnstile: config.forms.turnstileSecretKey !== null,
     },
     "API listening",
   );
@@ -65,9 +87,11 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
 let shuttingDown = false;
 
 async function stop() {
+  stopRetention();
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
+  mailer.close();
   await database.close();
   s3.destroy();
 }

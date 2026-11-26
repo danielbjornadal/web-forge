@@ -47,6 +47,8 @@ const emailList = z
 
 const httpUrl = () => z.url({ protocol: /^https?$/ });
 
+const mailbox = /^(?:[^<>\r\n]*<[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/;
+
 const trimSlashes = (url: string) => url.replace(/\/+$/, "");
 
 /** The value in `.env.example`, which production refuses. */
@@ -91,6 +93,17 @@ const schema = z
     PLATFORM_ADMIN_EMAILS: emailList,
     AUTH_DEV_LOGIN: env.boolean(false),
     STUDIO_DIST_DIR: z.string().min(1).optional(),
+    FORMS_INTERNAL_TOKEN: z.string().min(32, "At least 32 characters"),
+    FORMS_IP_SALT: z.string().min(32, "At least 32 characters"),
+    FORMS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
+    FORMS_RATE_LIMIT_PER_IP: z.coerce.number().int().min(1).default(5),
+    FORMS_RATE_LIMIT_PER_SITE: z.coerce.number().int().min(1).default(100),
+    SMTP_URL: z.url({ protocol: /^smtps?$/ }),
+    MAIL_FROM: z
+      .string()
+      .max(200)
+      .regex(mailbox, "Expected an address such as Web Forge <no-reply@example.com>"),
+    TURNSTILE_SECRET_KEY: z.string().min(1).max(200).optional(),
   })
   .superRefine((c, ctx) => {
     if ((c.GOOGLE_CLIENT_ID === undefined) !== (c.GOOGLE_CLIENT_SECRET === undefined))
@@ -124,6 +137,8 @@ const schema = z
       });
     refuseExampleSecret(ctx, c.NODE_ENV, "SCREENSHOT_TOKEN", c.SCREENSHOT_TOKEN);
     refuseExampleSecret(ctx, c.NODE_ENV, "SANDBOX_TOKEN", c.SANDBOX_TOKEN);
+    refuseExampleSecret(ctx, c.NODE_ENV, "FORMS_INTERNAL_TOKEN", c.FORMS_INTERNAL_TOKEN);
+    refuseExampleSecret(ctx, c.NODE_ENV, "FORMS_IP_SALT", c.FORMS_IP_SALT);
   });
 
 export type ApiConfig = ReturnType<typeof loadApiConfig>;
@@ -185,6 +200,15 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
         }
       : null,
     sandbox: c.SANDBOX_TOKEN ? { url: trimSlashes(c.SANDBOX_URL), token: c.SANDBOX_TOKEN } : null,
+    forms: {
+      internalToken: c.FORMS_INTERNAL_TOKEN,
+      ipSalt: c.FORMS_IP_SALT,
+      retentionDays: c.FORMS_RETENTION_DAYS,
+      rateLimits: { perIp: c.FORMS_RATE_LIMIT_PER_IP, perSite: c.FORMS_RATE_LIMIT_PER_SITE },
+      smtpUrl: c.SMTP_URL,
+      mailFrom: c.MAIL_FROM,
+      turnstileSecretKey: c.TURNSTILE_SECRET_KEY ?? null,
+    },
     media: {
       maxBytes: {
         image: c.MEDIA_MAX_IMAGE_BYTES,
