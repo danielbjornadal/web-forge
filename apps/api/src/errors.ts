@@ -11,11 +11,19 @@ export const errorStatus = {
   unauthorized: 401,
   invalid_preview_token: 401,
   forbidden: 403,
+  csrf_refused: 403,
+  claim_email_mismatch: 403,
+  invite_email_mismatch: 403,
   not_found: 404,
   method_not_allowed: 405,
   conflict: 409,
   revision_conflict: 409,
   media_in_use: 409,
+  last_owner: 409,
+  claim_expired: 410,
+  claim_used: 410,
+  invite_expired: 410,
+  invite_used: 410,
   payload_too_large: 413,
   unsupported_media_type: 415,
   invalid_props: 422,
@@ -24,6 +32,7 @@ export const errorStatus = {
   rate_limited: 429,
   internal_error: 500,
   fetch_failed: 502,
+  auth_not_configured: 503,
 } as const satisfies Record<string, ContentfulStatusCode>;
 
 export type ErrorCode = keyof typeof errorStatus;

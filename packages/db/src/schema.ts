@@ -368,10 +368,41 @@ export const claimLinks = pgTable(
     email: text("email"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
+    usedBy: uuid("used_by").references(() => users.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
   },
   (t) => [index("claim_links_site_idx").on(t.siteId)],
+);
+
+/** An invitation to become a member of a site, accepted by the person signed in with `email`. */
+export const siteInvites = pgTable(
+  "site_invites",
+  {
+    id: id(),
+    siteId: siteId(),
+    /** Lowercase. */
+    email: text("email").notNull(),
+    role: text("role", { enum: memberRoles }).notNull(),
+    /** Hex SHA-256 of the token in the link. */
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by").references(() => users.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("site_invites_site_idx").on(t.siteId),
+    /** One open invitation per address and site. */
+    uniqueIndex("site_invites_open_unique")
+      .on(t.siteId, t.email)
+      .where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+    oneOf("site_invites_role_check", t.role, memberRoles),
+    check("site_invites_email_lowercase", sql`${t.email} = lower(${t.email})`),
+  ],
 );
 
 export type Workspace = typeof workspaces.$inferSelect;
@@ -390,3 +421,4 @@ export type Domain = typeof domains.$inferSelect;
 export type FormSubmission = typeof formSubmissions.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type ClaimLink = typeof claimLinks.$inferSelect;
+export type SiteInvite = typeof siteInvites.$inferSelect;

@@ -77,6 +77,15 @@ export async function authorizeContentRead(
   return authorizeSite(db, principal, siteId, "read");
 }
 
+/** Refuses API keys: for what only a person signed in to the Studio does. */
+export function requirePerson(principal: Principal): Extract<Principal, { kind: "user" }> {
+  if (principal.kind !== "user")
+    throw new AppError("forbidden", "Only a person signed in to the Studio may do this", {
+      reason: "people_only",
+    });
+  return principal;
+}
+
 /** Refuses a key without `scope`. People pass: what they may do is decided per site. */
 export function requireScope(principal: Principal, scope: Scope): void {
   if (principal.kind === "api_key" && !principal.scopes.includes(scope))

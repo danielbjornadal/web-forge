@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
-import { loadConfigOrExit } from "@forge/config";
+import { loadConfig, loadConfigOrExit } from "@forge/config";
 import { createDb, loadDbConfig } from "@forge/db";
+import { ZodError, z } from "zod";
 import {
   createApiKey,
   createWorkspace,
@@ -10,6 +11,8 @@ import {
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
 import { AppError } from "../errors";
+import { createClaimLink } from "../services/claims";
+import { systemClock } from "../services/deps";
 
 const usage = `Usage: npm run forge -w @forge/api -- <command>
 
@@ -18,10 +21,15 @@ Commands:
   create-key --workspace <slug> --name <name> --scopes <scope,scope> [--site <siteId>]
   list-keys --workspace <slug>
   revoke-key <id>
+  create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]
 
 Scopes: ${scopes.join(", ")}`;
 
 const actor: Actor = { kind: "system", name: "cli" };
+
+const studioSchema = z.object({
+  STUDIO_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:5173"),
+});
 
 class UsageError extends Error {}
 
@@ -35,6 +43,8 @@ async function main(argv: string[]): Promise<void> {
       name: { type: "string" },
       scopes: { type: "string" },
       site: { type: "string" },
+      email: { type: "string" },
+      "ttl-days": { type: "string" },
     },
   });
   if (!command || command === "help" || command === "--help") {
@@ -87,6 +97,28 @@ async function main(argv: string[]): Promise<void> {
         console.log(JSON.stringify(await revokeApiKey(db, actor, id), null, 2));
         return;
       }
+      case "create-claim-link": {
+        if (!values.site) throw new UsageError("--site is required");
+        const ttlDays = values["ttl-days"] === undefined ? undefined : Number(values["ttl-days"]);
+        if (ttlDays !== undefined && !Number.isInteger(ttlDays))
+          throw new UsageError("--ttl-days must be a whole number");
+        const { STUDIO_URL } = loadConfigOrExit(() => loadConfig(studioSchema));
+        const { url, claimLink } = await createClaimLink(
+          { db, clock: systemClock, studio: { url: STUDIO_URL.replace(/\/+$/, "") } },
+          actor,
+          values.site,
+          {
+            ...(values.email ? { email: values.email } : {}),
+            ...(ttlDays !== undefined ? { ttlDays } : {}),
+          },
+        );
+        console.error(
+          "The link is shown once and cannot be read again. It works once; older unused links of the site stop working.",
+        );
+        console.log(url);
+        console.error(JSON.stringify(claimLink, null, 2));
+        return;
+      }
       default:
         throw new UsageError(`Unknown command ${command}`);
     }
@@ -98,6 +130,8 @@ async function main(argv: string[]): Promise<void> {
 main(process.argv.slice(2)).catch((error: unknown) => {
   if (error instanceof UsageError) console.error(`${error.message}\n\n${usage}`);
   else if (error instanceof AppError) console.error(`${error.message}`);
+  else if (error instanceof ZodError)
+    console.error(error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("\n"));
   else console.error(error);
   process.exitCode = 1;
 });

@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "site_invites_open_unique" ON "site_invites" USING btree ("site_id","email") WHERE "site_invites"."accepted_at" is null and "site_invites"."revoked_at" is null;

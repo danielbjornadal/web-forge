@@ -1,5 +1,8 @@
+import { resolve } from "node:path";
 import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
+import { googleEndpoints } from "./auth/google";
+import type { AuthSettings } from "./auth/settings";
 
 const MB = 1024 * 1024;
 
@@ -30,6 +33,16 @@ const hostList = z
       .split(",")
       .map((h) => h.trim().toLowerCase())
       .filter((h) => h !== ""),
+  );
+
+const emailList = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e !== ""),
   );
 
 const httpUrl = () => z.url({ protocol: /^https?$/ });
@@ -69,8 +82,28 @@ const schema = z
     SCREENSHOT_URL: httpUrl().default("http://localhost:3400"),
     SCREENSHOT_TOKEN: z.string().min(32, "At least 32 characters").optional(),
     SCREENSHOT_PREVIEW_BASE_URL: httpUrl().optional(),
+    GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+    AUTH_CALLBACK_URL: httpUrl().optional(),
+    SESSION_SECRET: z.string().min(32, "At least 32 characters"),
+    PLATFORM_ADMIN_EMAILS: emailList,
+    AUTH_DEV_LOGIN: env.boolean(false),
+    STUDIO_DIST_DIR: z.string().min(1).optional(),
   })
   .superRefine((c, ctx) => {
+    if ((c.GOOGLE_CLIENT_ID === undefined) !== (c.GOOGLE_CLIENT_SECRET === undefined))
+      ctx.addIssue({
+        code: "custom",
+        path: [c.GOOGLE_CLIENT_ID === undefined ? "GOOGLE_CLIENT_ID" : "GOOGLE_CLIENT_SECRET"],
+        message: "must be set together with the other of GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
+      });
+    if (c.AUTH_DEV_LOGIN && c.NODE_ENV !== "development")
+      ctx.addIssue({
+        code: "custom",
+        path: ["AUTH_DEV_LOGIN"],
+        message: "may be true only when NODE_ENV is development",
+      });
+    refuseExampleSecret(ctx, c.NODE_ENV, "SESSION_SECRET", c.SESSION_SECRET);
     if (c.MEDIA_FETCH_ALLOW_PRIVATE && c.NODE_ENV !== "test")
       ctx.addIssue({
         code: "custom",
@@ -96,6 +129,23 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
   const c = loadConfig(schema, source);
   const previewBaseUrl = trimSlashes(c.PREVIEW_BASE_URL);
   const mcpPublicUrl = c.MCP_PUBLIC_URL ?? `http://localhost:${c.API_PORT}/mcp`;
+  const studioUrl = trimSlashes(c.STUDIO_URL);
+  const auth: AuthSettings = {
+    sessionSecret: c.SESSION_SECRET,
+    platformAdminEmails: c.PLATFORM_ADMIN_EMAILS,
+    devLogin: c.AUTH_DEV_LOGIN,
+    secureCookies: c.NODE_ENV === "production",
+    studioOrigin: new URL(studioUrl).origin,
+    google:
+      c.GOOGLE_CLIENT_ID && c.GOOGLE_CLIENT_SECRET
+        ? {
+            ...googleEndpoints,
+            clientId: c.GOOGLE_CLIENT_ID,
+            clientSecret: c.GOOGLE_CLIENT_SECRET,
+            redirectUri: c.AUTH_CALLBACK_URL ?? `${studioUrl}/auth/google/callback`,
+          }
+        : null,
+  };
   return {
     nodeEnv: c.NODE_ENV,
     logLevel: c.LOG_LEVEL,
@@ -114,7 +164,11 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
       signingSecret: c.PREVIEW_SIGNING_SECRET,
       baseUrl: previewBaseUrl,
     },
-    studio: { url: trimSlashes(c.STUDIO_URL) },
+    studio: {
+      url: studioUrl,
+      distDir: c.STUDIO_DIST_DIR === undefined ? null : resolve(c.STUDIO_DIST_DIR),
+    },
+    auth,
     sitesBaseUrl: trimSlashes(c.SITES_BASE_URL),
     mcp: {
       publicUrl: mcpPublicUrl,

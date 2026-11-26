@@ -10,6 +10,7 @@ export {
   isNull,
   like,
   lt,
+  lte,
   max,
   or,
   type SQL,

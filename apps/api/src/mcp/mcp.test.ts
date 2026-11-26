@@ -3,7 +3,13 @@ import { truncateAll } from "@forge/db/testing";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { allScopes, apiTestDatabaseUrl, seedWorkspace, testServices } from "../../test/support";
+import {
+  allScopes,
+  apiTestDatabaseUrl,
+  seedWorkspace,
+  testAuth,
+  testServices,
+} from "../../test/support";
 import { createApp } from "../app";
 import { createApiKey } from "../auth/api-keys";
 
@@ -15,6 +21,7 @@ const app = () =>
     logger: pino({ level: "silent" }),
     readiness: {},
     services: testServices(db),
+    auth: testAuth(),
     mcp: { allowedHosts: ["localhost"], sitesBaseUrl: "http://localhost:3200", screenshot: null },
   });
 

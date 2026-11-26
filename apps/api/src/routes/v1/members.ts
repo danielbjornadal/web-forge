@@ -1,0 +1,65 @@
+import { Hono } from "hono";
+import type { AppEnv } from "../../env";
+import { getClaim, redeemClaim } from "../../services/claims";
+import type { ServiceDeps } from "../../services/deps";
+import {
+  acceptInvite,
+  type CreateInviteInput,
+  createInvite,
+  getInvite,
+  getMe,
+  listMembers,
+  removeMember,
+  revokeInvite,
+  type UpdateMemberInput,
+  updateMemberRole,
+} from "../../services/members";
+import { readJson } from "./http";
+
+/** People in the Studio: who is signed in, claim links, members and invitations. */
+export function memberRoutes(deps: ServiceDeps) {
+  return new Hono<AppEnv>()
+    .get("/me", async (c) => c.json(await getMe(deps, c.get("principal"))))
+    .get("/claims/:token", async (c) =>
+      c.json(await getClaim(deps, c.get("principal"), c.req.param("token"))),
+    )
+    .post("/claims/:token/redeem", async (c) =>
+      c.json(await redeemClaim(deps, c.get("principal"), c.req.param("token"))),
+    )
+    .get("/invites/:token", async (c) =>
+      c.json(await getInvite(deps, c.get("principal"), c.req.param("token"))),
+    )
+    .post("/invites/:token/accept", async (c) =>
+      c.json(await acceptInvite(deps, c.get("principal"), c.req.param("token"))),
+    )
+    .get("/sites/:siteId/members", async (c) =>
+      c.json(await listMembers(deps, c.get("principal"), c.req.param("siteId"))),
+    )
+    .patch("/sites/:siteId/members/:userId", async (c) => {
+      const member = await updateMemberRole(
+        deps,
+        c.get("principal"),
+        c.req.param("siteId"),
+        c.req.param("userId"),
+        (await readJson(c)) as UpdateMemberInput,
+      );
+      return c.json({ member });
+    })
+    .delete("/sites/:siteId/members/:userId", async (c) => {
+      await removeMember(deps, c.get("principal"), c.req.param("siteId"), c.req.param("userId"));
+      return c.body(null, 204);
+    })
+    .post("/sites/:siteId/invites", async (c) => {
+      const invite = await createInvite(
+        deps,
+        c.get("principal"),
+        c.req.param("siteId"),
+        (await readJson(c)) as CreateInviteInput,
+      );
+      return c.json(invite, 201);
+    })
+    .delete("/sites/:siteId/invites/:inviteId", async (c) => {
+      await revokeInvite(deps, c.get("principal"), c.req.param("siteId"), c.req.param("inviteId"));
+      return c.body(null, 204);
+    });
+}

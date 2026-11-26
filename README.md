@@ -1,6 +1,6 @@
 # Web Forge
 
-Web Forge stores websites as data: agents create sites over MCP, a shared renderer serves them, and owners edit them in a Studio. This repository holds the content schema, the Postgres database with its migrations and seed, S3-compatible file storage, the content API with its workspace API keys and MCP server, the renderer, the screenshot service and the custom-section sandbox.
+Web Forge stores websites as data: agents create sites over MCP, a shared renderer serves them, and owners edit them in a Studio. This repository holds the content schema, the Postgres database with its migrations and seed, S3-compatible file storage, the content API with its workspace API keys, Studio sign-in and MCP server, the Studio, the renderer, the screenshot service and the custom-section sandbox.
 
 ## Prerequisites
 
@@ -31,13 +31,15 @@ Each service reads the root `.env`; run each `npm run dev` in its own terminal.
 3. `RENDERER_SLUG_HOSTS=true npm run dev -w @forge/renderer`: the sites on port 3200, by slug as well (see [its README](apps/renderer/README.md)).
 4. `npm run dev -w @forge/screenshot`: screenshots of previews on port 3400; install its browser first as [its README](apps/screenshot/README.md) says.
 5. `npm run dev -w @forge/sandbox`: custom sections on port 3300.
-6. Open <http://demo.localhost:3200> for the seeded demo site.
+6. `npm run dev -w @forge/studio`: the [Studio](apps/studio/README.md) on <http://localhost:5173>. With `AUTH_DEV_LOGIN=true` in `.env`, sign in with the development login, no Google client needed. To see the demo site there, add your address to `PLATFORM_ADMIN_EMAILS`, or claim it: `npm run forge -w @forge/api -- create-claim-link --site <id printed by db:seed>` and open the printed link.
+7. Open <http://demo.localhost:3200> for the seeded demo site.
 
 ## Layout
 
 | Path                | Package             | What it is                                                                                                                                                                                                                  |
 | ------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/api`          | `@forge/api`        | Hono API: `src/routes/` for route modules, `src/services/` for services, `src/auth/` for API keys and authorisation, `src/cli/forge.ts` for the `forge` CLI, `createApp(deps)` in `src/app.ts`, settings in `src/config.ts` |
+| `apps/studio`       | `@forge/studio`     | The editor where site owners sign in and change their site; documented in [its own README](apps/studio/README.md)                                                                                                           |
 | `apps/renderer`     | `@forge/renderer`   | Serves every site and its draft previews from data; documented in [its own README](apps/renderer/README.md)                                                                                                                 |
 | `apps/screenshot`   | `@forge/screenshot` | Internal service that captures images of draft preview pages; documented in [its own README](apps/screenshot/README.md)                                                                                                     |
 | `apps/sandbox`      | `@forge/sandbox`    | Internal service that compiles and renders custom sections; documented in [its own README](apps/sandbox/README.md)                                                                                                          |
@@ -53,7 +55,7 @@ Packages export their TypeScript source. The API runs it with `tsx` in developme
 
 ## Content API
 
-The API under `/v1` is how agents and frontends build and read sites. It offers:
+The API under `/v1` is how agents, the Studio and frontends build and read sites. It offers:
 
 - **Sites**: create a site (with a home page at `/`), change its settings, archive it.
 - **Pages and sections**: create, edit, reorder and delete pages; add, edit, move, duplicate and remove the sections on a page. Section props are validated against their section type.
@@ -86,7 +88,7 @@ The answer is `201` with `{ "site": { "id", "slug", "draftRevision", … } }`. `
 
 ### API keys and scopes
 
-Every `/v1` route takes `Authorization: Bearer <key>`, except the preview document, which takes a preview token. A key has the form `fk_<prefix>_<secret>` and belongs to one workspace: it sees only that workspace's sites, and a site outside it answers `404 not_found`, so its existence is not revealed. A revoked or unknown key answers `401 unauthorized`.
+Every `/v1` route takes `Authorization: Bearer <key>` or a Studio session (see [Studio and sign-in](#studio-and-sign-in)), except the preview document, which takes a preview token. A key has the form `fk_<prefix>_<secret>` and belongs to one workspace: it sees only that workspace's sites, and a site outside it answers `404 not_found`, so its existence is not revealed. A revoked or unknown key answers `401 unauthorized`.
 
 | Scope             | Allows                                                                                            |
 | ----------------- | ------------------------------------------------------------------------------------------------- |
@@ -101,18 +103,19 @@ A key without the scope an action needs answers `403 forbidden` with `details.re
 
 ### The `forge` CLI
 
-The CLI manages workspaces and keys directly in the database of `DATABASE_URL` (from the environment or `.env`). It records each change in the audit log as `system:cli`.
+The CLI manages workspaces, keys and claim links directly in the database of `DATABASE_URL` (from the environment or `.env`). It records each change in the audit log as `system:cli`.
 
 ```sh
 npm run forge -w @forge/api -- <command>
 ```
 
-| Command                                                                                | Does                                                                                                                         |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `create-workspace <slug> <name>`                                                       | Creates a workspace and prints its id, slug and name; fails when the slug exists                                             |
-| `create-key --workspace <slug> --name <name> --scopes <scope,scope> [--site <siteId>]` | Creates a key and prints it once on stdout, with its details on stderr. `--site` limits the key to one site of the workspace |
-| `list-keys --workspace <slug>`                                                         | Lists the workspace's keys, newest first, with prefix, scopes, last use and revocation time; never the secrets               |
-| `revoke-key <id>`                                                                      | Revokes a key by id; it answers `401` from then on. Revoking it again keeps the first revocation time                        |
+| Command                                                                                | Does                                                                                                                                                                                                                                                           |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create-workspace <slug> <name>`                                                       | Creates a workspace and prints its id, slug and name; fails when the slug exists                                                                                                                                                                               |
+| `create-key --workspace <slug> --name <name> --scopes <scope,scope> [--site <siteId>]` | Creates a key and prints it once on stdout, with its details on stderr. `--site` limits the key to one site of the workspace                                                                                                                                   |
+| `list-keys --workspace <slug>`                                                         | Lists the workspace's keys, newest first, with prefix, scopes, last use and revocation time; never the secrets                                                                                                                                                 |
+| `revoke-key <id>`                                                                      | Revokes a key by id; it answers `401` from then on. Revoking it again keeps the first revocation time                                                                                                                                                          |
+| `create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]`            | Creates a [claim link](#claim-links-and-invitations) to `STUDIO_URL` and prints it once on stdout, with its details on stderr. It expires after `--ttl-days` (default 14), `--email` limits it to that address, and the site's older unused links stop working |
 
 `npm run forge -w @forge/api -- help` prints the commands and the known scopes.
 
@@ -161,24 +164,33 @@ Every path below starts with `/v1/sites/:siteId`, except where a full path is gi
 
 Every error answers `{ "error": { "code", "message", "details"? } }`. Clients branch on `code`; `message` is for people and may change. Every answer carries an `X-Request-Id` header, which the log lines of the request carry as well.
 
-| Code                     | Status | When                                                                                         |
-| ------------------------ | ------ | -------------------------------------------------------------------------------------------- |
-| `bad_request`            | 400    | The request is malformed, such as a broken multipart body                                    |
-| `validation_failed`      | 400    | The body or query breaks the input schema; `details` lists `{ path, message }` per problem   |
-| `unauthorized`           | 401    | The API key is missing, malformed, unknown or revoked                                        |
-| `invalid_preview_token`  | 401    | The preview token is missing, invalid or expired                                             |
-| `forbidden`              | 403    | The key lacks a scope, is limited to one site, or the site is archived; see `details.reason` |
-| `not_found`              | 404    | No such route or resource, or one the key may not see                                        |
-| `conflict`               | 409    | A slug or page path is taken, the home page cannot be deleted, or a page holds 100 sections  |
-| `revision_conflict`      | 409    | The page or site changed since it was read; `details.currentRevision`                        |
-| `media_in_use`           | 409    | The media is still used; `details.usages`                                                    |
-| `payload_too_large`      | 413    | The body or file exceeds its limit; `details.maxBytes`                                       |
-| `unsupported_media_type` | 415    | The file is not an accepted type, cannot be read, or is an unsafe SVG                        |
-| `invalid_props`          | 422    | Section props, a header, a footer or item data break their type; `details.issues`            |
-| `invalid_document`       | 422    | The draft has issues that block publishing; `details.issues`                                 |
-| `url_not_allowed`        | 422    | An import address is refused; `details.reason`                                               |
-| `internal_error`         | 500    | An unexpected failure, logged with the request id                                            |
-| `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out       |
+| Code                     | Status | When                                                                                                                                                         |
+| ------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bad_request`            | 400    | The request is malformed, such as a broken multipart body                                                                                                    |
+| `validation_failed`      | 400    | The body or query breaks the input schema; `details` lists `{ path, message }` per problem                                                                   |
+| `unauthorized`           | 401    | The API key is missing, malformed, unknown or revoked, or there is no valid session                                                                          |
+| `invalid_preview_token`  | 401    | The preview token is missing, invalid or expired                                                                                                             |
+| `forbidden`              | 403    | The key lacks a scope, is limited to one site, the role does not allow the action, a route is for people only, or the site is archived; see `details.reason` |
+| `csrf_refused`           | 403    | A cookie-authenticated write lacks `X-Forge-Studio: 1` or comes from another origin                                                                          |
+| `claim_email_mismatch`   | 403    | The claim link is for another e-mail address                                                                                                                 |
+| `invite_email_mismatch`  | 403    | The invitation is for another e-mail address                                                                                                                 |
+| `not_found`              | 404    | No such route or resource, or one the key or person may not see                                                                                              |
+| `conflict`               | 409    | A slug or page path is taken, the home page cannot be deleted, a page holds 100 sections, or an invited address is already a member                          |
+| `revision_conflict`      | 409    | The page or site changed since it was read; `details.currentRevision`                                                                                        |
+| `media_in_use`           | 409    | The media is still used; `details.usages`                                                                                                                    |
+| `last_owner`             | 409    | The change would leave the site without an owner                                                                                                             |
+| `claim_used`             | 410    | The claim link has been used or revoked                                                                                                                      |
+| `claim_expired`          | 410    | The claim link has expired                                                                                                                                   |
+| `invite_used`            | 410    | The invitation has been used or revoked                                                                                                                      |
+| `invite_expired`         | 410    | The invitation has expired                                                                                                                                   |
+| `payload_too_large`      | 413    | The body or file exceeds its limit; `details.maxBytes`                                                                                                       |
+| `unsupported_media_type` | 415    | The file is not an accepted type, cannot be read, or is an unsafe SVG                                                                                        |
+| `invalid_props`          | 422    | Section props, a header, a footer or item data break their type; `details.issues`                                                                            |
+| `invalid_document`       | 422    | The draft has issues that block publishing; `details.issues`                                                                                                 |
+| `url_not_allowed`        | 422    | An import address is refused; `details.reason`                                                                                                               |
+| `internal_error`         | 500    | An unexpected failure, logged with the request id                                                                                                            |
+| `fetch_failed`           | 502    | An import's host did not resolve, answered an error, redirected too often or timed out                                                                       |
+| `auth_not_configured`    | 503    | Sign-in with Google is requested but no Google client is configured                                                                                          |
 
 ## MCP server
 
@@ -222,6 +234,58 @@ The discovery tools work with any key. The tools that list, get or validate need
 - **`forge://guide`** (Markdown): the authoring guide, also returned by `forge_get_guide`. It holds the workflow for rebuilding a business's website and the rules for content, accessibility, images and SEO.
 - **`rebuild_site`** with `sourceUrl` and `businessName`: the steps for recreating a business's website from its current one, from studying the source to publishing and creating a claim link for the owner.
 
+## Studio and sign-in
+
+The [Studio](apps/studio/README.md) is where people edit the sites they are members of. They sign in with Google, the API keeps their session in a cookie, and every `/v1` route takes that session as it takes an API key, deciding per site what the person may do.
+
+**Serving.** With `STUDIO_DIST_DIR` set to the built Studio (`npm run build -w @forge/studio` writes `apps/studio/dist/`), the API serves it on its own origin: every `GET` outside `/v1`, `/auth`, `/mcp`, `/healthz` and `/readyz` answers a file of the build, or `index.html` for the Studio's own routes. `STUDIO_URL` is then the API's public address. In development the Studio runs on Vite at <http://localhost:5173>, which proxies `/v1` and `/auth` to the API on port 3100, so the browser sees one origin there as well.
+
+### Signing in
+
+- **Google.** Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` together; without them `/auth/google/*` answers `503 auth_not_configured`. In the Google Cloud console, create an OAuth client of type _Web application_ with the Studio's origin (`STUDIO_URL` without a path) as authorised JavaScript origin and `AUTH_CALLBACK_URL` (default `<STUDIO_URL>/auth/google/callback`) as authorised redirect URI. `GET /auth/google/start?returnTo=<path>` sends the browser to Google, and the callback signs the person in and returns to `returnTo`, a path on the Studio's origin. Only a verified Google address is accepted, and an address belongs to one Google account: signing in with another account of the same address is refused. A failed sign-in answers a page with a link back to the sign-in screen.
+- **Development login.** With `AUTH_DEV_LOGIN=true`, which the API accepts only with `NODE_ENV=development`, `GET /auth/dev-login?email=<address>&name=<name>&returnTo=<path>` signs in that address without Google.
+- **Signing out.** `POST /auth/logout` ends the session and answers `204`.
+
+**Sessions.** A session is the cookie `forge_session` (`HttpOnly`, `SameSite=Lax`, and `Secure` with `NODE_ENV=production`). It lasts 30 days from its last use, renewed at most once a day, and the database holds only a hash of its token. A request with an `Authorization` header is authenticated by its API key alone.
+
+**Cookie-authenticated writes.** A request that rides on the session cookie with any method other than `GET`, `HEAD` and `OPTIONS` must send `X-Forge-Studio: 1` and, when it sends an `Origin` header, the origin of `STUDIO_URL`; otherwise it answers `403 csrf_refused`.
+
+### Roles
+
+| Who            | May                                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `editor`       | Read and edit the site, upload and change media, publish and roll back                                                |
+| `owner`        | What an editor may, and manage members and invitations and archive the site                                           |
+| Platform admin | Everything on every site, list every site, and create sites in a workspace named by `workspaceId` in `POST /v1/sites` |
+
+Platform admins are the people whose sign-in address is in `PLATFORM_ADMIN_EMAILS` (any case), checked on every request, so it applies to existing sessions too. To anyone else, a site they are not a member of answers `404 not_found`, and an action their role does not allow `403 forbidden` with `details.reason` `role`. A site always keeps at least one owner. Keys reach the member routes with `workspace:admin`; the routes for the signed-in person (`/v1/me`, `/v1/claims/*`, `/v1/invites/*`) refuse keys with `403 forbidden` and `details.reason` `people_only`.
+
+### Claim links and invitations
+
+**Claim links** hand a site an agent built to the business owner. An agent creates one with the MCP tool `forge_create_claim_link` (with `workspace:admin`), an operator with [`create-claim-link`](#the-forge-cli). The link is `<STUDIO_URL>/claim/<token>`; it works once, expires after `ttlDays` (1–30, default 14), and with an `email` only for the person signed in with that address. Creating a link stops the site's older unused links. Redeeming it makes the signed-in person an owner, marks a draft site as claimed and stops the site's other unused links.
+
+**Invitations** add members. An owner invites an address as `owner` or `editor`; the invitation is `<STUDIO_URL>/invite/<token>`, works once, for 14 days, and only for the person signed in with that address. Inviting the address again revokes its open invitation. Accepting gives the invited role; an owner stays an owner.
+
+### Studio routes
+
+| Route                                        | Answers                                                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, role, status }] }`         |
+| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                               |
+| `POST /v1/claims/:token/redeem`              | `{ siteId }`                                                                                                   |
+| `GET /v1/invites/:token`                     | `{ site: { id, name }, role, expiresAt, emailMatches }`                                                        |
+| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                   |
+| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, role, isYou }], invites: [{ id, email, role, expiresAt }] }`, owners first |
+| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ role }`; answers `{ member }`                                                                          |
+| `DELETE /v1/sites/:siteId/members/:userId`   | `204`                                                                                                          |
+| `POST /v1/sites/:siteId/invites`             | Body `{ email, role }`; answers `201` with `{ url, expiresAt }`                                                |
+| `DELETE /v1/sites/:siteId/invites/:inviteId` | `204`                                                                                                          |
+
+The errors of these routes, besides `401 unauthorized` without a valid session:
+
+- **Claim links and invitations:** `404 not_found` for an unknown token, `410 claim_used` or `invite_used` for one used or revoked, `410 claim_expired` or `invite_expired` for an expired one, `403 claim_email_mismatch` or `invite_email_mismatch` when it is for another address, and `403 forbidden` (`site_archived`) for an archived site.
+- **Members and invitations of a site:** `409 last_owner` when a role change or removal would leave no owner, `409 conflict` (`already_member`) when inviting a member's address, and `404 not_found` for an unknown member or open invitation.
+
 ## Screenshot service
 
 `@forge/screenshot` captures desktop and mobile images of draft preview pages for the API, one page per request, in a shared Chromium headless shell. It is internal: only the API calls it, with a shared bearer token, and each capture may load only its own draft. Its setup, HTTP API, configuration and container requirements are in [apps/screenshot/README.md](apps/screenshot/README.md).
@@ -239,7 +303,7 @@ The discovery tools work with any key. The tools that list, get or validate need
 | `npm run db:migrate`  | Applies pending migrations to `DATABASE_URL`                                                    |
 | `npm run db:seed`     | Creates or restores the demo site in `DATABASE_URL`                                             |
 
-`npm run forge -w @forge/api -- <command>` runs the [`forge` CLI](#the-forge-cli), and `npm run dev -w <package>` starts `@forge/renderer`, `@forge/screenshot` or `@forge/sandbox` (see [Run everything locally](#run-everything-locally)).
+`npm run forge -w @forge/api -- <command>` runs the [`forge` CLI](#the-forge-cli), and `npm run dev -w <package>` starts `@forge/studio`, `@forge/renderer`, `@forge/screenshot` or `@forge/sandbox` (see [Run everything locally](#run-everything-locally)).
 
 ## Development services and ports
 
@@ -248,6 +312,7 @@ The discovery tools work with any key. The tools that list, get or validate need
 | Service            | Address                                                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | API                | <http://localhost:3100> (`npm run dev`, not a container)                                                                 |
+| Studio             | <http://localhost:5173> (`npm run dev -w @forge/studio`, not a container)                                                |
 | Renderer           | <http://localhost:3200>, previews on <http://preview.localhost:3200> (`npm run dev -w @forge/renderer`, not a container) |
 | Sandbox            | <http://localhost:3300> (`npm run dev -w @forge/sandbox`, not a container)                                               |
 | Screenshot service | <http://localhost:3400> (`npm run dev -w @forge/screenshot`, not a container)                                            |
@@ -263,44 +328,52 @@ The databases are created when the Postgres volume is first created (`docker/pos
 
 `.env.example` lists every variable of the API and the tests, and the tokens the services share, with a development value that matches `docker-compose.yml`. The API (`apps/api/src/config.ts`), the database scripts and the `forge` CLI (`packages/db/src/config.ts`) validate their variables at start-up and exit with a list of every one that is missing or invalid. An empty value counts as unset, and a variable set in the environment takes precedence over `.env`. The variables of the renderer, the screenshot service and the sandbox are listed in their READMEs.
 
-| Variable                      | Default                                                 | Read by                                   | Value                                                                                                            |
-| ----------------------------- | ------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                | required                                                | API, `forge` CLI, `db:migrate`, `db:seed` | `postgres://` or `postgresql://` URL                                                                             |
-| `TEST_DATABASE_URL`           | `postgres://forge:forge@localhost:55432/forge_test`     | `npm test` (`db` tests)                   | Postgres URL of a database whose name ends in `_test`; the tests empty it                                        |
-| `API_TEST_DATABASE_URL`       | `postgres://forge:forge@localhost:55432/forge_api_test` | `npm test` (`api` tests)                  | Postgres URL of a database whose name ends in `_test`; created when missing, the tests empty it                  |
-| `NODE_ENV`                    | `development`                                           | API                                       | `development`, `test` or `production`                                                                            |
-| `LOG_LEVEL`                   | `info`                                                  | API                                       | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                   |
-| `API_HOST`                    | `0.0.0.0`                                               | API                                       | Interface to listen on                                                                                           |
-| `API_PORT`                    | `3100`                                                  | API                                       | Port to listen on                                                                                                |
-| `S3_ENDPOINT`                 | required                                                | API                                       | URL of the S3 API                                                                                                |
-| `S3_REGION`                   | `us-east-1`                                             | API                                       | Region                                                                                                           |
-| `S3_ACCESS_KEY_ID`            | required                                                | API                                       | Access key                                                                                                       |
-| `S3_SECRET_ACCESS_KEY`        | required                                                | API                                       | Secret key                                                                                                       |
-| `S3_BUCKET`                   | required                                                | API                                       | Bucket for files; `/readyz` checks that it exists and is accessible                                              |
-| `S3_FORCE_PATH_STYLE`         | `true`                                                  | API                                       | `true`, `false`, `1` or `0`; RustFS needs path-style addressing                                                  |
-| `PREVIEW_SIGNING_SECRET`      | required                                                | API                                       | Secret that signs preview links, at least 32 characters (see below)                                              |
-| `PREVIEW_BASE_URL`            | `http://preview.localhost:3200`                         | API                                       | `http` or `https` address of the renderer that shows previews                                                    |
-| `MEDIA_MAX_IMAGE_BYTES`       | `26214400` (25 MB)                                      | API                                       | Largest accepted image, in bytes                                                                                 |
-| `MEDIA_MAX_DOCUMENT_BYTES`    | `52428800` (50 MB)                                      | API                                       | Largest accepted document, in bytes                                                                              |
-| `MEDIA_MAX_AUDIO_BYTES`       | `52428800` (50 MB)                                      | API                                       | Largest accepted audio file, in bytes                                                                            |
-| `MEDIA_MAX_VIDEO_BYTES`       | `209715200` (200 MB)                                    | API                                       | Largest accepted video, in bytes                                                                                 |
-| `MEDIA_MAX_IMAGE_PIXELS`      | `100000000`                                             | API                                       | Largest accepted image in pixels (width × height × frames)                                                       |
-| `MEDIA_FETCH_TIMEOUT_MS`      | `20000`                                                 | API                                       | Time limit of a whole import by URL, at least `1000`                                                             |
-| `MEDIA_FETCH_ALLOWED_PORTS`   | empty                                                   | API                                       | Comma-separated ports an import by URL may use besides 80 and 443                                                |
-| `MEDIA_FETCH_ALLOW_PRIVATE`   | `false`                                                 | API                                       | `true`, `false`, `1` or `0`; `true` lets imports reach private and loopback addresses (see below)                |
-| `STUDIO_URL`                  | `http://localhost:5173`                                 | API                                       | Address of the Studio; claim links are `<STUDIO_URL>/claim/<token>`                                              |
-| `SITES_BASE_URL`              | `http://localhost:3200`                                 | API                                       | The renderer's address for sites; a site nobody has claimed is served on `<preview token>.<host>`                |
-| `MCP_PUBLIC_URL`              | `http://localhost:<API_PORT>/mcp`                       | API                                       | Public address of the [MCP endpoint](#mcp-server); its host is always allowed in `Host` and `Origin`             |
-| `MCP_ALLOWED_HOSTS`           | `localhost,127.0.0.1`                                   | API                                       | Comma-separated further hostnames the `Host` and `Origin` headers of an MCP request may name                     |
-| `SCREENSHOT_URL`              | `http://localhost:3400`                                 | API                                       | Address of the screenshot service                                                                                |
-| `SCREENSHOT_TOKEN`            | unset                                                   | API, screenshot service                   | Bearer token of the screenshot service, at least 32 characters; unset, the API offers no `forge_screenshot_page` |
-| `SCREENSHOT_PREVIEW_BASE_URL` | `PREVIEW_BASE_URL`                                      | API                                       | The renderer's preview address as the screenshot service reaches it                                              |
+| Variable                      | Default                                                 | Read by                                   | Value                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | required                                                | API, `forge` CLI, `db:migrate`, `db:seed` | `postgres://` or `postgresql://` URL                                                                                                                                      |
+| `TEST_DATABASE_URL`           | `postgres://forge:forge@localhost:55432/forge_test`     | `npm test` (`db` tests)                   | Postgres URL of a database whose name ends in `_test`; the tests empty it                                                                                                 |
+| `API_TEST_DATABASE_URL`       | `postgres://forge:forge@localhost:55432/forge_api_test` | `npm test` (`api` tests)                  | Postgres URL of a database whose name ends in `_test`; created when missing, the tests empty it                                                                           |
+| `NODE_ENV`                    | `development`                                           | API                                       | `development`, `test` or `production`                                                                                                                                     |
+| `LOG_LEVEL`                   | `info`                                                  | API                                       | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                            |
+| `API_HOST`                    | `0.0.0.0`                                               | API                                       | Interface to listen on                                                                                                                                                    |
+| `API_PORT`                    | `3100`                                                  | API                                       | Port to listen on                                                                                                                                                         |
+| `S3_ENDPOINT`                 | required                                                | API                                       | URL of the S3 API                                                                                                                                                         |
+| `S3_REGION`                   | `us-east-1`                                             | API                                       | Region                                                                                                                                                                    |
+| `S3_ACCESS_KEY_ID`            | required                                                | API                                       | Access key                                                                                                                                                                |
+| `S3_SECRET_ACCESS_KEY`        | required                                                | API                                       | Secret key                                                                                                                                                                |
+| `S3_BUCKET`                   | required                                                | API                                       | Bucket for files; `/readyz` checks that it exists and is accessible                                                                                                       |
+| `S3_FORCE_PATH_STYLE`         | `true`                                                  | API                                       | `true`, `false`, `1` or `0`; RustFS needs path-style addressing                                                                                                           |
+| `PREVIEW_SIGNING_SECRET`      | required                                                | API                                       | Secret that signs preview links, at least 32 characters (see below)                                                                                                       |
+| `PREVIEW_BASE_URL`            | `http://preview.localhost:3200`                         | API                                       | `http` or `https` address of the renderer that shows previews                                                                                                             |
+| `MEDIA_MAX_IMAGE_BYTES`       | `26214400` (25 MB)                                      | API                                       | Largest accepted image, in bytes                                                                                                                                          |
+| `MEDIA_MAX_DOCUMENT_BYTES`    | `52428800` (50 MB)                                      | API                                       | Largest accepted document, in bytes                                                                                                                                       |
+| `MEDIA_MAX_AUDIO_BYTES`       | `52428800` (50 MB)                                      | API                                       | Largest accepted audio file, in bytes                                                                                                                                     |
+| `MEDIA_MAX_VIDEO_BYTES`       | `209715200` (200 MB)                                    | API                                       | Largest accepted video, in bytes                                                                                                                                          |
+| `MEDIA_MAX_IMAGE_PIXELS`      | `100000000`                                             | API                                       | Largest accepted image in pixels (width × height × frames)                                                                                                                |
+| `MEDIA_FETCH_TIMEOUT_MS`      | `20000`                                                 | API                                       | Time limit of a whole import by URL, at least `1000`                                                                                                                      |
+| `MEDIA_FETCH_ALLOWED_PORTS`   | empty                                                   | API                                       | Comma-separated ports an import by URL may use besides 80 and 443                                                                                                         |
+| `MEDIA_FETCH_ALLOW_PRIVATE`   | `false`                                                 | API                                       | `true`, `false`, `1` or `0`; `true` lets imports reach private and loopback addresses (see below)                                                                         |
+| `STUDIO_URL`                  | `http://localhost:5173`                                 | API, `forge` CLI                          | Address of the Studio; links are `<STUDIO_URL>/claim/<token>` and `<STUDIO_URL>/invite/<token>`, and its origin is the only one cookie-authenticated writes may come from |
+| `STUDIO_DIST_DIR`             | unset                                                   | API                                       | Directory of the built Studio, relative to the API's working directory; unset, the API serves no Studio                                                                   |
+| `GOOGLE_CLIENT_ID`            | unset                                                   | API                                       | Client id of the Google OAuth client; set together with `GOOGLE_CLIENT_SECRET`, unset `/auth/google/*` answers `503`                                                      |
+| `GOOGLE_CLIENT_SECRET`        | unset                                                   | API                                       | Client secret of the Google OAuth client                                                                                                                                  |
+| `AUTH_CALLBACK_URL`           | `<STUDIO_URL>/auth/google/callback`                     | API                                       | The redirect URI registered on the Google client                                                                                                                          |
+| `SESSION_SECRET`              | required                                                | API                                       | Secret that signs the sign-in state cookie, at least 32 characters                                                                                                        |
+| `PLATFORM_ADMIN_EMAILS`       | empty                                                   | API                                       | Comma-separated addresses, any case, whose sessions act as [platform admins](#roles)                                                                                      |
+| `AUTH_DEV_LOGIN`              | `false`                                                 | API                                       | `true`, `false`, `1` or `0`; `true` enables `/auth/dev-login` (see below)                                                                                                 |
+| `SITES_BASE_URL`              | `http://localhost:3200`                                 | API                                       | The renderer's address for sites; a site nobody has claimed is served on `<preview token>.<host>`                                                                         |
+| `MCP_PUBLIC_URL`              | `http://localhost:<API_PORT>/mcp`                       | API                                       | Public address of the [MCP endpoint](#mcp-server); its host is always allowed in `Host` and `Origin`                                                                      |
+| `MCP_ALLOWED_HOSTS`           | `localhost,127.0.0.1`                                   | API                                       | Comma-separated further hostnames the `Host` and `Origin` headers of an MCP request may name                                                                              |
+| `SCREENSHOT_URL`              | `http://localhost:3400`                                 | API                                       | Address of the screenshot service                                                                                                                                         |
+| `SCREENSHOT_TOKEN`            | unset                                                   | API, screenshot service                   | Bearer token of the screenshot service, at least 32 characters; unset, the API offers no `forge_screenshot_page`                                                          |
+| `SCREENSHOT_PREVIEW_BASE_URL` | `PREVIEW_BASE_URL`                                      | API                                       | The renderer's preview address as the screenshot service reaches it                                                                                                       |
 
-Some values are refused outside development and tests:
+Some values are accepted only with a given `NODE_ENV`:
 
-- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET` and `SCREENSHOT_TOKEN` by the API, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
+- **Example secrets.** With `NODE_ENV=production`, a secret containing `change-me`, as every placeholder in `.env.example` does, is refused at start-up: `PREVIEW_SIGNING_SECRET`, `SESSION_SECRET` and `SCREENSHOT_TOKEN` by the API, `SCREENSHOT_TOKEN` by the screenshot service and `SANDBOX_TOKEN` by the sandbox. Generate each with `openssl rand -hex 32`.
 - **`PREVIEW_SIGNING_SECRET`.** Keep it in the API's secrets only; changing it invalidates every preview link.
 - **`MEDIA_FETCH_ALLOW_PRIVATE`.** `true` is accepted only with `NODE_ENV=test`, so the API never fetches private addresses in development or production.
+- **`AUTH_DEV_LOGIN`.** `true` is accepted only with `NODE_ENV=development`, so sign-in without Google never reaches a test or production deployment.
 
 ## Development
 

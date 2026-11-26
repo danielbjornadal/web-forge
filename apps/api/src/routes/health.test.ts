@@ -1,7 +1,7 @@
 import { createDb } from "@forge/db";
 import { pino } from "pino";
 import { afterAll, expect, it } from "vitest";
-import { apiTestDatabaseUrl, testServices } from "../../test/support";
+import { apiTestDatabaseUrl, testAuth, testServices } from "../../test/support";
 import { createApp } from "../app";
 import type { ReadinessCheck } from "../services/readiness";
 
@@ -26,6 +26,7 @@ it.each([
     logger: pino({ level: "silent" }),
     readiness: { database: check, storage: ok },
     services: testServices(database.db),
+    auth: testAuth(),
   });
   const response = await app.request("/readyz");
   expect(response.status).toBe(status);

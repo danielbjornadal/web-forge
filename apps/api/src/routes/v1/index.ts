@@ -1,11 +1,13 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { bearerAuth } from "../../auth/middleware";
+import { authenticate } from "../../auth/middleware";
+import type { AuthSettings } from "../../auth/settings";
 import type { AppEnv } from "../../env";
 import type { ServiceDeps } from "../../services/deps";
 import { collectionRoutes } from "./collections";
 import { contentRoutes } from "./content";
 import { requestBodyLimit } from "./http";
 import { mediaRoutes } from "./media";
+import { memberRoutes } from "./members";
 import { pageRoutes } from "./pages";
 import { previewRoutes } from "./preview";
 import { siteRoutes } from "./sites";
@@ -15,17 +17,20 @@ export type V1Options = {
   limiter?: MiddlewareHandler<AppEnv>;
 };
 
-/** The `/v1` API. Every route needs an API key, except the preview document, which takes a preview token. */
-export function v1Routes(deps: ServiceDeps, options: V1Options = {}) {
+/**
+ * The `/v1` API. Every route needs an API key or a Studio session, except the preview
+ * document, which takes a preview token.
+ */
+export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Options = {}) {
   const app = new Hono<AppEnv>();
   if (options.limiter) app.use("*", options.limiter);
   app.use("*", requestBodyLimit);
   app.route("/", previewRoutes(deps));
 
-  const auth = bearerAuth(deps.db, deps.clock);
-  app.use("/sites", auth);
-  app.use("/sites/*", auth);
-  app.use("/content/*", auth);
+  const authenticated = authenticate(deps.db, deps.clock, auth);
+  for (const path of ["/me", "/sites", "/sites/*", "/content/*", "/claims/*", "/invites/*"])
+    app.use(path, authenticated);
+  app.route("/", memberRoutes(deps));
   app.route("/", siteRoutes(deps));
   app.route("/", pageRoutes(deps));
   app.route("/", collectionRoutes(deps));

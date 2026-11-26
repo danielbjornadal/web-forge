@@ -2,6 +2,10 @@ import { createMiddleware } from "hono/factory";
 import type { AppEnv } from "../env";
 import type { Logger } from "../logger";
 
+/** Claim and invite tokens open what they name, so logs carry them redacted. */
+const loggedPath = (path: string) =>
+  path.replace(/^\/v1\/(claims|invites)\/[^/]+/, "/v1/$1/<token>");
+
 /**
  * Gives each request a child logger with its request id (set by hono's
  * `requestId()` before this) and logs one line when the response is sent.
@@ -16,7 +20,7 @@ export function requestContext(logger: Logger) {
     log[status >= 500 ? "error" : "info"](
       {
         method: c.req.method,
-        path: c.req.path,
+        path: loggedPath(c.req.path),
         status,
         durationMs: Math.round(performance.now() - started),
       },

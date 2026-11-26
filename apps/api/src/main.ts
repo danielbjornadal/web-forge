@@ -31,6 +31,8 @@ const app = createApp({
     studio: config.studio,
     media: config.media,
   },
+  auth: config.auth,
+  ...(config.studio.distDir ? { studioDistDir: config.studio.distDir } : {}),
   mcp: {
     allowedHosts: config.mcp.allowedHosts,
     sitesBaseUrl: config.sitesBaseUrl,
@@ -45,6 +47,9 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       port: info.port,
       mcp: config.mcp.publicUrl,
       screenshots: config.screenshot !== null,
+      googleSignIn: config.auth.google !== null,
+      devLogin: config.auth.devLogin,
+      studio: config.studio.distDir,
     },
     "API listening",
   );

@@ -1,7 +1,18 @@
-import { type Database, newPreviewToken, pages, sites, workspaces } from "@forge/db";
+import {
+  type Database,
+  eq,
+  newPreviewToken,
+  pages,
+  sessions,
+  sites,
+  users,
+  workspaces,
+} from "@forge/db";
 import { defaultThemeTokens, type SiteSettings } from "@forge/schema";
 import { pino } from "pino";
 import type { Principal, Scope } from "../src/auth/principal";
+import { createSession, SESSION_COOKIE } from "../src/auth/sessions";
+import type { AuthSettings } from "../src/auth/settings";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
 import { memoryMediaStorage } from "../src/services/media/storage";
 
@@ -22,6 +33,41 @@ export function apiTestDatabaseUrl(): string {
 
 export const testSigningSecret = "test-preview-signing-secret-0123456789abcdef";
 
+export const testStudioOrigin = "http://studio.localhost:5173";
+
+/** Sign-in settings for tests: sessions without Google, unless a test passes its own. */
+export function testAuth(overrides: Partial<AuthSettings> = {}): AuthSettings {
+  return {
+    sessionSecret: "test-session-secret-0123456789abcdef0123",
+    platformAdminEmails: [],
+    devLogin: false,
+    secureCookies: true,
+    studioOrigin: testStudioOrigin,
+    google: null,
+    ...overrides,
+  };
+}
+
+/** A user with a Studio session; returns the cookie header that carries it. */
+export async function seedSession(
+  db: Database,
+  email: string,
+  expiresAt?: Date,
+): Promise<{ userId: string; cookie: string }> {
+  const [user] = await db
+    .insert(users)
+    .values({ googleSub: `test:${email}`, email })
+    .returning();
+  if (!user) throw new Error("No user");
+  const { token } = await createSession(db, user.id, new Date());
+  if (expiresAt) await db.update(sessions).set({ expiresAt }).where(eq(sessions.userId, user.id));
+  return { userId: user.id, cookie: `${SESSION_COOKIE}=${token}` };
+}
+
+export function userPrincipal(userId: string, email: string, isPlatformAdmin = false): Principal {
+  return { kind: "user", userId, email, isPlatformAdmin };
+}
+
 /** Service dependencies for tests: the given database, files in memory, a silent logger. */
 export function testServices(db: Database, overrides: Partial<ServiceDeps> = {}): ServiceDeps {
   return {
@@ -31,7 +77,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     clock: { now: () => new Date() },
     templates: knownTemplates,
     preview: { signingSecret: testSigningSecret, baseUrl: "http://preview.localhost:3200" },
-    studio: { url: "http://studio.localhost:5173" },
+    studio: { url: testStudioOrigin },
     media: {
       maxBytes: {
         image: 1024 * 1024,

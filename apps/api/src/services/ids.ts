@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
 
@@ -19,6 +19,19 @@ export function base32(bytes: Uint8Array): string {
   }
   if (bits > 0) out += base32Alphabet[(value << (5 - bits)) & 31];
   return out;
+}
+
+const linkTokenPattern = /^[a-z2-7]{52}$/;
+
+/** The token of a claim or invite link: 256 random bits in base32. */
+export function newLinkToken(): string {
+  return base32(randomBytes(32));
+}
+
+/** Hex SHA-256 of a link token, which is all the database holds; null for a malformed token. */
+export function hashLinkToken(token: string): string | null {
+  if (!linkTokenPattern.test(token)) return null;
+  return createHash("sha256").update(token).digest("hex");
 }
 
 /** A random id of 12 lowercase letters and digits (62 bits), for sections. */
