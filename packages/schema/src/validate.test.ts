@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { f } from "./fields";
+import type { SiteDocument } from "./site";
+import { defaultThemeTokens } from "./theme";
+import { type IssueCode, validateSiteDocument } from "./validate";
+
+function baseDocument(): SiteDocument {
+  return {
+    site: { name: "Bakeriet", templateId: "classic", theme: defaultThemeTokens, locale: "nb-NO" },
+    pages: [
+      {
+        id: "home",
+        path: "/",
+        title: "Hjem",
+        sections: [
+          {
+            id: "hero",
+            type: "hero",
+            variant: "split",
+            props: {
+              heading: "Ferskt brød hver dag",
+              image: { mediaId: "m1" },
+              primaryAction: { type: "page", pageId: "about", label: "Om oss" },
+            },
+          },
+        ],
+      },
+      { id: "about", path: "/om-oss", title: "Om oss", sections: [] },
+    ],
+    collections: [],
+    items: [],
+    media: [{ id: "m1", kind: "image", mime: "image/jpeg" }],
+    customSections: [],
+  };
+}
+
+type Mutation = (doc: SiteDocument) => void;
+
+const hero = (doc: SiteDocument) => {
+  const section = doc.pages[0]?.sections[0];
+  if (!section) throw new Error("base document has no hero");
+  return section;
+};
+
+const nameFields = { name: f.text({ label: "Name" }) };
+const collection = (id: string, slug: string) => ({ id, slug, name: slug, fields: nameFields });
+const customSection = (slug: string) => ({ slug, name: slug, fields: nameFields });
+
+describe("validateSiteDocument", () => {
+  it("accepts a valid document and fills in field defaults", () => {
+    const doc = baseDocument();
+    doc.pages[1]?.sections.push({ id: "map", type: "map", props: {} });
+    const result = validateSiteDocument(doc);
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.document.pages[1]?.sections[0]?.props).toEqual({ zoom: 15 });
+  });
+
+  it("leaves the input unchanged when validation fails", () => {
+    const doc = baseDocument();
+    doc.pages[1]?.sections.push({ id: "map", type: "map", props: {} });
+    doc.media.push({ id: "m1", kind: "image", mime: "image/png" });
+    const before = structuredClone(doc);
+    expect(validateSiteDocument(doc).ok).toBe(false);
+    expect(doc).toStrictEqual(before);
+  });
+
+  it.each<[IssueCode, Mutation, (string | number)[]]>([
+    [
+      "duplicate_id",
+      (doc) => {
+        doc.collections = [collection("c1", "news"), collection("c1", "events")];
+      },
+      ["collections", 1, "id"],
+    ],
+    [
+      "duplicate_slug",
+      (doc) => {
+        doc.collections = [collection("c1", "news"), collection("c2", "news")];
+      },
+      ["collections", 1, "slug"],
+    ],
+    [
+      "duplicate_id",
+      (doc) => {
+        doc.media.push({ id: "m1", kind: "image", mime: "image/png" });
+      },
+      ["media", 1, "id"],
+    ],
+    [
+      "duplicate_slug",
+      (doc) => {
+        doc.customSections = [customSection("price-board"), customSection("price-board")];
+      },
+      ["customSections", 1, "slug"],
+    ],
+    [
+      "duplicate_path",
+      (doc) => {
+        if (doc.pages[1]) doc.pages[1].path = "/";
+      },
+      ["pages", 1, "path"],
+    ],
+    [
+      "unknown_section_type",
+      (doc) => {
+        hero(doc).type = "custom:price-board";
+      },
+      ["pages", 0, "sections", 0, "type"],
+    ],
+    [
+      "unknown_variant",
+      (doc) => {
+        hero(doc).variant = "diagonal";
+      },
+      ["pages", 0, "sections", 0, "variant"],
+    ],
+    [
+      "invalid_props",
+      (doc) => {
+        hero(doc).props.heading = "";
+      },
+      ["pages", 0, "sections", 0, "props", "heading"],
+    ],
+    [
+      "dangling_page_link",
+      (doc) => {
+        doc.pages.pop();
+      },
+      ["pages", 0, "sections", 0, "props", "primaryAction"],
+    ],
+    [
+      "dangling_media_ref",
+      (doc) => {
+        doc.media = [];
+      },
+      ["pages", 0, "sections", 0, "props", "image"],
+    ],
+    [
+      "missing_home_page",
+      (doc) => {
+        if (doc.pages[0]) doc.pages[0].path = "/hjem";
+      },
+      ["pages"],
+    ],
+    [
+      "invalid_document",
+      (doc) => {
+        if (doc.pages[1]) doc.pages[1].path = "/Om Oss/";
+      },
+      ["pages", 1, "path"],
+    ],
+  ])("reports %s", (code, mutate, path) => {
+    const doc = baseDocument();
+    mutate(doc);
+    const result = validateSiteDocument(doc);
+    expect(result.ok).toBe(false);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code, path }));
+  });
+});

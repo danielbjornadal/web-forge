@@ -1,0 +1,70 @@
+import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ZodError } from "zod";
+import type { AppEnv } from "./env";
+
+/** Stable error codes. Clients branch on `code`; `message` is for people and may change. */
+export const errorStatus = {
+  bad_request: 400,
+  validation_failed: 400,
+  unauthorized: 401,
+  forbidden: 403,
+  not_found: 404,
+  method_not_allowed: 405,
+  conflict: 409,
+  payload_too_large: 413,
+  rate_limited: 429,
+  internal_error: 500,
+} as const satisfies Record<string, ContentfulStatusCode>;
+
+export type ErrorCode = keyof typeof errorStatus;
+
+export type ErrorBody = { error: { code: ErrorCode; message: string; details?: unknown } };
+
+/** Throw from a route or service to answer with `{ error: { code, message, details } }`. */
+export class AppError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+
+  get status(): ContentfulStatusCode {
+    return errorStatus[this.code];
+  }
+}
+
+const codeByStatus = new Map<number, ErrorCode>(
+  Object.entries(errorStatus).map(([code, status]) => [status, code as ErrorCode]),
+);
+codeByStatus.set(400, "bad_request");
+
+function body(code: ErrorCode, message: string, details?: unknown): ErrorBody {
+  return { error: details === undefined ? { code, message } : { code, message, details } };
+}
+
+export function onError(error: Error, c: Context<AppEnv>) {
+  if (error instanceof AppError)
+    return c.json(body(error.code, error.message, error.details), error.status);
+  if (error instanceof ZodError) {
+    const details = error.issues.map((issue) => ({
+      path: issue.path.map(String),
+      message: issue.message,
+    }));
+    return c.json(body("validation_failed", "The request is invalid", details), 400);
+  }
+  if (error instanceof HTTPException && error.status < 500) {
+    const code = codeByStatus.get(error.status) ?? "bad_request";
+    return c.json(body(code, error.message || code), error.status as ContentfulStatusCode);
+  }
+  c.get("logger").error({ err: error }, "Unhandled error");
+  return c.json(body("internal_error", "Something went wrong"), 500);
+}
+
+export function onNotFound(c: Context<AppEnv>) {
+  return c.json(body("not_found", `No route for ${c.req.method} ${c.req.path}`), 404);
+}

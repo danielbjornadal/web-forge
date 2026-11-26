@@ -1,0 +1,257 @@
+import { z } from "zod";
+import { fieldsDescriptorSchema } from "./fields";
+import {
+  type SectionInput,
+  type SectionType,
+  type SectionVariantId,
+  sectionTypeNames,
+} from "./sections";
+import { themeTokensSchema } from "./theme";
+import { externalHrefSchema, httpUrlSchema, idSchema, imageValueSchema } from "./values";
+
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export const slugSchema = z
+  .string()
+  .max(60)
+  .regex(slugPattern, "Lowercase letters, digits and single hyphens");
+
+/** `/` for the home page; otherwise lowercase segments of letters, digits and hyphens, no trailing slash. */
+export const pagePathSchema = z
+  .string()
+  .max(200)
+  .regex(
+    /^\/$|^(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)+$/,
+    "A path is / or starts with / and has lowercase segments of letters, digits and hyphens",
+  );
+
+export const sectionIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, "Letters, digits, - and _ (at most 64)");
+
+/** `custom:<slug>`: a custom section type of the site. */
+export const customSectionTypeSchema = z.templateLiteral(["custom:", slugSchema], {
+  error: "Expected a built-in section type or custom:<slug>",
+});
+
+export type CustomSectionType = z.infer<typeof customSectionTypeSchema>;
+
+/** A section on a page: a built-in type or `custom:<slug>`. Props are validated per type by `validateSiteDocument`. */
+export const sectionSchema = z.strictObject({
+  id: sectionIdSchema,
+  type: z.union([
+    z.enum(sectionTypeNames as [SectionType, ...SectionType[]]),
+    customSectionTypeSchema,
+  ]),
+  variant: z.string().max(40).optional(),
+  props: z.record(z.string(), z.unknown()),
+});
+
+export type Section = z.infer<typeof sectionSchema>;
+
+/** A built-in section with typed props, for code that writes content (seed data, tests). */
+export type BuiltInSection = {
+  [K in SectionType]: {
+    id: string;
+    type: K;
+    variant?: SectionVariantId<K>;
+    props: SectionInput[K];
+  };
+}[SectionType];
+
+const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+
+export const openingIntervalSchema = z
+  .strictObject({
+    opens: z.string().regex(timePattern, "Expected HH:MM"),
+    closes: z.string().regex(timePattern, "Expected HH:MM"),
+  })
+  .refine((interval) => interval.opens < interval.closes, {
+    message: "An interval closes after it opens",
+    path: ["closes"],
+  });
+
+export const weekdays = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+] as const;
+
+export type Weekday = (typeof weekdays)[number];
+
+const intervals = z.array(openingIntervalSchema).max(4);
+
+/**
+ * Opening hours: per weekday, a list of intervals (empty or absent: closed),
+ * and exceptions by ISO date that replace that day's hours (empty: closed).
+ */
+export const openingHoursSchema = z.strictObject({
+  weekly: z.strictObject(
+    Object.fromEntries(weekdays.map((day) => [day, intervals.optional()])) as Record<
+      Weekday,
+      z.ZodOptional<typeof intervals>
+    >,
+  ),
+  exceptions: z
+    .array(
+      z.strictObject({
+        date: z.iso.date(),
+        intervals,
+        note: z.string().max(120).optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
+});
+
+export type OpeningHours = z.infer<typeof openingHoursSchema>;
+
+export const socialNetworks = [
+  "facebook",
+  "instagram",
+  "linkedin",
+  "youtube",
+  "tiktok",
+  "x",
+  "pinterest",
+  "tripadvisor",
+  "other",
+] as const;
+
+/** Business details. Contact, opening hours, map and footer sections fall back to them. */
+export const businessDetailsSchema = z.strictObject({
+  name: z.string().max(120).optional(),
+  address: z
+    .strictObject({
+      street: z.string().min(1).max(120),
+      postalCode: z.string().min(1).max(12),
+      city: z.string().min(1).max(80),
+      /** ISO 3166-1 alpha-2, such as NO. */
+      country: z
+        .string()
+        .regex(/^[A-Z]{2}$/)
+        .optional(),
+    })
+    .optional(),
+  phone: z.string().max(40).optional(),
+  email: z.email().max(254).optional(),
+  openingHours: openingHoursSchema.optional(),
+  socialLinks: z
+    .array(z.strictObject({ network: z.enum(socialNetworks), url: httpUrlSchema }))
+    .max(12)
+    .optional(),
+});
+
+export type BusinessDetails = z.infer<typeof businessDetailsSchema>;
+
+export const siteLocales = ["nb-NO", "nn-NO", "en-GB"] as const;
+
+export type SiteLocale = (typeof siteLocales)[number];
+
+export const redirectSchema = z.strictObject({
+  /** A path of the old site; it may hold any characters a URL path does, but no query or fragment. */
+  from: z
+    .string()
+    .max(500)
+    .regex(/^\/[^\s?#]*$/, "Expected a path starting with /"),
+  to: z.union([pagePathSchema, externalHrefSchema]),
+  permanent: z.boolean().optional(),
+});
+
+export type Redirect = z.infer<typeof redirectSchema>;
+
+export const siteSettingsSchema = z.strictObject({
+  name: z.string().min(1).max(120),
+  templateId: slugSchema,
+  theme: themeTokensSchema,
+  locale: z.enum(siteLocales),
+  business: businessDetailsSchema.optional(),
+  seo: z
+    .strictObject({
+      /** `%s` stands for the page title; without a template the renderer uses `%s | <site name>`. */
+      titleTemplate: z.string().max(120).includes("%s").optional(),
+      description: z.string().max(300).optional(),
+      socialImage: imageValueSchema.optional(),
+    })
+    .optional(),
+  redirects: z.array(redirectSchema).max(1000).optional(),
+  header: sectionSchema.extend({ type: z.literal("header") }).optional(),
+  footer: sectionSchema.extend({ type: z.literal("footer") }).optional(),
+});
+
+export type SiteSettings = z.infer<typeof siteSettingsSchema>;
+
+export const pageSchema = z.strictObject({
+  id: idSchema,
+  path: pagePathSchema,
+  title: z.string().min(1).max(120),
+  description: z.string().max(300).optional(),
+  noindex: z.boolean().optional(),
+  sections: z.array(sectionSchema).max(100),
+});
+
+export type Page = z.infer<typeof pageSchema>;
+
+/** What the `pages.doc` column holds: the page without the columns of its own. */
+export const pageDocSchema = pageSchema.pick({ description: true, noindex: true, sections: true });
+
+export type PageDoc = z.infer<typeof pageDocSchema>;
+
+export const collectionSchema = z.strictObject({
+  id: idSchema,
+  slug: slugSchema,
+  name: z.string().min(1).max(80),
+  fields: fieldsDescriptorSchema,
+});
+
+export type Collection = z.infer<typeof collectionSchema>;
+
+/** An item of a collection; items keep the order of the document's `items` array. */
+export const collectionItemSchema = z.strictObject({
+  id: idSchema,
+  collectionId: idSchema,
+  data: z.record(z.string(), z.unknown()),
+});
+
+export type CollectionItem = z.infer<typeof collectionItemSchema>;
+
+export const mediaKinds = ["image", "document", "video", "audio"] as const;
+
+export type MediaKind = (typeof mediaKinds)[number];
+
+/** A media item the document refers to. Delivery details (storage keys, variants) may be added by the content API. */
+export const mediaRefSchema = z.looseObject({
+  id: idSchema,
+  kind: z.enum(mediaKinds),
+  mime: z.string().min(1).max(120),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  alt: z.string().max(300).optional(),
+});
+
+export type MediaRef = z.infer<typeof mediaRefSchema>;
+
+/** A site's custom section type, by slug: `custom:<slug>` sections are validated against its fields. */
+export const customSectionDefSchema = z.strictObject({
+  slug: slugSchema,
+  name: z.string().min(1).max(80),
+  fields: fieldsDescriptorSchema,
+});
+
+export type CustomSectionDef = z.infer<typeof customSectionDefSchema>;
+
+/** Everything needed to render a site: what a snapshot stores and the renderer reads. */
+export const siteDocumentSchema = z.strictObject({
+  site: siteSettingsSchema,
+  pages: z.array(pageSchema).max(500),
+  collections: z.array(collectionSchema).max(50),
+  items: z.array(collectionItemSchema).max(10_000),
+  media: z.array(mediaRefSchema).max(10_000),
+  customSections: z.array(customSectionDefSchema).max(100),
+});
+
+export type SiteDocument = z.infer<typeof siteDocumentSchema>;

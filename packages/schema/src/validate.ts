@@ -1,0 +1,217 @@
+import type { z } from "zod";
+import { type Fields, fieldsSchema } from "./fields";
+import { collectReferences, type IssuePath, type Reference } from "./references";
+import { isSectionType, sectionPropsSchema, sectionTypes } from "./sections";
+import { type CollectionItem, type Section, type SiteDocument, siteDocumentSchema } from "./site";
+
+export type IssueCode =
+  /** The document does not have the shape of a site document. */
+  | "invalid_document"
+  | "duplicate_id"
+  | "duplicate_slug"
+  | "duplicate_path"
+  | "missing_home_page"
+  | "unknown_section_type"
+  | "unknown_variant"
+  | "invalid_props"
+  | "unknown_collection"
+  | "invalid_item_data"
+  | "dangling_page_link"
+  | "dangling_media_ref"
+  | "dangling_collection_ref";
+
+export type Issue = { path: IssuePath; code: IssueCode; message: string };
+
+export type SiteDocumentValidation =
+  | { ok: true; document: SiteDocument; issues: [] }
+  | { ok: false; issues: Issue[] };
+
+function toPath(path: readonly PropertyKey[]): IssuePath {
+  return path.map((key) => (typeof key === "number" ? key : String(key)));
+}
+
+function zodIssues(error: z.ZodError, code: IssueCode, prefix: IssuePath = []): Issue[] {
+  return error.issues.map((issue) => ({
+    path: [...prefix, ...toPath(issue.path)],
+    code,
+    message: issue.message,
+  }));
+}
+
+/**
+ * Validates a site document: its shape, each section's props against its type,
+ * unique ids, slugs and paths, a home page, and that every page link, media reference
+ * and collection reference points to something in the document.
+ *
+ * The input is left as it is. On success `document` is a parsed copy in which
+ * section props and item data have their field defaults filled in.
+ */
+export function validateSiteDocument(input: unknown): SiteDocumentValidation {
+  const parsed = siteDocumentSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, issues: zodIssues(parsed.error, "invalid_document") };
+
+  const doc = parsed.data;
+  const issues: Issue[] = [];
+  const references: Reference[] = [];
+  const sectionProps = new Map<Section, Record<string, unknown>>();
+  const itemData = new Map<CollectionItem, Record<string, unknown>>();
+
+  const seenValues = new Map<string, Set<string>>();
+  /** Reports `value` when `scope` has it already; returns whether it is the first occurrence. */
+  const checkUnique = (
+    scope: string,
+    value: string,
+    path: IssuePath,
+    code: IssueCode,
+    what: string,
+  ): boolean => {
+    const seen = seenValues.get(scope) ?? new Set<string>();
+    seenValues.set(scope, seen);
+    if (seen.has(value)) {
+      issues.push({ path, code, message: `Duplicate ${what} ${value}` });
+      return false;
+    }
+    seen.add(value);
+    return true;
+  };
+
+  doc.pages.forEach((page, index) => {
+    checkUnique("page", page.id, ["pages", index, "id"], "duplicate_id", "page id");
+    checkUnique("path", page.path, ["pages", index, "path"], "duplicate_path", "path");
+  });
+  if (!doc.pages.some((page) => page.path === "/"))
+    issues.push({ path: ["pages"], code: "missing_home_page", message: "No page has the path /" });
+
+  doc.media.forEach((media, index) => {
+    checkUnique("media", media.id, ["media", index, "id"], "duplicate_id", "media id");
+  });
+
+  const customFields = new Map<string, Fields>();
+  doc.customSections.forEach((def, index) => {
+    const path: IssuePath = ["customSections", index, "slug"];
+    if (checkUnique("customSection", def.slug, path, "duplicate_slug", "custom section slug"))
+      customFields.set(`custom:${def.slug}`, def.fields);
+  });
+
+  const collectionFields = new Map<string, Fields>();
+  doc.collections.forEach((collection, index) => {
+    const path: IssuePath = ["collections", index];
+    const { id, slug } = collection;
+    checkUnique("collectionSlug", slug, [...path, "slug"], "duplicate_slug", "collection slug");
+    if (checkUnique("collection", id, [...path, "id"], "duplicate_id", "collection id"))
+      collectionFields.set(id, collection.fields);
+  });
+
+  const checkSection = (section: Section, path: IssuePath) => {
+    checkUnique("section", section.id, [...path, "id"], "duplicate_id", "section id");
+    let fields: Fields;
+    let schema: z.ZodType;
+    if (isSectionType(section.type)) {
+      const definition = sectionTypes[section.type];
+      fields = definition.fields;
+      schema = sectionPropsSchema(section.type);
+      const variants: readonly { id: string }[] = definition.variants;
+      if (section.variant !== undefined && !variants.some((v) => v.id === section.variant))
+        issues.push({
+          path: [...path, "variant"],
+          code: "unknown_variant",
+          message: `Section type ${section.type} has no variant ${section.variant}`,
+        });
+    } else {
+      const custom = customFields.get(section.type);
+      if (!custom) {
+        issues.push({
+          path: [...path, "type"],
+          code: "unknown_section_type",
+          message: `Unknown section type ${section.type}`,
+        });
+        return;
+      }
+      fields = custom;
+      schema = fieldsSchema(custom);
+    }
+    const props = schema.safeParse(section.props);
+    if (!props.success) {
+      issues.push(...zodIssues(props.error, "invalid_props", [...path, "props"]));
+      return;
+    }
+    const data = props.data as Record<string, unknown>;
+    sectionProps.set(section, data);
+    references.push(...collectReferences(fields, data, [...path, "props"]));
+  };
+
+  if (doc.site.header) checkSection(doc.site.header, ["site", "header"]);
+  if (doc.site.footer) checkSection(doc.site.footer, ["site", "footer"]);
+  doc.pages.forEach((page, pageIndex) => {
+    page.sections.forEach((section, index) => {
+      checkSection(section, ["pages", pageIndex, "sections", index]);
+    });
+  });
+
+  doc.items.forEach((item, index) => {
+    const path: IssuePath = ["items", index];
+    checkUnique("item", item.id, [...path, "id"], "duplicate_id", "item id");
+    const fields = collectionFields.get(item.collectionId);
+    if (!fields) {
+      issues.push({
+        path: [...path, "collectionId"],
+        code: "unknown_collection",
+        message: `Item belongs to unknown collection ${item.collectionId}`,
+      });
+      return;
+    }
+    const parsedData = fieldsSchema(fields).safeParse(item.data);
+    if (!parsedData.success) {
+      issues.push(...zodIssues(parsedData.error, "invalid_item_data", [...path, "data"]));
+      return;
+    }
+    const data = parsedData.data as Record<string, unknown>;
+    itemData.set(item, data);
+    references.push(...collectReferences(fields, data, [...path, "data"]));
+  });
+
+  const socialImage = doc.site.seo?.socialImage;
+  if (socialImage)
+    references.push({
+      kind: "media",
+      id: socialImage.mediaId,
+      path: ["site", "seo", "socialImage"],
+    });
+
+  const known = {
+    page: new Set(doc.pages.map((p) => p.id)),
+    media: new Set(doc.media.map((m) => m.id)),
+    collection: new Set(doc.collections.map((c) => c.id)),
+  };
+  const dangling = {
+    page: "dangling_page_link",
+    media: "dangling_media_ref",
+    collection: "dangling_collection_ref",
+  } as const;
+  for (const reference of references)
+    if (!known[reference.kind].has(reference.id))
+      issues.push({
+        path: reference.path,
+        code: dangling[reference.kind],
+        message: `Refers to ${reference.kind} ${reference.id}, which is not in the document`,
+      });
+
+  if (issues.length > 0) return { ok: false, issues };
+
+  const normalise = <S extends Section>(section: S): S => ({
+    ...section,
+    props: sectionProps.get(section) ?? section.props,
+  });
+  const { header, footer } = doc.site;
+  const document: SiteDocument = {
+    ...doc,
+    site: {
+      ...doc.site,
+      ...(header && { header: normalise(header) }),
+      ...(footer && { footer: normalise(footer) }),
+    },
+    pages: doc.pages.map((page) => ({ ...page, sections: page.sections.map(normalise) })),
+    items: doc.items.map((item) => ({ ...item, data: itemData.get(item) ?? item.data })),
+  };
+  return { ok: true, document, issues: [] };
+}
