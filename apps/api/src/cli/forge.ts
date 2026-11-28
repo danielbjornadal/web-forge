@@ -1,7 +1,6 @@
 import { parseArgs } from "node:util";
 import { loadConfig, loadConfigOrExit } from "@forge/config";
 import { createDb, loadDbConfig } from "@forge/db";
-import { pino } from "pino";
 import { ZodError, z } from "zod";
 import {
   createApiKey,
@@ -11,13 +10,9 @@ import {
   revokeApiKey,
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
-import { loadCloudflareConfig } from "../config";
 import { AppError } from "../errors";
 import { createClaimLink } from "../services/claims";
-import { cloudflareCustomHostnames } from "../services/cloudflare";
 import { systemClock } from "../services/deps";
-import { dnsTxtResolver, refreshDomainsExclusively } from "../services/domains";
-import { purgeFormSubmissions } from "../services/forms/retention";
 
 const usage = `Usage: npm run forge -w @forge/api -- <command>
 
@@ -27,8 +22,6 @@ Commands:
   list-keys --workspace <slug>
   revoke-key <id>
   create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]
-  purge-form-submissions
-  refresh-domains
 
 Scopes: ${scopes.join(", ")}`;
 
@@ -36,10 +29,6 @@ const actor: Actor = { kind: "system", name: "cli" };
 
 const studioSchema = z.object({
   STUDIO_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:5173"),
-});
-
-const retentionSchema = z.object({
-  FORMS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
 });
 
 class UsageError extends Error {}
@@ -64,7 +53,7 @@ async function main(argv: string[]): Promise<void> {
   }
 
   const { databaseUrl } = loadConfigOrExit(() => loadDbConfig());
-  const { db, close } = createDb(databaseUrl, { max: 2 });
+  const { db, close } = createDb(databaseUrl, { max: 1 });
   try {
     const workspace = async () => {
       if (!values.workspace) throw new UsageError("--workspace is required");
@@ -118,53 +107,13 @@ async function main(argv: string[]): Promise<void> {
           { db, clock: systemClock, studio: { url: STUDIO_URL.replace(/\/+$/, "") } },
           actor,
           values.site,
-          {
-            ...(values.email ? { email: values.email } : {}),
-            ...(ttlDays !== undefined ? { ttlDays } : {}),
-          },
+          { ...(values.email ? { email: values.email } : {}), ...(ttlDays !== undefined ? { ttlDays } : {}) },
         );
         console.error(
           "The link is shown once and cannot be read again. It works once; older unused links of the site stop working.",
         );
         console.log(url);
         console.error(JSON.stringify(claimLink, null, 2));
-        return;
-      }
-      case "purge-form-submissions": {
-        const { FORMS_RETENTION_DAYS } = loadConfigOrExit(() => loadConfig(retentionSchema));
-        const result = await purgeFormSubmissions(db, {
-          retentionDays: FORMS_RETENTION_DAYS,
-          now: systemClock.now(),
-          actor,
-        });
-        console.log(JSON.stringify({ ...result, retentionDays: FORMS_RETENTION_DAYS }, null, 2));
-        return;
-      }
-      case "refresh-domains": {
-        const cloudflare = loadConfigOrExit(() => loadCloudflareConfig());
-        if (!cloudflare)
-          throw new UsageError(
-            "Set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID and CLOUDFLARE_CNAME_TARGET first",
-          );
-        const summary = await refreshDomainsExclusively(
-          {
-            db,
-            clock: systemClock,
-            logger: pino({ level: "warn" }, pino.destination(2)),
-            domains: {
-              reservedDomains: [],
-              cloudflare: cloudflareCustomHostnames(cloudflare),
-              resolveTxt: dnsTxtResolver(),
-            },
-          },
-          { force: true, actor },
-        );
-        if (!summary) {
-          console.error("Another process is checking the domains right now; try again shortly.");
-          process.exitCode = 1;
-          return;
-        }
-        console.log(JSON.stringify(summary, null, 2));
         return;
       }
       default:

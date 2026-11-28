@@ -5,15 +5,8 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
-import { cloudflareCustomHostnames } from "./services/cloudflare";
-import { createRenderCache } from "./services/custom-render";
-import { knownTemplates, type ServiceDeps, systemClock } from "./services/deps";
-import { dnsTxtResolver, startDomainPoller } from "./services/domains";
-import { smtpMailer } from "./services/forms/mailer";
-import { scheduleFormRetention } from "./services/forms/retention";
-import { turnstileVerifier } from "./services/forms/turnstile";
+import { knownTemplates, systemClock } from "./services/deps";
 import { s3MediaStorage } from "./services/media/storage";
-import { createSandboxClient } from "./services/sandbox";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -21,30 +14,6 @@ const config = loadConfigOrExit(() => loadApiConfig());
 const logger = createLogger(config.logLevel);
 const database = createDb(config.databaseUrl);
 const s3 = createS3Client(config.s3);
-const mailer = smtpMailer(config.forms.smtpUrl, config.forms.mailFrom);
-
-const services: ServiceDeps = {
-  db: database.db,
-  storage: s3MediaStorage(s3, config.s3.bucket),
-  logger,
-  clock: systemClock,
-  templates: knownTemplates,
-  preview: config.preview,
-  studio: config.studio,
-  media: config.media,
-  customSections: {
-    sandbox: config.sandbox ? createSandboxClient(config.sandbox, { logger }) : null,
-    cache: createRenderCache(),
-  },
-  domains: {
-    reservedDomains: config.domains.reservedDomains,
-    cloudflare: config.domains.cloudflare
-      ? cloudflareCustomHostnames(config.domains.cloudflare)
-      : null,
-    resolveTxt: dnsTxtResolver(),
-  },
-};
-const stopDomainPoller = services.domains.cloudflare ? startDomainPoller(services) : null;
 
 const app = createApp({
   logger,
@@ -52,7 +21,16 @@ const app = createApp({
     database: (signal) => pingDatabase(database.client, signal),
     storage: (signal) => checkBucket(s3, config.s3.bucket, signal),
   },
-  services,
+  services: {
+    db: database.db,
+    storage: s3MediaStorage(s3, config.s3.bucket),
+    logger,
+    clock: systemClock,
+    templates: knownTemplates,
+    preview: config.preview,
+    studio: config.studio,
+    media: config.media,
+  },
   auth: config.auth,
   ...(config.studio.distDir ? { studioDistDir: config.studio.distDir } : {}),
   mcp: {
@@ -60,23 +38,6 @@ const app = createApp({
     sitesBaseUrl: config.sitesBaseUrl,
     screenshot: config.screenshot,
   },
-  internal: {
-    internalToken: config.forms.internalToken,
-    db: database.db,
-    clock: systemClock,
-    logger,
-    forms: { ipSalt: config.forms.ipSalt, rateLimits: config.forms.rateLimits },
-    mailer,
-    captcha: config.forms.turnstileSecretKey
-      ? turnstileVerifier({ secretKey: config.forms.turnstileSecretKey, logger })
-      : null,
-  },
-});
-
-const stopRetention = scheduleFormRetention({
-  db: database.db,
-  logger,
-  retentionDays: config.forms.retentionDays,
 });
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
@@ -86,12 +47,9 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       port: info.port,
       mcp: config.mcp.publicUrl,
       screenshots: config.screenshot !== null,
-      customSections: config.sandbox !== null,
       googleSignIn: config.auth.google !== null,
-      customDomains: services.domains.cloudflare !== null,
       devLogin: config.auth.devLogin,
       studio: config.studio.distDir,
-      turnstile: config.forms.turnstileSecretKey !== null,
     },
     "API listening",
   );
@@ -100,12 +58,9 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
 let shuttingDown = false;
 
 async function stop() {
-  stopRetention();
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
-  await stopDomainPoller?.();
-  mailer.close();
   await database.close();
   s3.destroy();
 }

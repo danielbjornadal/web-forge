@@ -30,13 +30,7 @@ export function SectionGallery({
 }) {
   const { t, schemaText } = useI18n();
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title={t.editor.addSection}
-      size="xl"
-      closeLabel={t.common.close}
-    >
+    <Dialog open={open} onClose={onClose} title={t.editor.addSection} size="xl" closeLabel={t.common.close}>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {pageSectionTypes(document).map((info) => (
           <li key={info.type}>

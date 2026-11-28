@@ -10,20 +10,11 @@ import {
 } from "@forge/db";
 import { defaultThemeTokens, type SiteSettings } from "@forge/schema";
 import { pino } from "pino";
-import { vi } from "vitest";
 import type { Principal, Scope } from "../src/auth/principal";
 import { createSession, SESSION_COOKIE } from "../src/auth/sessions";
 import type { AuthSettings } from "../src/auth/settings";
-import { createRenderCache } from "../src/services/custom-render";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
 import { memoryMediaStorage } from "../src/services/media/storage";
-import type {
-  CompileRequest,
-  CompileResult,
-  RenderItem,
-  RenderOutcome,
-  SandboxClient,
-} from "../src/services/sandbox";
 
 const fallbackUrl = "postgres://forge:forge@localhost:55432/forge_api_test";
 
@@ -63,10 +54,7 @@ export async function seedSession(
   email: string,
   expiresAt?: Date,
 ): Promise<{ userId: string; cookie: string }> {
-  const [user] = await db
-    .insert(users)
-    .values({ googleSub: `test:${email}`, email })
-    .returning();
+  const [user] = await db.insert(users).values({ googleSub: `test:${email}`, email }).returning();
   if (!user) throw new Error("No user");
   const { token } = await createSession(db, user.id, new Date());
   if (expiresAt) await db.update(sessions).set({ expiresAt }).where(eq(sessions.userId, user.id));
@@ -97,40 +85,8 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       maxImagePixels: 10_000_000,
       fetch: { timeoutMs: 5000, extraPorts: [], allowPrivate: false },
     },
-    customSections: { sandbox: null, cache: createRenderCache() },
-    domains: {
-      reservedDomains: ["sites.test", "studio.webforge.test"],
-      cloudflare: null,
-      resolveTxt: async () => [],
-    },
     ...overrides,
   };
-}
-
-/**
- * A sandbox that compiles every source to a fixed bundle and renders each section as
- * `<section id="<sectionId>">` with its props as JSON. Tests replace the functions.
- */
-export function fakeSandbox() {
-  return {
-    compile: vi.fn(
-      async (_request: CompileRequest): Promise<CompileResult> => ({
-        ok: true,
-        bundle: "(function(){})()",
-        css: "@layer utilities { .text-primary { color: var(--color-primary); } }",
-        propsType: "type Props = {};",
-        sampleHtml: "<section></section>",
-        warnings: [],
-      }),
-    ),
-    renderBatch: vi.fn(
-      async (items: RenderItem[]): Promise<RenderOutcome[]> =>
-        items.map((item) => ({
-          ok: true,
-          html: `<section id="${item.context.sectionId}">${JSON.stringify(item.props)}</section>`,
-        })),
-    ),
-  } satisfies SandboxClient;
 }
 
 export function testSettings(name: string): SiteSettings {

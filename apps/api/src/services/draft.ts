@@ -4,6 +4,7 @@ import {
   collectionItems,
   collections,
   customSections,
+  type Database,
   eq,
   inArray,
   type Media,
@@ -20,21 +21,13 @@ import {
   type Page,
   type Section,
   type SiteDocument,
-  siteDocumentSchema,
   validateSiteDocument,
 } from "@forge/schema";
 import { authorizeSite, type SiteRow } from "../auth/authorize";
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
-import {
-  type CustomSectionBundles,
-  osloDate,
-  PREVIEW_RENDER_BUDGET_MS,
-  renderCustomSections,
-} from "./custom-render";
 import { type DbOrTx, isUuid, type Tx } from "./db";
 import type { ServiceDeps } from "./deps";
-import type { RenderMode } from "./sandbox";
 
 /**
  * Marks a draft change: increments the site's `draft_revision` and returns it.
@@ -114,12 +107,7 @@ export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocu
           )
           .orderBy(asc(collectionItems.position), asc(collectionItems.createdAt));
   const customRows = await db
-    .select({
-      slug: customSections.slug,
-      name: customSections.name,
-      fields: customSections.fields,
-      css: customSections.css,
-    })
+    .select({ slug: customSections.slug, name: customSections.name, fields: customSections.fields })
     .from(customSections)
     .where(eq(customSections.siteId, site.id))
     .orderBy(asc(customSections.slug));
@@ -166,116 +154,54 @@ export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocu
     collections: documentCollections,
     items,
     media: mediaRows.map(mediaRef),
-    customSections: customRows.map(({ css, ...def }) => (css === null ? def : { ...def, css })),
+    customSections: customRows,
   };
+}
+
+/**
+ * Renders the site's custom sections into the document. Custom sections are not
+ * rendered yet, so the document is returned as it is.
+ */
+export async function renderCustomSections(document: SiteDocument): Promise<SiteDocument> {
+  return document;
 }
 
 export type DraftResult = { document: SiteDocument; issues: Issue[]; valid: boolean };
 
-/** What a draft is built from: the assembled document and the bundles of the custom sections it uses. */
-type DraftSource = { assembled: SiteDocument; bundles: CustomSectionBundles };
-
-async function readDraftSource(db: DbOrTx, site: SiteRow): Promise<DraftSource> {
-  const assembled = await assembleDraft(db, site);
-  const used = new Set(
-    assembled.pages.flatMap((page) =>
-      page.sections.flatMap((section) =>
-        typeof section.type === "string" && section.type.startsWith("custom:")
-          ? [section.type.slice("custom:".length)]
-          : [],
-      ),
-    ),
-  );
-  const rows =
-    used.size === 0
-      ? []
-      : await db
-          .select({
-            slug: customSections.slug,
-            compiled: customSections.compiled,
-            status: customSections.status,
-          })
-          .from(customSections)
-          .where(and(eq(customSections.siteId, site.id), inArray(customSections.slug, [...used])));
-  return {
-    assembled,
-    bundles: new Map(rows.map((row) => [row.slug, row.status === "ready" ? row.compiled : null])),
-  };
-}
-
-type RenderDeps = Pick<ServiceDeps, "clock" | "customSections">;
-
 /**
- * The draft as a publish would store it: assembled, validated (defaults filled in when
- * valid) and with custom sections rendered in `mode`. An invalid draft comes back as
- * assembled, with its issues; a custom section that cannot be rendered is an issue, and
- * so is a completed document that breaks the site document schema. A preview renders
- * within the runtime's preview budget.
+ * The draft as a publish would store it: assembled, validated (defaults filled in
+ * when valid) and with custom sections rendered. An invalid draft comes back as
+ * assembled, with its issues.
  */
-async function completeDraft(
-  deps: RenderDeps,
-  source: DraftSource,
-  mode: RenderMode,
-): Promise<DraftResult> {
-  const result = validateSiteDocument(source.assembled);
-  const runtime = deps.customSections;
-  const { document, issues: renderIssues } = await renderCustomSections(
-    runtime,
-    result.ok ? result.document : source.assembled,
-    source.bundles,
-    {
-      mode,
-      today: osloDate(deps.clock.now()),
-      ...(mode === "preview" && {
-        budgetMs: runtime.previewBudgetMs ?? PREVIEW_RENDER_BUDGET_MS,
-      }),
-    },
-  );
-  const issues = [...result.issues, ...renderIssues];
-  if (issues.length === 0 && document.rendered) {
-    const completed = siteDocumentSchema.safeParse(document);
-    if (!completed.success)
-      issues.push(
-        ...completed.error.issues.map(
-          (issue): Issue => ({
-            path: issue.path.map((key) => (typeof key === "number" ? key : String(key))),
-            code: issue.path[0] === "rendered" ? "document_too_large" : "invalid_document",
-            message: issue.message,
-          }),
-        ),
-      );
-  }
-  return { document, issues, valid: issues.length === 0 };
+export async function buildDraft(db: DbOrTx, site: SiteRow): Promise<DraftResult> {
+  const assembled = await assembleDraft(db, site);
+  const result = validateSiteDocument(assembled);
+  const document = await renderCustomSections(result.ok ? result.document : assembled);
+  return { document, issues: result.issues, valid: result.ok };
 }
 
-/** The draft as a publish would store it, with its issues, for checking a site before publishing. */
+/** The assembled draft with its issues, for checking a site before publishing. */
 export async function getDraft(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections">,
+  deps: Pick<ServiceDeps, "db">,
   principal: Principal,
   siteId: string,
 ): Promise<DraftResult & { siteId: string; draftRevision: number }> {
   await authorizeSite(deps.db, principal, siteId, "read");
-  return readDraft(deps, siteId, "published");
+  return readDraft(deps.db, siteId);
 }
 
-/**
- * The draft read in one snapshot of the database, so a concurrent write cannot half
- * appear in it, with the `draftRevision` it was read at. Its custom sections are
- * rendered after the read, in `mode`, without holding a transaction or a lock.
- */
+/** The draft read in one snapshot of the database, so a concurrent write cannot half appear in it. */
 export async function readDraft(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections">,
+  db: Database,
   siteId: string,
-  mode: RenderMode,
 ): Promise<DraftResult & { siteId: string; draftRevision: number }> {
-  const { site, source } = await deps.db.transaction(
+  return db.transaction(
     async (tx) => {
       const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
       if (!site) throw new AppError("not_found", "Site not found");
-      return { site, source: await readDraftSource(tx, site) };
+      const draft = await buildDraft(tx, site);
+      return { siteId: site.id, draftRevision: site.draftRevision, ...draft };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
-  const draft = await completeDraft(deps, source, mode);
-  return { siteId: site.id, draftRevision: site.draftRevision, ...draft };
 }

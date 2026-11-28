@@ -57,8 +57,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
       output: mediaOutput,
       annotations: { ...annotations.create, idempotentHint: true, openWorldHint: true },
     },
-    async ({ siteId: site, ...input }) =>
-      stored(await importMediaFromUrl(deps, principal, site, input)),
+    async ({ siteId: site, ...input }) => stored(await importMediaFromUrl(deps, principal, site, input)),
   );
 
   defineTool(
@@ -103,10 +102,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
         limit: listMediaInputSchema.shape.limit,
         offset: listMediaInputSchema.shape.offset,
       }),
-      output: z.looseObject({
-        media: z.array(z.looseObject({ id: z.string() })),
-        total: z.number(),
-      }),
+      output: z.looseObject({ media: z.array(z.looseObject({ id: z.string() })), total: z.number() }),
       annotations: annotations.read,
     },
     async ({ siteId: site, ...input }) => {

@@ -16,7 +16,9 @@ import {
 } from "../../services/pages";
 import { intQuery, readJson } from "./http";
 
-/** Services validate their input; routes pass the body on as it came. */
+/** Services validate their input; a route passes the body on as it came. */
+type Body<F extends (...args: never[]) => unknown> = Parameters<F>[Parameters<F>["length"] extends 5 ? 4 : 5];
+
 export function pageRoutes(deps: ServiceDeps) {
   return new Hono<AppEnv>()
     .get("/sites/:siteId/pages", async (c) =>
@@ -51,7 +53,7 @@ export function pageRoutes(deps: ServiceDeps) {
         c.get("principal"),
         c.req.param("siteId"),
         c.req.param("pageId"),
-        (await readJson(c)) as Parameters<typeof updatePage>[4],
+        (await readJson(c)) as Body<typeof updatePage>,
       );
       return c.json({ page });
     })
@@ -65,7 +67,7 @@ export function pageRoutes(deps: ServiceDeps) {
         c.get("principal"),
         c.req.param("siteId"),
         c.req.param("pageId"),
-        (await readJson(c)) as Parameters<typeof addSection>[4],
+        (await readJson(c)) as Body<typeof addSection>,
       );
       return c.json(result, 201);
     })
@@ -82,14 +84,7 @@ export function pageRoutes(deps: ServiceDeps) {
     .post("/sites/:siteId/pages/:pageId/sections/:sectionId/duplicate", async (c) => {
       const { siteId, pageId, sectionId } = c.req.param();
       const body = (await readJson(c)) as Parameters<typeof duplicateSection>[5];
-      const result = await duplicateSection(
-        deps,
-        c.get("principal"),
-        siteId,
-        pageId,
-        sectionId,
-        body,
-      );
+      const result = await duplicateSection(deps, c.get("principal"), siteId, pageId, sectionId, body);
       return c.json(result, 201);
     })
     .delete("/sites/:siteId/pages/:pageId/sections/:sectionId", async (c) => {

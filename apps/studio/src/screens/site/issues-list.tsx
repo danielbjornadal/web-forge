@@ -51,9 +51,7 @@ export function IssuesList({
         const page = document?.pages.find((p) => p.id === target.pageId);
         const section = page?.sections.find((s) => s.id === target.sectionId);
         const info = section ? sectionTypeInfo(section.type, document) : null;
-        return [page?.title, info ? schemaText(info.label) : section?.type]
-          .filter(Boolean)
-          .join(" › ");
+        return [page?.title, info ? schemaText(info.label) : section?.type].filter(Boolean).join(" › ");
       }
       case "header":
         return t.editor.header;

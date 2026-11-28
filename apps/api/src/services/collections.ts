@@ -1,23 +1,12 @@
-import {
-  and,
-  asc,
-  type CollectionItemRow,
-  type CollectionRow,
-  collectionItems,
-  collections,
-  count,
-  eq,
-  gte,
-  max,
-  sql,
-} from "@forge/db";
-import { collectionSchema } from "@forge/schema";
+import { type CollectionItemRow, type CollectionRow, collectionItems, collections } from "@forge/db";
+import { collectionSchema, type FieldsDescriptor, fieldsDescriptorSchema } from "@forge/schema";
+import { and, asc, count, eq, gte, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { authorizeSite } from "../auth/authorize";
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
-import { itemDataIssues, parseFields, throwIfIssues } from "./content-rules";
+import { itemDataIssues, throwIfIssues } from "./content-rules";
 import { type DbOrTx, isUuid, pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 import { touchDraft } from "./draft";
@@ -60,6 +49,20 @@ function itemView(row: CollectionItemRow): ItemView {
     position: row.position,
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** Parses a field list; issues are reported under `fields`. */
+function parseFields(input: unknown): FieldsDescriptor {
+  const parsed = fieldsDescriptorSchema.safeParse(input);
+  if (parsed.success) return parsed.data;
+  throw new AppError(
+    "validation_failed",
+    "The field list is invalid",
+    parsed.error.issues.map((issue) => ({
+      path: ["fields", ...issue.path.map(String)],
+      message: issue.message,
+    })),
+  );
 }
 
 const collectionNotFound = () => new AppError("not_found", "Collection not found");
@@ -132,7 +135,7 @@ export async function createCollection(
   input: z.input<typeof createCollectionInputSchema>,
 ): Promise<CollectionView> {
   const data = createCollectionInputSchema.parse(input);
-  const fields = parseFields(data.fields);
+  const fields = parseFieldsDescriptor(data.fields);
   const site = await authorizeSite(deps.db, principal, siteId, "write");
   try {
     return await deps.db.transaction(async (tx) => {
@@ -172,7 +175,7 @@ export async function updateCollection(
   input: z.input<typeof updateCollectionInputSchema>,
 ): Promise<CollectionView> {
   const data = updateCollectionInputSchema.parse(input);
-  const fields = data.fields === undefined ? undefined : parseFields(data.fields);
+  const fields = data.fields === undefined ? undefined : parseFieldsDescriptor(data.fields);
   const site = await authorizeSite(deps.db, principal, siteId, "write");
   try {
     return await deps.db.transaction(async (tx) => {
@@ -270,10 +273,7 @@ export async function createItem(
   return deps.db.transaction(async (tx) => {
     await touchDraft(tx, siteId);
     const collection = await findCollection(tx, siteId, collectionId, true);
-    throwIfIssues(
-      await itemDataIssues(tx, siteId, collection.fields, data.data),
-      "The item is invalid",
-    );
+    throwIfIssues(await itemDataIssues(tx, siteId, collection.fields, data.data), "The item is invalid");
     let position: number;
     if (data.index === undefined) {
       const [last] = await tx
@@ -328,10 +328,7 @@ export async function updateItem(
     await touchDraft(tx, siteId);
     const collection = await findCollection(tx, siteId, collectionId);
     const item = await findItem(tx, collection.id, itemId);
-    throwIfIssues(
-      await itemDataIssues(tx, siteId, collection.fields, data.data),
-      "The item is invalid",
-    );
+    throwIfIssues(await itemDataIssues(tx, siteId, collection.fields, data.data), "The item is invalid");
     const [row] = await tx
       .update(collectionItems)
       .set({ data: data.data })
@@ -401,11 +398,9 @@ export async function reorderItems(
       given.size !== known.size ||
       ![...given].every((id) => known.has(id))
     )
-      throw new AppError(
-        "validation_failed",
-        "itemIds must list every item of the collection once",
-        [{ path: ["itemIds"], message: `The collection has ${known.size} items` }],
-      );
+      throw new AppError("validation_failed", "itemIds must list every item of the collection once", [
+        { path: ["itemIds"], message: `The collection has ${known.size} items` },
+      ]);
     const updated: CollectionItemRow[] = [];
     for (const [position, id] of data.itemIds.entries()) {
       const [row] = await tx

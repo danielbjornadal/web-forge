@@ -6,8 +6,8 @@ import { getDraft } from "../../services/draft";
 import { createPreviewLink } from "../../services/preview";
 import { getSnapshot, listSnapshots, publishSite, rollbackSite } from "../../services/publish";
 import {
-  archiveSite,
   type CreateSiteInput,
+  archiveSite,
   createSite,
   getSite,
   listSites,
@@ -22,11 +22,7 @@ export function siteRoutes(deps: ServiceDeps) {
   return new Hono<AppEnv>()
     .get("/sites", async (c) => c.json({ sites: await listSites(deps, c.get("principal")) }))
     .post("/sites", async (c) => {
-      const site = await createSite(
-        deps,
-        c.get("principal"),
-        (await readJson(c)) as CreateSiteInput,
-      );
+      const site = await createSite(deps, c.get("principal"), (await readJson(c)) as CreateSiteInput);
       return c.json({ site }, 201);
     })
     .get("/sites/:siteId", async (c) =>
@@ -56,22 +52,12 @@ export function siteRoutes(deps: ServiceDeps) {
     )
     .get("/sites/:siteId/snapshots/:snapshotId", async (c) =>
       c.json(
-        await getSnapshot(
-          deps,
-          c.get("principal"),
-          c.req.param("siteId"),
-          c.req.param("snapshotId"),
-        ),
+        await getSnapshot(deps, c.get("principal"), c.req.param("siteId"), c.req.param("snapshotId")),
       ),
     )
     .post("/sites/:siteId/rollback", async (c) => {
       const { snapshotId } = rollbackSchema.parse(await readJson(c));
-      const snapshot = await rollbackSite(
-        deps,
-        c.get("principal"),
-        c.req.param("siteId"),
-        snapshotId,
-      );
+      const snapshot = await rollbackSite(deps, c.get("principal"), c.req.param("siteId"), snapshotId);
       return c.json({ snapshot });
     })
     .post("/sites/:siteId/preview-links", async (c) => {

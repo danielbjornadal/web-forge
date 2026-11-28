@@ -84,15 +84,12 @@ export async function createPreviewLink(
   };
 }
 
-/**
- * The draft document a preview token shows, with its issues and its custom sections
- * rendered in preview mode. A custom section that cannot be rendered is an issue.
- */
+/** The draft document a preview token shows, with its issues. */
 export async function getPreviewDocument(
-  deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "customSections">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "preview">,
   token: string,
 ): Promise<{ siteId: string; document: SiteDocument; issues: Issue[] }> {
   const { siteId } = verifyPreviewToken(deps.preview.signingSecret, token, deps.clock.now());
-  const draft = await readDraft(deps, siteId, "preview");
+  const draft = await readDraft(deps.db, siteId);
   return { siteId, document: draft.document, issues: draft.issues };
 }

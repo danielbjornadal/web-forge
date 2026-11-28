@@ -1,12 +1,13 @@
-import { and, desc, eq, max, type Snapshot, sites, snapshots } from "@forge/db";
+import { type Snapshot, sites, snapshots } from "@forge/db";
 import type { SiteDocument } from "@forge/schema";
+import { and, desc, eq, max } from "drizzle-orm";
 import { authorizeSite } from "../auth/authorize";
 import { actorLabel, type Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
 import { isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
-import { readDraft } from "./draft";
+import { buildDraft } from "./draft";
 
 export type SnapshotSummary = {
   id: string;
@@ -30,46 +31,25 @@ function snapshotSummary(
 }
 
 /**
- * Publishes the draft: reads and validates it and renders its custom sections without
- * a lock, then stores it as the site's next snapshot, which the renderer then serves. An
- * invalid draft, or one with a custom section that cannot be rendered, is refused with
- * `invalid_document` and its issues. When the draft changes while it renders, it is read
- * and rendered once more; when it changes again, the publish is refused with
- * `draft_changed`. Publishes of one site store their snapshots one at a time, as each
- * holds the site row's lock from its revision check until it commits.
+ * Publishes the draft: assembles and validates it, renders custom sections and stores
+ * it as the site's next snapshot, which the renderer then serves. An invalid draft is
+ * refused with `invalid_document` and its issues. Publishes of one site run one at a
+ * time, as each holds the site row's lock until it commits.
  */
 export async function publishSite(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections">,
+  deps: Pick<ServiceDeps, "db">,
   principal: Principal,
   siteId: string,
 ): Promise<SnapshotSummary> {
   await authorizeSite(deps.db, principal, siteId, "publish");
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const draft = await readDraft(deps, siteId, "published");
+  return deps.db.transaction(async (tx) => {
+    const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for("update");
+    if (!site) throw new AppError("not_found", "Site not found");
+    const draft = await buildDraft(tx, site);
     if (!draft.valid)
       throw new AppError("invalid_document", "The draft has issues to fix before publishing", {
         issues: draft.issues,
       });
-    const snapshot = await storeSnapshot(deps, principal, siteId, draft);
-    if (snapshot) return snapshot;
-  }
-  throw new AppError(
-    "draft_changed",
-    "The draft changed while it was being published; publish again",
-  );
-}
-
-/** Stores a rendered draft as the next snapshot; null when the draft has changed since it was read. */
-async function storeSnapshot(
-  deps: Pick<ServiceDeps, "db">,
-  principal: Principal,
-  siteId: string,
-  draft: { document: SiteDocument; draftRevision: number },
-): Promise<SnapshotSummary | null> {
-  return deps.db.transaction(async (tx) => {
-    const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for("update");
-    if (!site) throw new AppError("not_found", "Site not found");
-    if (site.draftRevision !== draft.draftRevision) return null;
     const [last] = await tx
       .select({ number: max(snapshots.number) })
       .from(snapshots)
@@ -161,11 +141,7 @@ export async function rollbackSite(
       workspaceId: site.workspaceId,
       siteId,
       action: "site.rollback",
-      details: {
-        snapshotId: row.id,
-        number: row.number,
-        previousSnapshotId: site.publishedSnapshotId,
-      },
+      details: { snapshotId: row.id, number: row.number, previousSnapshotId: site.publishedSnapshotId },
     });
     return snapshotSummary(row, row.id);
   });

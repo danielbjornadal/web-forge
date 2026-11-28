@@ -1,19 +1,9 @@
-import {
-  customSectionTypeSchema,
-  fieldsJsonSchema,
-  isSectionType,
-  type SectionType,
-  sectionTypeNames,
-  sectionTypes,
-} from "@forge/schema";
+import { fieldsJsonSchema, type SectionType, sectionTypeNames, sectionTypes } from "@forge/schema";
 import { templateSummaries, templates } from "@forge/sections";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { AppError } from "../../errors";
-import { getCustomSection } from "../../services/custom-sections";
 import { sectionExamples } from "../examples";
 import { authoringGuide } from "../guide";
-import { siteId } from "../inputs";
 import { annotations, defineTool, type ToolContext } from "../tool";
 
 const placement = (type: SectionType) =>
@@ -31,10 +21,7 @@ export function registerDiscoveryTools(server: McpServer, ctx: ToolContext) {
       input: z.strictObject({}),
       annotations: annotations.read,
     },
-    async () => ({
-      summary: "The Web Forge authoring guide",
-      content: [{ type: "text", text: authoringGuide }],
-    }),
+    async () => ({ summary: "The Web Forge authoring guide", content: [{ type: "text", text: authoringGuide }] }),
   );
 
   defineTool(
@@ -71,7 +58,7 @@ export function registerDiscoveryTools(server: McpServer, ctx: ToolContext) {
     {
       title: "List section types",
       description:
-        "Every built-in section type with what it is for and its variants. header and footer belong in the site settings; every other type goes on pages. Call forge_get_section_type for a type's props. A site's own custom section types are listed by forge_list_custom_sections.",
+        "Every built-in section type with what it is for and its variants. header and footer belong in the site settings; every other type goes on pages. Call forge_get_section_type for a type's props.",
       input: z.strictObject({}),
       output: z.looseObject({
         sectionTypes: z.array(
@@ -88,10 +75,7 @@ export function registerDiscoveryTools(server: McpServer, ctx: ToolContext) {
           label: sectionTypes[type].label,
           description: sectionTypes[type].description,
           placement: placement(type),
-          variants: sectionTypes[type].variants.map((v) => ({
-            id: v.id,
-            description: v.description,
-          })),
+          variants: sectionTypes[type].variants.map((v) => ({ id: v.id, description: v.description })),
         })),
       },
     }),
@@ -104,44 +88,18 @@ export function registerDiscoveryTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Get a section type",
       description:
-        "One section type in full: its variants, the JSON Schema of its props (field limits, required fields, defaults) and, for built-in types, an example props object. MEDIA_ID and PAGE_ID in the example stand for ids from forge_import_media and forge_get_site. For a custom section type custom:<slug>, pass the siteId too.",
+        "One section type in full: its variants, the JSON Schema of its props (field limits, required fields, defaults) and an example props object. MEDIA_ID and PAGE_ID in the example stand for ids from forge_import_media and forge_get_site.",
       input: z.strictObject({
-        type: z
-          .union([z.enum(sectionTypeNames), customSectionTypeSchema])
-          .describe("A type from forge_list_section_types, or custom:<slug> of the site."),
-        siteId: siteId
-          .optional()
-          .describe("The site of a custom:<slug> type; not needed for built-in types."),
+        type: z.enum(sectionTypeNames).describe("A type from forge_list_section_types."),
       }),
       output: z.looseObject({
         type: z.string(),
         propsSchema: z.record(z.string(), z.unknown()),
+        example: z.record(z.string(), z.unknown()),
       }),
       annotations: annotations.read,
     },
-    async ({ type, siteId: site }) => {
-      if (!isSectionType(type)) {
-        if (site === undefined)
-          throw new AppError("validation_failed", "A custom section type needs the siteId", [
-            { path: ["siteId"], message: "Required for custom:<slug>" },
-          ]);
-        const custom = await getCustomSection(
-          ctx.deps,
-          ctx.principal,
-          site,
-          type.slice("custom:".length),
-        );
-        return {
-          summary: `${custom.name} (${type}), revision ${custom.revision}`,
-          data: {
-            type,
-            label: custom.name,
-            placement: "page",
-            variants: [],
-            propsSchema: fieldsJsonSchema(custom.fields),
-          },
-        };
-      }
+    async ({ type }) => {
       const definition = sectionTypes[type];
       return {
         summary: `${definition.label} (${type}): ${definition.variants.length} variants`,

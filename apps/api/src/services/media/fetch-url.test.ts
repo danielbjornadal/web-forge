@@ -89,18 +89,18 @@ it.each([
 it.each([
   { start: "https://public.example/logo.png", connected: [["93.184.216.34"]] },
   { start: "https://hop.example/logo.png", connected: [["93.184.216.36"], ["93.184.216.34"]] },
-])(
-  "fetches $start over connections pinned to the vetted addresses",
-  async ({ start, connected: expected }) => {
-    const { transport, connected } = fakeTransport();
-    const { url, response } = await fetchPublicUrl(
-      start,
-      transport,
-      policy,
-      new AbortController().signal,
-    );
-    expect(url.href).toBe("https://public.example/logo.png");
-    expect(response.status).toBe(200);
-    expect(connected).toEqual(expected);
-  },
-);
+])("fetches $start over connections pinned to the vetted addresses", async ({
+  start,
+  connected: expected,
+}) => {
+  const { transport, connected } = fakeTransport();
+  const { url, response } = await fetchPublicUrl(
+    start,
+    transport,
+    policy,
+    new AbortController().signal,
+  );
+  expect(url.href).toBe("https://public.example/logo.png");
+  expect(response.status).toBe(200);
+  expect(connected).toEqual(expected);
+});

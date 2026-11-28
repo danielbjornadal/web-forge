@@ -4,13 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppError } from "../../errors";
 import type { MediaKindLimits } from "../deps";
-import {
-  type DetectedType,
-  detectMediaType,
-  SNIFF_BYTES,
-  SVG_MIME,
-  unsafeSvgReason,
-} from "./detect";
+import { type DetectedType, detectMediaType, SNIFF_BYTES, SVG_MIME, unsafeSvgReason } from "./detect";
 
 /** An uploaded or fetched file in a temporary directory, typed by its content. */
 export type IngestedFile = {
@@ -46,7 +40,7 @@ async function typeOf(head: Buffer): Promise<DetectedType> {
  * soon as it passes the cap. An SVG is refused when it holds script or similar markup.
  */
 export async function ingestStream(
-  source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  source: AsyncIterable<Uint8Array>,
   limits: MediaKindLimits,
 ): Promise<IngestedFile> {
   const dir = await mkdtemp(join(tmpdir(), "forge-media-"));

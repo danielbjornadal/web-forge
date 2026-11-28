@@ -126,7 +126,10 @@ it.each<RedeemRow>([
     name: "a used link",
     arrange: async (siteId) => {
       const token = await newLink(siteId);
-      await db.update(claimLinks).set({ usedAt: new Date() }).where(eq(claimLinks.siteId, siteId));
+      await db
+        .update(claimLinks)
+        .set({ usedAt: new Date() })
+        .where(eq(claimLinks.siteId, siteId));
       return token;
     },
     outcome: "claim_used",

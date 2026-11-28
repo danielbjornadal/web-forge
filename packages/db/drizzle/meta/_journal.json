@@ -22,34 +22,6 @@
       "when": 1795720025759,
       "tag": "0002_puzzling_black_crow",
       "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1795720496823,
-      "tag": "0003_flaky_stellaris",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1795725348529,
-      "tag": "0004_auth_invites",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1795731115936,
-      "tag": "0005_open_invite_unique",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1795733653801,
-      "tag": "0006_form_mail_status",
-      "breakpoints": true
     }
   ]
 }

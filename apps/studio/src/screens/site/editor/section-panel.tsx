@@ -1,5 +1,5 @@
 import type { Section } from "@forge/schema";
-import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import type { CollectionView, PageSummary } from "../../../api/types";
 import { FieldsEditor } from "../../../editor/fields/fields-editor";
 import type { FieldErrors } from "../../../editor/validation";
@@ -9,10 +9,7 @@ import { Icon, Notice } from "../../../ui/misc";
 import type { SectionTypeInfo } from "../data";
 
 /** Opens and focuses the field a click in the preview pointed at, or the closest field around it. */
-function useFocusField(
-  container: RefObject<HTMLElement | null>,
-  focus: { path: string; nonce: number } | null,
-) {
+function useFocusField(container: React.RefObject<HTMLElement | null>, focus: { path: string; nonce: number } | null) {
   useEffect(() => {
     if (!focus || !container.current) return;
     const root = container.current;
@@ -22,10 +19,7 @@ function useFocusField(
       let bestLength = -1;
       for (const element of fields) {
         const path = element.dataset.fieldPath ?? "";
-        if (
-          (focus.path === path || focus.path.startsWith(`${path}.`)) &&
-          path.length > bestLength
-        ) {
+        if ((focus.path === path || focus.path.startsWith(`${path}.`)) && path.length > bestLength) {
           best = element;
           bestLength = path.length;
         }
@@ -86,9 +80,7 @@ export function SectionPanel({
                 key={v.id}
                 className={cx(
                   "flex cursor-pointer flex-col rounded-lg border px-3 py-2 text-sm",
-                  v.id === variant
-                    ? "border-brand bg-brand-soft"
-                    : "border-line bg-white hover:border-brand/50",
+                  v.id === variant ? "border-brand bg-brand-soft" : "border-line bg-white hover:border-brand/50",
                 )}
               >
                 <input

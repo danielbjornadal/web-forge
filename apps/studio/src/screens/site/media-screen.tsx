@@ -5,15 +5,10 @@ import { useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import { api } from "../../api/endpoints";
 import type { MediaUsage, MediaView } from "../../api/types";
-import {
-  DropZone,
-  ImportByUrl,
-  MediaThumb,
-  useMediaIntake,
-} from "../../editor/fields/media-picker";
+import { DropZone, ImportByUrl, MediaThumb, useMediaIntake } from "../../editor/fields/media-picker";
 import { useMediaLibrary } from "../../editor/media";
-import { useI18n } from "../../i18n";
 import { formatBytes, formatDateTime } from "../../i18n/format";
+import { useI18n } from "../../i18n";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { FieldShell, Input, useFieldId } from "../../ui/field";
@@ -25,15 +20,7 @@ import { SiteScreen } from "./site-layout";
 
 type Filter = "all" | MediaKind;
 
-function MediaDetails({
-  siteId,
-  media,
-  onClose,
-}: {
-  siteId: string;
-  media: MediaView | null;
-  onClose: () => void;
-}) {
+function MediaDetails({ siteId, media, onClose }: { siteId: string; media: MediaView | null; onClose: () => void }) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -90,9 +77,7 @@ function MediaDetails({
   const usageText = (usage: MediaUsage) => {
     switch (usage.in) {
       case "page":
-        return t.media.usedOnPage(
-          pages.data?.find((p) => p.id === usage.pageId)?.title ?? usage.pagePath,
-        );
+        return t.media.usedOnPage(pages.data?.find((p) => p.id === usage.pageId)?.title ?? usage.pagePath);
       case "settings":
         return t.media.usedInSettings;
       case "item":
@@ -122,11 +107,7 @@ function MediaDetails({
       }
     >
       <div className="grid gap-5 sm:grid-cols-[14rem_1fr]">
-        <MediaThumb
-          siteId={siteId}
-          media={media}
-          className="aspect-square rounded-lg border border-line"
-        />
+        <MediaThumb siteId={siteId} media={media} className="aspect-square rounded-lg border border-line" />
         <div className="space-y-4">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
             <dt className="text-ink-soft">{t.media.type}</dt>
@@ -146,21 +127,11 @@ function MediaDetails({
           </dl>
           {media.kind === "image" && (
             <FieldShell id={altId} label={t.media.altText} help={t.media.altHelp}>
-              <Input
-                id={altId}
-                value={alt}
-                maxLength={300}
-                onChange={(e) => setAlt(e.target.value)}
-              />
+              <Input id={altId} value={alt} maxLength={300} onChange={(e) => setAlt(e.target.value)} />
             </FieldShell>
           )}
           <FieldShell id={nameId} label={t.media.filename}>
-            <Input
-              id={nameId}
-              value={filename}
-              maxLength={255}
-              onChange={(e) => setFilename(e.target.value)}
-            />
+            <Input id={nameId} value={filename} maxLength={255} onChange={(e) => setFilename(e.target.value)} />
           </FieldShell>
           {usages && (
             <Notice tone="warn">
@@ -229,9 +200,7 @@ export function MediaScreen() {
                   className="block w-full overflow-hidden rounded-xl border border-line bg-white text-left hover:border-brand"
                 >
                   <MediaThumb siteId={siteId} media={media} className="aspect-square" />
-                  <span className="block truncate px-2.5 py-1.5 text-xs">
-                    {media.filename ?? media.id}
-                  </span>
+                  <span className="block truncate px-2.5 py-1.5 text-xs">{media.filename ?? media.id}</span>
                   {media.kind === "image" && !media.alt && (
                     <span className="block px-2.5 pb-1.5 text-xs text-warn">{t.media.noAlt}</span>
                   )}
@@ -242,12 +211,7 @@ export function MediaScreen() {
         )}
       </div>
       <MediaDetails siteId={siteId} media={selected} onClose={() => setSelected(null)} />
-      <Dialog
-        open={importing}
-        onClose={() => setImporting(false)}
-        title={t.media.importButton}
-        closeLabel={t.common.close}
-      >
+      <Dialog open={importing} onClose={() => setImporting(false)} title={t.media.importButton} closeLabel={t.common.close}>
         <ImportByUrl
           busy={intake.busy}
           onImport={async (url) => {

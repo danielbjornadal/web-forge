@@ -1,9 +1,7 @@
-import { and, collections, customSections, eq, inArray, media, pages } from "@forge/db";
+import { collections, customSections, media, pages } from "@forge/db";
 import {
   collectReferences,
   type Fields,
-  type FieldsDescriptor,
-  fieldsDescriptorSchema,
   fieldsSchema,
   type Issue,
   type IssueCode,
@@ -14,6 +12,7 @@ import {
   sectionSchema,
   sectionTypes,
 } from "@forge/schema";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "../errors";
 import { type DbOrTx, isUuid } from "./db";
@@ -37,20 +36,6 @@ function zodIssues(error: z.ZodError, code: IssueCode, prefix: IssuePath): Issue
   }));
 }
 
-/** Parses a field list of a collection or a custom section; issues are reported under `fields`. */
-export function parseFields(input: unknown): FieldsDescriptor {
-  const parsed = fieldsDescriptorSchema.safeParse(input);
-  if (parsed.success) return parsed.data;
-  throw new AppError(
-    "validation_failed",
-    "The field list is invalid",
-    parsed.error.issues.map((issue) => ({
-      path: ["fields", ...issue.path.map(String)],
-      message: issue.message,
-    })),
-  );
-}
-
 /** Throws `invalid_props` (422) with the issues, when there are any. */
 export function throwIfIssues(issues: Issue[], message = "The props are invalid"): void {
   if (issues.length > 0) throw new AppError("invalid_props", message, { issues });
@@ -69,17 +54,9 @@ export async function referenceIssues(
   references: Reference[],
 ): Promise<Issue[]> {
   if (references.length === 0) return [];
-  const wanted = {
-    page: new Set<string>(),
-    media: new Set<string>(),
-    collection: new Set<string>(),
-  };
+  const wanted = { page: new Set<string>(), media: new Set<string>(), collection: new Set<string>() };
   for (const r of references) if (isUuid(r.id)) wanted[r.kind].add(r.id);
-  const found = {
-    page: new Set<string>(),
-    media: new Set<string>(),
-    collection: new Set<string>(),
-  };
+  const found = { page: new Set<string>(), media: new Set<string>(), collection: new Set<string>() };
   const tables = { page: pages, media, collection: collections } as const;
   for (const kind of ["page", "media", "collection"] as const) {
     const ids = [...wanted[kind]];
@@ -149,8 +126,7 @@ export async function sectionIssues(
     ? sectionPropsSchema(section.type)
     : fieldsSchema(fields);
   const parsed = schema.safeParse(section.props);
-  if (!parsed.success)
-    return [...issues, ...zodIssues(parsed.error, "invalid_props", [...prefix, "props"])];
+  if (!parsed.success) return [...issues, ...zodIssues(parsed.error, "invalid_props", [...prefix, "props"])];
   const references = collectReferences(fields, parsed.data as Record<string, unknown>, [
     ...prefix,
     "props",

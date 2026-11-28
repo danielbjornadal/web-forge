@@ -6,11 +6,7 @@ const settings = {
   token: "t".repeat(32),
   previewBaseUrl: "http://preview.test",
 };
-const request = {
-  url: "http://preview.test/_preview/x/",
-  viewport: "desktop",
-  fullPage: true,
-} as const;
+const request = { url: "http://preview.test/_preview/x/", viewport: "desktop", fullPage: true } as const;
 
 const image = (bytes: number, type: string) =>
   new Response(new Uint8Array(bytes), {
@@ -33,25 +29,10 @@ function fakeFetch(responses: Response[]) {
 }
 
 it.each([
-  {
-    name: "busy",
-    response: failure(503, "busy", { "retry-after": "15" }),
-    code: "busy",
-    details: { retryAfterSeconds: 15 },
-  },
+  { name: "busy", response: failure(503, "busy", { "retry-after": "15" }), code: "busy", details: { retryAfterSeconds: 15 } },
   { name: "timeout", response: failure(504, "timeout"), code: "timeout" },
-  {
-    name: "navigation_failed",
-    response: failure(502, "navigation_failed"),
-    code: "navigation_failed",
-    details: { status: 404 },
-  },
-  {
-    name: "a wrong token",
-    response: failure(401, "unauthorized"),
-    code: "screenshot_failed",
-    details: { status: 401 },
-  },
+  { name: "navigation_failed", response: failure(502, "navigation_failed"), code: "navigation_failed", details: { status: 404 } },
+  { name: "a wrong token", response: failure(401, "unauthorized"), code: "screenshot_failed", details: { status: 401 } },
 ])("maps the service's $name to a tool error", async ({ response, code, details }) => {
   const { fetchImpl } = fakeFetch([response]);
   const error = await captureScreenshot(settings, request, fetchImpl).catch((e: unknown) => e);
@@ -71,10 +52,7 @@ it.each([
   },
   {
     name: "a JPEG still over the limit is refused",
-    responses: [
-      image(MAX_SCREENSHOT_BYTES + 1, "image/webp"),
-      image(MAX_SCREENSHOT_BYTES + 1, "image/jpeg"),
-    ],
+    responses: [image(MAX_SCREENSHOT_BYTES + 1, "image/webp"), image(MAX_SCREENSHOT_BYTES + 1, "image/jpeg")],
     error: { code: "image_too_large" },
   },
 ])("$name", async ({ responses, result, error }) => {

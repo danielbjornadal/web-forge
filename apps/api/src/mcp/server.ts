@@ -3,7 +3,6 @@ import { z } from "zod";
 import { authoringGuide } from "./guide";
 import type { ToolContext } from "./tool";
 import { registerCollectionTools } from "./tools/collections";
-import { registerCustomSectionTools } from "./tools/custom-sections";
 import { registerDiscoveryTools } from "./tools/discovery";
 import { registerMediaTools } from "./tools/media";
 import { registerPageTools } from "./tools/pages";
@@ -38,7 +37,6 @@ export function createForgeMcpServer(ctx: ToolContext): McpServer {
   registerSiteTools(server, ctx);
   registerPageTools(server, ctx);
   registerCollectionTools(server, ctx);
-  registerCustomSectionTools(server, ctx);
   registerMediaTools(server, ctx);
   registerPublishingTools(server, ctx);
 
@@ -47,30 +45,24 @@ export function createForgeMcpServer(ctx: ToolContext): McpServer {
     "forge://guide",
     {
       title: "Web Forge authoring guide",
-      description:
-        "How to rebuild a business's website in Web Forge, and the rules for its content.",
+      description: "How to rebuild a business's website in Web Forge, and the rules for its content.",
       mimeType: "text/markdown",
     },
-    async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: "text/markdown", text: authoringGuide }],
-    }),
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: authoringGuide }] }),
   );
 
   server.registerPrompt(
     "rebuild_site",
     {
       title: "Rebuild a business's website",
-      description:
-        "The workflow for recreating a small business's website in Web Forge and handing it over.",
+      description: "The workflow for recreating a small business's website in Web Forge and handing it over.",
       argsSchema: z.object({
         sourceUrl: z.string().describe("The address of the business's current website."),
         businessName: z.string().describe("The business's name."),
       }),
     },
     ({ sourceUrl, businessName }) => ({
-      messages: [
-        { role: "user", content: { type: "text", text: rebuildPrompt(sourceUrl, businessName) } },
-      ],
+      messages: [{ role: "user", content: { type: "text", text: rebuildPrompt(sourceUrl, businessName) } }],
     }),
   );
 

@@ -122,17 +122,6 @@ describe("validateSiteDocument", () => {
       ["pages", 0, "sections", 0, "props", "heading"],
     ],
     [
-      "invalid_props",
-      (doc) => {
-        doc.pages[1]?.sections.push({
-          id: "contact",
-          type: "contact",
-          props: { recipient: "post at bakeriet.no" },
-        });
-      },
-      ["pages", 1, "sections", 0, "props", "recipient"],
-    ],
-    [
       "dangling_page_link",
       (doc) => {
         doc.pages.pop();

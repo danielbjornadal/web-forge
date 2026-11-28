@@ -1,4 +1,4 @@
-import { type Fields, f, fieldsSchema, type InferFields, type InferFieldsInput } from "./fields";
+import { type FieldDef, type Fields, f, fieldsSchema, type InferFields } from "./fields";
 
 export type SectionVariant = { id: string; label: string; description: string };
 
@@ -17,22 +17,8 @@ function defineSectionType<const D extends SectionTypeDefinition>(definition: D)
 
 const heading = f.text({ label: "Heading", maxLength: 120 });
 const intro = f.text({ label: "Introduction", multiline: true, maxLength: 600 });
-const action = (label: string, help?: string) => f.link({ label, help });
-
-/** Whether a contact form shows an input, and whether visitors must fill it in. */
-const formInput = <const D extends "required" | "optional" | "hidden">(
-  label: string,
-  fallback: D,
-) =>
-  f.select({
-    label,
-    options: [
-      { value: "required", label: "Required" },
-      { value: "optional", label: "Optional" },
-      { value: "hidden", label: "Hidden" },
-    ],
-    default: fallback,
-  });
+const action = (label: string, help?: string) =>
+  f.link(help ? { label, help } : { label });
 
 export const sectionTypes = {
   header: defineSectionType({
@@ -66,11 +52,7 @@ export const sectionTypes = {
       "Site footer shown on every page: business details, social links, link columns and a closing note.",
     variants: [
       { id: "simple", label: "Simple", description: "One centred block." },
-      {
-        id: "columns",
-        label: "Columns",
-        description: "Business details and link columns side by side.",
-      },
+      { id: "columns", label: "Columns", description: "Business details and link columns side by side." },
     ],
     fields: {
       columns: f.list({
@@ -81,20 +63,11 @@ export const sectionTypes = {
           label: "Column",
           fields: {
             heading: f.text({ label: "Heading", maxLength: 60 }),
-            links: f.list({
-              label: "Links",
-              of: f.link({ label: "Link" }),
-              maxItems: 10,
-              default: [],
-            }),
+            links: f.list({ label: "Links", of: f.link({ label: "Link" }), maxItems: 10, default: [] }),
           },
         }),
       }),
-      note: f.text({
-        label: "Closing note",
-        maxLength: 200,
-        help: "For example © 2026 Business name.",
-      }),
+      note: f.text({ label: "Closing note", maxLength: 200, help: "For example © 2026 Business name." }),
       showBusinessDetails: f.boolean({
         label: "Show business details",
         help: "Address, phone and e-mail from the site's business details.",
@@ -133,16 +106,8 @@ export const sectionTypes = {
       "Formatted body text with an optional heading and image, for introductions, stories and policies.",
     variants: [
       { id: "standard", label: "Standard", description: "A single readable column." },
-      {
-        id: "image-left",
-        label: "Image left",
-        description: "Image on the left, text on the right.",
-      },
-      {
-        id: "image-right",
-        label: "Image right",
-        description: "Text on the left, image on the right.",
-      },
+      { id: "image-left", label: "Image left", description: "Image on the left, text on the right." },
+      { id: "image-right", label: "Image right", description: "Text on the left, image on the right." },
     ],
     fields: {
       heading,
@@ -173,11 +138,7 @@ export const sectionTypes = {
             title: f.text({ label: "Title", required: true, maxLength: 80 }),
             description: f.text({ label: "Description", multiline: true, maxLength: 600 }),
             image: f.image({ label: "Image" }),
-            price: f.text({
-              label: "Price",
-              maxLength: 40,
-              help: "Free text, such as fra kr 450.",
-            }),
+            price: f.text({ label: "Price", maxLength: 40, help: "Free text, such as fra kr 450." }),
             link: f.link({ label: "Link" }),
           },
         }),
@@ -190,11 +151,7 @@ export const sectionTypes = {
     description: "A set of photos with optional captions, opened large in a lightbox.",
     variants: [
       { id: "grid", label: "Grid", description: "Even grid of square crops." },
-      {
-        id: "masonry",
-        label: "Masonry",
-        description: "Columns that keep each photo's proportions.",
-      },
+      { id: "masonry", label: "Masonry", description: "Columns that keep each photo's proportions." },
       { id: "carousel", label: "Carousel", description: "One photo at a time with arrows." },
     ],
     fields: {
@@ -246,8 +203,7 @@ export const sectionTypes = {
 
   team: defineSectionType({
     label: "Team",
-    description:
-      "The people behind the business, each with photo, name, role, a short bio and contact details.",
+    description: "The people behind the business, each with photo, name, role, a short bio and contact details.",
     variants: [
       { id: "grid", label: "Grid", description: "Portrait cards in a grid." },
       { id: "list", label: "List", description: "Rows with the photo beside the bio." },
@@ -322,11 +278,7 @@ export const sectionTypes = {
       "Opening hours by weekday plus upcoming exceptions; uses the site's business hours unless rows are given.",
     variants: [
       { id: "table", label: "Table", description: "One row per weekday." },
-      {
-        id: "compact",
-        label: "Compact",
-        description: "Days with equal hours grouped on one line.",
-      },
+      { id: "compact", label: "Compact", description: "Days with equal hours grouped on one line." },
     ],
     fields: {
       heading,
@@ -354,7 +306,7 @@ export const sectionTypes = {
   contact: defineSectionType({
     label: "Contact",
     description:
-      "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are e-mailed to the business.",
+      "How to reach the business: address, phone and e-mail, falling back to the site's business details.",
     variants: [
       { id: "split", label: "Split", description: "Contact details beside the text." },
       { id: "centered", label: "Centered", description: "Everything centred in one column." },
@@ -368,44 +320,9 @@ export const sectionTypes = {
         maxLength: 300,
         help: "Leave empty to use the address from the business details.",
       }),
-      phone: f.text({
-        label: "Phone",
-        maxLength: 40,
-        help: "Leave empty to use the business phone.",
-      }),
-      email: f.text({
-        label: "E-mail",
-        maxLength: 120,
-        help: "Leave empty to use the business e-mail.",
-      }),
+      phone: f.text({ label: "Phone", maxLength: 40, help: "Leave empty to use the business phone." }),
+      email: f.text({ label: "E-mail", maxLength: 120, help: "Leave empty to use the business e-mail." }),
       showOpeningHours: f.boolean({ label: "Show opening hours", default: false }),
-      showForm: f.boolean({ label: "Show contact form", default: true }),
-      formHeading: f.text({
-        label: "Form heading",
-        maxLength: 120,
-        help: "Leave empty for Send us a message.",
-      }),
-      nameInput: formInput("Name field", "required"),
-      emailInput: formInput("E-mail field", "required"),
-      phoneInput: formInput("Phone field", "hidden"),
-      messageInput: formInput("Message field", "required"),
-      consentText: f.text({
-        label: "Consent text",
-        multiline: true,
-        maxLength: 500,
-        help: "When set, visitors tick a box with this text before sending, such as agreeing to the privacy policy.",
-      }),
-      recipient: f.text({
-        label: "Send messages to",
-        maxLength: 254,
-        help: "An e-mail address. Leave empty to use the business e-mail.",
-      }),
-      successMessage: f.text({
-        label: "Message after sending",
-        multiline: true,
-        maxLength: 300,
-        help: "Leave empty for a standard thank-you.",
-      }),
     },
   }),
 
@@ -448,8 +365,7 @@ export const sectionTypes = {
 
   callToAction: defineSectionType({
     label: "Call to action",
-    description:
-      "A short, prominent prompt with one or two buttons, such as Book a table or Ask for a quote.",
+    description: "A short, prominent prompt with one or two buttons, such as Book a table or Ask for a quote.",
     variants: [
       { id: "banner", label: "Banner", description: "Full-width coloured band." },
       { id: "card", label: "Card", description: "A highlighted card inside the page width." },
@@ -466,11 +382,7 @@ export const sectionTypes = {
     label: "FAQ",
     description: "Frequently asked questions with formatted answers.",
     variants: [
-      {
-        id: "accordion",
-        label: "Accordion",
-        description: "Answers open when a question is clicked.",
-      },
+      { id: "accordion", label: "Accordion", description: "Answers open when a question is clicked." },
       { id: "list", label: "List", description: "All answers visible." },
     ],
     fields: {
@@ -555,11 +467,6 @@ export type SectionProps = {
   [K in SectionType]: InferFields<(typeof sectionTypes)[K]["fields"]>;
 };
 
-/** What a writer may send as props of each built-in section type: fields with a default may be omitted. */
-export type SectionInput = {
-  [K in SectionType]: InferFieldsInput<(typeof sectionTypes)[K]["fields"]>;
-};
-
 /** Variant ids of each built-in section type: `SectionVariantId<"hero">`. */
 export type SectionVariantId<K extends SectionType> =
   (typeof sectionTypes)[K]["variants"][number]["id"];
@@ -579,3 +486,5 @@ export function sectionPropsSchema<K extends SectionType>(type: K) {
   }
   return schema as ReturnType<typeof fieldsSchema<(typeof sectionTypes)[K]["fields"]>>;
 }
+
+export type { FieldDef };

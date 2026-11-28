@@ -60,9 +60,7 @@ export function PreviewFrame({
     lastUrl.current = url;
     const current = activeRef.current;
     const next = slotsRef.current[current]?.src === null ? current : 1 - current;
-    setSlots((all) =>
-      all.map((slot, i) => (i === next ? { src: url, loadKey: slot.loadKey + 1 } : slot)),
-    );
+    setSlots((all) => all.map((slot, i) => (i === next ? { src: url, loadKey: slot.loadKey + 1 } : slot)));
     setLoading(next);
   }, [url, version]);
 

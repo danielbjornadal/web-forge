@@ -12,14 +12,9 @@ function cacheHeaders(c: Context<AppEnv>, snapshotId: string) {
 export function contentRoutes(deps: ServiceDeps) {
   return new Hono<AppEnv>()
     .get("/content/sites/:siteId", async (c) => {
-      const published = await getPublishedDocument(
-        deps,
-        c.get("principal"),
-        c.req.param("siteId"),
-        {
-          ifNoneMatch: c.req.header("if-none-match"),
-        },
-      );
+      const published = await getPublishedDocument(deps, c.get("principal"), c.req.param("siteId"), {
+        ifNoneMatch: c.req.header("if-none-match"),
+      });
       cacheHeaders(c, published.snapshotId);
       if (published.notModified) return c.body(null, 304);
       return c.json(published.document);

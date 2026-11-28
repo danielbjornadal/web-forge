@@ -227,11 +227,7 @@ function withMeta(schema: z.ZodType, def: FieldDef): z.ZodType {
 export function fieldSchema(def: FieldDef): z.ZodType {
   const value = fieldValueSchema(def);
   const fallback = def.default;
-  if (fallback !== undefined)
-    return withMeta(
-      value.default(() => structuredClone(fallback)),
-      def,
-    );
+  if (fallback !== undefined) return withMeta(value.default(() => structuredClone(fallback)), def);
   return withMeta(def.required ? value : value.optional(), def);
 }
 

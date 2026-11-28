@@ -9,7 +9,6 @@ import type { McpOptions } from "./mcp/tool";
 import { requestContext } from "./middleware/request-context";
 import { authRoutes } from "./routes/auth";
 import { healthRoutes } from "./routes/health";
-import { type InternalOptions, internalRoutes } from "./routes/internal";
 import { studioRoutes } from "./routes/studio";
 import { v1Routes } from "./routes/v1";
 import type { ServiceDeps } from "./services/deps";
@@ -33,8 +32,6 @@ export type AppDeps = {
   mcp?: McpOptions;
   /** The built Studio, served for every other GET; absent, the API serves no Studio. */
   studioDistDir?: string;
-  /** `/internal`, the routes for the other services: contact form submissions from the renderer. */
-  internal?: InternalOptions;
 };
 
 export function createApp(deps: AppDeps) {
@@ -52,7 +49,6 @@ export function createApp(deps: AppDeps) {
     v1Routes(deps.services, deps.auth, deps.limiter ? { limiter: deps.limiter } : {}),
   );
   if (deps.mcp) app.route("/mcp", mcpRoutes(deps.services, deps.mcp, deps.limiter));
-  if (deps.internal) app.route("/internal", internalRoutes(deps.internal));
   if (deps.studioDistDir)
     app.route("/", studioRoutes(deps.studioDistDir, deps.services.preview.baseUrl));
 
