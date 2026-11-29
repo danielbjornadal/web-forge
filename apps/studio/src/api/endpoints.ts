@@ -39,6 +39,7 @@ export const api = {
   acceptInvite: (token: string) =>
     request<{ siteId: string }>(`/v1/invites/${enc(token)}/accept`, { method: "POST", body: {} }),
 
+  listSites: () => request<{ sites: SiteView[] }>("/v1/sites").then((r) => r.sites),
   getSite: (siteId: string) => request<{ site: SiteView }>(site(siteId)).then((r) => r.site),
   updateSettings: (siteId: string, draftRevision: number, settings: Record<string, unknown>) =>
     request<{ site: SiteView }>(`${site(siteId)}/settings`, {

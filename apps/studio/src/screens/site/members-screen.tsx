@@ -157,6 +157,7 @@ export function MembersScreen() {
       await api.removeMember(siteId, removing.userId);
       if (removing.isYou) {
         await queryClient.invalidateQueries({ queryKey: ["me"] });
+        await queryClient.invalidateQueries({ queryKey: ["sites"] });
         navigate("/", { replace: true });
         return;
       }

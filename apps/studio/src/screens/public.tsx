@@ -123,6 +123,7 @@ export function ClaimScreen() {
     mutationFn: () => api.redeemClaim(token),
     onSuccess: async ({ siteId }) => {
       await queryClient.invalidateQueries({ queryKey: ["me"] });
+      await queryClient.invalidateQueries({ queryKey: ["sites"] });
       navigate(`/sites/${encodeURIComponent(siteId)}/edit`);
     },
   });
@@ -184,6 +185,7 @@ export function InviteScreen() {
     mutationFn: () => api.acceptInvite(token),
     onSuccess: async ({ siteId }) => {
       await queryClient.invalidateQueries({ queryKey: ["me"] });
+      await queryClient.invalidateQueries({ queryKey: ["sites"] });
       navigate(`/sites/${encodeURIComponent(siteId)}/edit`);
     },
   });
