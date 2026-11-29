@@ -60,8 +60,14 @@ export function registerPageTools(server: McpServer, ctx: ToolContext) {
         description: createPageInputSchema.shape.description.describe(
           "The search result description (about 155 characters at most).",
         ),
-        noindex: createPageInputSchema.shape.noindex.describe("true keeps the page out of search engines."),
-        sections: z.array(sectionInput).max(100).default([]).describe("The page's sections in order."),
+        noindex: createPageInputSchema.shape.noindex.describe(
+          "true keeps the page out of search engines.",
+        ),
+        sections: z
+          .array(sectionInput)
+          .max(100)
+          .default([])
+          .describe("The page's sections in order."),
         position: createPageInputSchema.shape.position.describe(
           "Where the page goes in the site's page order; at the end when absent.",
         ),
@@ -71,7 +77,10 @@ export function registerPageTools(server: McpServer, ctx: ToolContext) {
     },
     async ({ siteId: site, ...input }) => {
       const page = await createPage(deps, principal, site, input);
-      return changed(page, `Created page ${page.path} (${page.id}) with ${page.sections.length} sections.`);
+      return changed(
+        page,
+        `Created page ${page.path} (${page.id}) with ${page.sections.length} sections.`,
+      );
     },
   );
 
@@ -186,11 +195,18 @@ export function registerPageTools(server: McpServer, ctx: ToolContext) {
         pageId,
         revision: pageRevision,
         sections: z
-          .array(sectionInput.extend({ id: z.string().optional().describe("Keeps this existing section id.") }))
+          .array(
+            sectionInput.extend({
+              id: z.string().optional().describe("Keeps this existing section id."),
+            }),
+          )
           .max(100)
           .describe("The page's sections in order."),
       }),
-      output: z.looseObject({ sectionIds: z.array(z.string()), page: z.looseObject({ revision: z.number() }) }),
+      output: z.looseObject({
+        sectionIds: z.array(z.string()),
+        page: z.looseObject({ revision: z.number() }),
+      }),
       annotations: { ...annotations.remove, idempotentHint: false },
     },
     async ({ siteId: site, pageId: id, ...input }) => {
@@ -211,7 +227,12 @@ export function registerPageTools(server: McpServer, ctx: ToolContext) {
         siteId,
         pageId,
         revision: pageRevision,
-        index: z.number().int().nonnegative().optional().describe("0 puts it first; at the end when absent."),
+        index: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("0 puts it first; at the end when absent."),
         section: sectionInput,
       }),
       output: sectionOutput,
@@ -270,7 +291,11 @@ export function registerPageTools(server: McpServer, ctx: ToolContext) {
         pageId,
         sectionId,
         revision: pageRevision,
-        toIndex: z.number().int().nonnegative().describe("The section's index after the move; 0 is first."),
+        toIndex: z
+          .number()
+          .int()
+          .nonnegative()
+          .describe("The section's index after the move; 0 is first."),
       }),
       output: sectionOutput,
       annotations: annotations.update,

@@ -1,10 +1,10 @@
-import { type OpeningHours, weekdays, type Weekday } from "@forge/schema";
-import { formatCalendarDate } from "../../i18n/format";
+import { type OpeningHours, type Weekday, weekdays } from "@forge/schema";
+import type { FieldErrors } from "../../editor/validation";
 import { useI18n } from "../../i18n";
+import { formatCalendarDate } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
 import { Input } from "../../ui/field";
 import { Icon } from "../../ui/misc";
-import type { FieldErrors } from "../../editor/validation";
 
 type Interval = { opens: string; closes: string };
 
@@ -41,7 +41,11 @@ function Intervals({
               className="w-20 text-center tabular-nums"
               aria-invalid={error ? true : undefined}
               onChange={(e) =>
-                onChange(intervals.map((it, i) => (i === index ? { ...it, opens: e.target.value.trim() } : it)))
+                onChange(
+                  intervals.map((it, i) =>
+                    i === index ? { ...it, opens: e.target.value.trim() } : it,
+                  ),
+                )
               }
             />
             <span aria-hidden="true">–</span>
@@ -54,10 +58,17 @@ function Intervals({
               className="w-20 text-center tabular-nums"
               aria-invalid={error ? true : undefined}
               onChange={(e) =>
-                onChange(intervals.map((it, i) => (i === index ? { ...it, closes: e.target.value.trim() } : it)))
+                onChange(
+                  intervals.map((it, i) =>
+                    i === index ? { ...it, closes: e.target.value.trim() } : it,
+                  ),
+                )
               }
             />
-            <IconButton label={t.hours.removeInterval} onClick={() => onChange(intervals.filter((_, i) => i !== index))}>
+            <IconButton
+              label={t.hours.removeInterval}
+              onClick={() => onChange(intervals.filter((_, i) => i !== index))}
+            >
               <Icon name="trash" />
             </IconButton>
             {error && <span className="text-xs text-danger">{t.hours.timeRule}</span>}
@@ -69,7 +80,12 @@ function Intervals({
           type="button"
           className="text-sm font-medium text-brand hover:underline"
           onClick={() =>
-            onChange([...intervals, intervals.length === 0 ? { opens: "09:00", closes: "17:00" } : { opens: "", closes: "" }])
+            onChange([
+              ...intervals,
+              intervals.length === 0
+                ? { opens: "09:00", closes: "17:00" }
+                : { opens: "", closes: "" },
+            ])
           }
         >
           {intervals.length === 0 ? t.hours.setOpen : t.hours.addInterval}
@@ -128,7 +144,9 @@ export function OpeningHoursEditor({
                 className="w-44"
                 aria-invalid={errors[`exceptions.${index}.date`] ? true : undefined}
                 onChange={(e) =>
-                  setExceptions(exceptions.map((ex, i) => (i === index ? { ...ex, date: e.target.value } : ex)))
+                  setExceptions(
+                    exceptions.map((ex, i) => (i === index ? { ...ex, date: e.target.value } : ex)),
+                  )
                 }
               />
               <span className="text-sm text-ink-soft">

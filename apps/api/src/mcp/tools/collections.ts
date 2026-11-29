@@ -70,7 +70,10 @@ export function registerCollectionTools(server: McpServer, ctx: ToolContext) {
     },
     async ({ siteId: site, ...input }) => {
       const collection = await createCollection(deps, principal, site, input);
-      return { summary: `Created collection ${collection.slug} (${collection.id}).`, data: { collection } };
+      return {
+        summary: `Created collection ${collection.slug} (${collection.id}).`,
+        data: { collection },
+      };
     },
   );
 
@@ -143,7 +146,12 @@ export function registerCollectionTools(server: McpServer, ctx: ToolContext) {
         siteId,
         collectionId,
         data: itemData,
-        index: z.number().int().nonnegative().optional().describe("0 puts it first; at the end when absent."),
+        index: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("0 puts it first; at the end when absent."),
       }),
       output: itemOutput,
       annotations: annotations.create,
@@ -194,7 +202,8 @@ export function registerCollectionTools(server: McpServer, ctx: ToolContext) {
     "forge_reorder_items",
     {
       title: "Reorder items",
-      description: "Sets the order of a collection's items. List every item id of the collection once.",
+      description:
+        "Sets the order of a collection's items. List every item id of the collection once.",
       input: z.strictObject({
         siteId,
         collectionId,

@@ -96,6 +96,7 @@ function joinLocation(...parts: string[]): string {
 
 type LocatedIssue = {
   code: Issue["code"];
+  reason?: string;
   message: string;
   /** Where the issue is, for people: `Page /om-oss › section 2 (services) › items[0].title`. */
   location: string;
@@ -123,7 +124,12 @@ export function groupIssues(document: SiteDocument, issues: Issue[]): IssueGroup
 
   for (const issue of issues) {
     const [area, index, ...tail] = issue.path;
-    const base = { code: issue.code, message: issue.message, path: issue.path };
+    const base = {
+      code: issue.code,
+      ...(issue.reason !== undefined && { reason: issue.reason }),
+      message: issue.message,
+      path: issue.path,
+    };
     const page = area === "pages" && typeof index === "number" ? document.pages[index] : undefined;
     const item = area === "items" && typeof index === "number" ? document.items[index] : undefined;
 
@@ -151,7 +157,10 @@ export function groupIssues(document: SiteDocument, issues: Issue[]): IssueGroup
           ...(field && { field }),
         });
       } else {
-        group.issues.push({ ...base, location: joinLocation(`Page ${page.path}`, fieldPath(tail)) });
+        group.issues.push({
+          ...base,
+          location: joinLocation(`Page ${page.path}`, fieldPath(tail)),
+        });
       }
     } else if (area === "site") {
       const inSite = issue.path.slice(1);

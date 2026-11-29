@@ -9,9 +9,13 @@ export const JSON_BODY_LIMIT = 1024 * 1024;
 const jsonLimit = bodyLimit({
   maxSize: JSON_BODY_LIMIT,
   onError: () => {
-    throw new AppError("payload_too_large", `A request body may be at most ${JSON_BODY_LIMIT} bytes`, {
-      maxBytes: JSON_BODY_LIMIT,
-    });
+    throw new AppError(
+      "payload_too_large",
+      `A request body may be at most ${JSON_BODY_LIMIT} bytes`,
+      {
+        maxBytes: JSON_BODY_LIMIT,
+      },
+    );
   },
 });
 

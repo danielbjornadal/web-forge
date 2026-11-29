@@ -1,19 +1,33 @@
 import type { Section } from "@forge/schema";
 import { sectionTypes } from "@forge/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../../../api/endpoints";
 import type { CollectionView, DraftResult, PageSummary, SiteView } from "../../../api/types";
+import { type ChromeKey, chromeKeys, chromeStore } from "../../../editor/chrome-store";
 import { starterValues } from "../../../editor/defaults";
-import { type ConflictReport, PageSession, type SaveStatus, type SessionState } from "../../../editor/page-session";
-import { SettingsConflict, saveSettingsSection } from "../../../editor/settings-save";
+import {
+  type ConflictReport,
+  PageSession,
+  type SaveStatus,
+  SessionClosedError,
+  type SessionState,
+} from "../../../editor/page-session";
 import { hasErrors, serverErrors, validateValues } from "../../../editor/validation";
 import { useI18n } from "../../../i18n";
 import { Button, IconButton } from "../../../ui/button";
 import { cx } from "../../../ui/cx";
 import { Dialog } from "../../../ui/dialog";
-import { Select } from "../../../ui/field";
+import { Select, useFieldId } from "../../../ui/field";
 import { Icon, Notice, Spinner } from "../../../ui/misc";
 import { useToast } from "../../../ui/toast";
 import { sectionTypeInfo, useCollections, useDraft, usePages, useSetSite, useSite } from "../data";
@@ -36,15 +50,30 @@ export function EditorScreen() {
   const collections = useCollections(siteId);
   const { t } = useI18n();
 
-  if (site.isError || pages.isError) return <Notice tone="danger" className="m-6">{t.common.loadFailed}</Notice>;
+  if (site.isError || pages.isError)
+    return (
+      <Notice tone="danger" className="m-6">
+        {t.common.loadFailed}
+      </Notice>
+    );
   if (!site.data || !pages.data) return <Spinner label={t.common.loading} className="m-6" />;
   const home = pages.data.find((p) => p.path === "/") ?? pages.data[0];
   if (!pageId) {
     if (!home) return <Notice className="m-6">{t.editor.noPages}</Notice>;
-    return <Navigate to={`/sites/${encodeURIComponent(siteId)}/edit/${home.id}${location.search}`} replace />;
+    return (
+      <Navigate
+        to={`/sites/${encodeURIComponent(siteId)}/edit/${home.id}${location.search}`}
+        replace
+      />
+    );
   }
   const page = pages.data.find((p) => p.id === pageId);
-  if (!page) return <Notice tone="danger" className="m-6">{t.editor.pageMissing}</Notice>;
+  if (!page)
+    return (
+      <Notice tone="danger" className="m-6">
+        {t.editor.pageMissing}
+      </Notice>
+    );
   return (
     <PageEditor
       key={pageId}
@@ -57,8 +86,25 @@ export function EditorScreen() {
   );
 }
 
-const emptyState: SessionState = { page: null, sections: [], errors: {}, status: "loading", savedAt: null };
+const emptyState: SessionState = {
+  page: null,
+  sections: [],
+  errors: {},
+  status: "loading",
+  savedAt: null,
+  loadError: null,
+};
 const noop = () => () => {};
+
+/** Runs a change to a page session; a session closed meanwhile refuses it, which is ignored. */
+function unlessClosed<T>(change: () => T): T | undefined {
+  try {
+    return change();
+  } catch (error) {
+    if (error instanceof SessionClosedError) return undefined;
+    throw error;
+  }
+}
 
 function useSessionState(session: PageSession | null): SessionState {
   return useSyncExternalStore(
@@ -78,17 +124,13 @@ function usePreviewBase(siteId: string): string | null {
   return link.data ? link.data.url.replace(/\/$/, "") : null;
 }
 
-/** Edits of the header and footer, saved to the site settings after a pause. */
+/** Edits of the header and footer, kept in the site's chrome store and saved after a pause. */
 function useChromeEditor(site: SiteView, onSaved: () => void) {
   const { t } = useI18n();
   const toast = useToast();
   const setSite = useSetSite();
-  const [edits, setEdits] = useState<{ header?: Section; footer?: Section }>({});
-  const [saving, setSaving] = useState(0);
-  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const chain = useRef<Promise<void>>(Promise.resolve());
-  const latest = useRef({ site, edits, onSaved, t, toast, setSite });
-  latest.current = { site, edits, onSaved, t, toast, setSite };
+  const latest = useRef({ onSaved, t, toast, setSite });
+  latest.current = { onSaved, t, toast, setSite };
 
   const errorsOf = useCallback(
     (section: Section | undefined) => {
@@ -98,64 +140,52 @@ function useChromeEditor(site: SiteView, onSaved: () => void) {
     },
     [t.errors],
   );
+  const errorsOfLatest = useRef(errorsOf);
+  errorsOfLatest.current = errorsOf;
 
-  const save = useCallback(
-    (key: "header" | "footer") => {
-      chain.current = chain.current.then(async () => {
-        const { site: base, edits: current } = latest.current;
-        const section = current[key];
-        if (!section || hasErrors(errorsOf(section))) return;
-        setSaving((n) => n + 1);
-        try {
-          const { site: saved, collisions } = await saveSettingsSection(api, base, key, section);
-          latest.current.site = saved;
-          latest.current.setSite(saved);
-          setEdits((all) => {
-            if (all[key] !== section) return all;
-            const { [key]: _, ...rest } = all;
-            return rest;
-          });
-          if (collisions.length > 0)
-            latest.current.toast.show({ message: latest.current.t.editor.conflictKept, duration: 8000 });
-          latest.current.onSaved();
-        } catch (error) {
-          if (error instanceof SettingsConflict) {
-            latest.current.setSite(error.site);
-            setEdits(({ [key]: _, ...rest }) => rest);
-            latest.current.toast.show({ message: latest.current.t.editor.conflictReloaded, duration: 8000 });
-          } else latest.current.toast.show({ tone: "error", message: latest.current.t.editor.saveFailed });
-        } finally {
-          setSaving((n) => n - 1);
-        }
-      });
-      return chain.current;
-    },
-    [errorsOf],
+  const store = useMemo(
+    () =>
+      chromeStore(site.id, {
+        api,
+        canSave: (section) => !hasErrors(errorsOfLatest.current(section)),
+        setSite: (saved) => latest.current.setSite(saved),
+      }),
+    [site.id],
+  );
+  store.observe(site);
+  useEffect(
+    () =>
+      store.listen({
+        onSaved: () => latest.current.onSaved(),
+        onMerged: () =>
+          latest.current.toast.show({
+            message: latest.current.t.editor.conflictMerged,
+            duration: 9000,
+          }),
+        onError: () =>
+          latest.current.toast.show({
+            tone: "error",
+            message: latest.current.t.editor.saveFailed,
+          }),
+      }),
+    [store],
   );
 
-  const edit = useCallback(
-    (key: "header" | "footer", section: Section) => {
-      setEdits((all) => ({ ...all, [key]: section }));
-      latest.current.edits = { ...latest.current.edits, [key]: section };
-      clearTimeout(timers.current[key]);
-      timers.current[key] = setTimeout(() => void save(key), 800);
-    },
-    [save],
-  );
+  const state = useSyncExternalStore(store.subscribe, store.getState);
+  const edit = useCallback((key: ChromeKey, section: Section) => store.edit(key, section), [store]);
+  const flush = useCallback(() => store.flush(), [store]);
 
-  const flush = useCallback(async () => {
-    for (const key of ["header", "footer"] as const) {
-      if (timers.current[key]) {
-        clearTimeout(timers.current[key]);
-        delete timers.current[key];
-        await save(key);
-      }
-    }
-    await chain.current;
-  }, [save]);
-
-  const pending = Object.keys(edits).length > 0;
-  return { edits, edit, flush, errorsOf, busy: saving > 0 || pending };
+  return {
+    edits: state.edits,
+    conflicts: state.conflicts,
+    saving: state.saving,
+    edit,
+    keepMine: (key: ChromeKey) => store.keepMine(key),
+    takeTheirs: (key: ChromeKey) => void store.takeTheirs(key),
+    flush,
+    errorsOf,
+    busy: state.busy,
+  };
 }
 
 function PageEditor({
@@ -184,6 +214,7 @@ function PageEditor({
   const [issuesOpen, setIssuesOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const previewBase = usePreviewBase(site.id);
+  const pagePickerId = useFieldId();
   const home = pages.find((p) => p.path === "/");
 
   const latest = useRef({ draft, t, toast });
@@ -196,6 +227,7 @@ function PageEditor({
   }, [queryClient, site.id]);
 
   const [session, setSession] = useState<PageSession | null>(null);
+  const undoToasts = useRef<number[]>([]);
   useEffect(() => {
     const created = new PageSession({
       api,
@@ -220,16 +252,21 @@ function PageEditor({
               : text.editor.conflictMerged;
         show.show({ message, duration: 9000 });
       },
-      onError: () => latest.current.toast.show({ tone: "error", message: latest.current.t.editor.saveFailed }),
+      onError: () =>
+        latest.current.toast.show({ tone: "error", message: latest.current.t.editor.saveFailed }),
       onAdded: (tempId, sectionId) =>
         setSelection((current) =>
-          current?.kind === "section" && current.id === tempId ? { kind: "section", id: sectionId } : current,
+          current?.kind === "section" && current.id === tempId
+            ? { kind: "section", id: sectionId }
+            : current,
         ),
     });
     setSession(created);
-    created.load().catch(() => latest.current.toast.show({ tone: "error", message: latest.current.t.common.loadFailed }));
+    void created.load();
     return () => {
       void created.close();
+      for (const id of undoToasts.current) latest.current.toast.dismiss(id);
+      undoToasts.current = [];
     };
   }, [site.id, page.id, afterSave]);
 
@@ -252,16 +289,24 @@ function PageEditor({
   const selected =
     selection?.kind === "section" ? state.sections.find((s) => s.id === selection.id) : undefined;
   useEffect(() => {
-    if (selection?.kind === "section" && state.status !== "loading" && !selected) setSelection(null);
+    if (selection?.kind === "section" && state.status !== "loading" && !selected)
+      setSelection(null);
   }, [selection, selected, state.status]);
 
   const highlight =
-    selection?.kind === "section" ? selection.id : selection?.kind === "header" ? (header?.id ?? null) : selection?.kind === "footer" ? (footer?.id ?? null) : null;
+    selection?.kind === "section"
+      ? selection.id
+      : selection?.kind === "header"
+        ? (header?.id ?? null)
+        : selection?.kind === "footer"
+          ? (footer?.id ?? null)
+          : null;
 
   const onPreviewSelect = (sectionId: string, field: string | null) => {
     if (header && sectionId === header.id) setSelection({ kind: "header" });
     else if (footer && sectionId === footer.id) setSelection({ kind: "footer" });
-    else if (state.sections.some((s) => s.id === sectionId)) setSelection({ kind: "section", id: sectionId });
+    else if (state.sections.some((s) => s.id === sectionId))
+      setSelection({ kind: "section", id: sectionId });
     else return;
     setFocus({ path: field ?? "", nonce: Date.now() });
   };
@@ -274,23 +319,32 @@ function PageEditor({
   const remove = (id: string) => {
     if (!session) return;
     const index = state.sections.findIndex((s) => s.id === id);
-    const removed = session.remove(id);
+    const removal = unlessClosed(() => session.remove(id));
     if (selection?.kind === "section" && selection.id === id) setSelection(null);
-    if (!removed) return;
-    toast.show({
-      message: t.editor.removed(labelOf(removed.type)),
-      action: {
-        label: t.common.undo,
-        onClick: () =>
-          session.add(
-            {
-              type: removed.type,
-              ...(removed.variant !== undefined && { variant: removed.variant }),
-              props: removed.props,
-            },
-            index,
-          ),
-      },
+    if (!removal) return;
+    const { shown } = removal;
+    const message = t.editor.removed(labelOf(shown.type));
+    const undo = t.common.undo;
+    void removal.done.then((removed) => {
+      if (!removed || session.isClosed()) return;
+      const toastId = toast.show({
+        message,
+        action: {
+          label: undo,
+          onClick: () =>
+            unlessClosed(() =>
+              session.add(
+                {
+                  type: shown.type,
+                  ...(shown.variant !== undefined && { variant: shown.variant }),
+                  props: shown.props,
+                },
+                index,
+              ),
+            ),
+        },
+      });
+      undoToasts.current.push(toastId);
     });
   };
 
@@ -299,15 +353,20 @@ function PageEditor({
     const info = sectionTypeInfo(type, draft?.document);
     if (!info) return;
     const props = starterValues(info.fields, { label: schemaText, homePageId: home?.id });
-    const selectedIndex = selection?.kind === "section" ? state.sections.findIndex((s) => s.id === selection.id) : -1;
+    const selectedIndex =
+      selection?.kind === "section" ? state.sections.findIndex((s) => s.id === selection.id) : -1;
     const index = selectedIndex >= 0 ? selectedIndex + 1 : state.sections.length;
-    const tempId = session.add({ type, props }, index);
+    const tempId = unlessClosed(() => session.add({ type, props }, index));
+    if (!tempId) return;
     setSelection({ kind: "section", id: tempId });
     setFocus(null);
   };
 
   const addChrome = (key: "header" | "footer") => {
-    const props = starterValues(sectionTypes[key].fields, { label: schemaText, homePageId: home?.id });
+    const props = starterValues(sectionTypes[key].fields, {
+      label: schemaText,
+      homePageId: home?.id,
+    });
     chrome.edit(key, { id: `${key}-${crypto.randomUUID().slice(0, 8)}`, type: key, props });
   };
 
@@ -319,7 +378,7 @@ function PageEditor({
   const issueCount = draft?.issues.length ?? 0;
   const previewUrl = previewBase ? `${previewBase}${page.path}` : null;
 
-  let panel: React.ReactNode;
+  let panel: ReactNode;
   if (selection?.kind === "header" || selection?.kind === "footer") {
     const key = selection.kind;
     const section = key === "header" ? header : footer;
@@ -346,7 +405,9 @@ function PageEditor({
         />
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-ink-soft">{key === "header" ? t.editor.noHeader : t.editor.noFooter}</p>
+          <p className="text-sm text-ink-soft">
+            {key === "header" ? t.editor.noHeader : t.editor.noFooter}
+          </p>
           <Button variant="primary" onClick={() => addChrome(key)}>
             {key === "header" ? t.editor.addHeader : t.editor.addFooter}
           </Button>
@@ -368,16 +429,22 @@ function PageEditor({
         actions={
           <>
             {!selected.isNew && (
-              <IconButton label={t.editor.duplicate(schemaText(info.label))} onClick={() => session.duplicate(selected.id)}>
+              <IconButton
+                label={t.editor.duplicate(schemaText(info.label))}
+                onClick={() => unlessClosed(() => session.duplicate(selected.id))}
+              >
                 <Icon name="copy" />
               </IconButton>
             )}
-            <IconButton label={t.editor.remove(schemaText(info.label))} onClick={() => remove(selected.id)}>
+            <IconButton
+              label={t.editor.remove(schemaText(info.label))}
+              onClick={() => remove(selected.id)}
+            >
               <Icon name="trash" />
             </IconButton>
           </>
         }
-        onChange={(change) => session.edit(selected.id, change)}
+        onChange={(change) => unlessClosed(() => session.edit(selected.id, change))}
       />
     ) : (
       <Notice tone="warn">{t.editor.unknownType(selected.type)}</Notice>
@@ -387,12 +454,17 @@ function PageEditor({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-2">
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-ink-soft">{t.editor.page}</span>
+        <div className="flex items-center gap-2 text-sm">
+          <label htmlFor={pagePickerId} className="text-ink-soft">
+            {t.editor.page}
+          </label>
           <Select
+            id={pagePickerId}
             value={page.id}
             className="h-9 w-56"
-            onChange={(e) => navigate(`/sites/${encodeURIComponent(site.id)}/edit/${e.target.value}`)}
+            onChange={(e) =>
+              navigate(`/sites/${encodeURIComponent(site.id)}/edit/${e.target.value}`)
+            }
           >
             {pages.map((p) => (
               <option key={p.id} value={p.id}>
@@ -400,8 +472,9 @@ function PageEditor({
               </option>
             ))}
           </Select>
-        </label>
-        <div role="group" aria-label={t.editor.viewport} className="inline-flex rounded-md border border-line">
+        </div>
+        <fieldset className="inline-flex rounded-md border border-line">
+          <legend className="sr-only">{t.editor.viewport}</legend>
           {(["desktop", "mobile"] as const).map((v) => (
             <button
               key={v}
@@ -418,8 +491,12 @@ function PageEditor({
               <Icon name={v} />
             </button>
           ))}
-        </div>
-        <SaveIndicator status={chrome.busy && state.status === "saved" ? "saving" : state.status} />
+        </fieldset>
+        {!state.loadError && (
+          <SaveIndicator
+            status={chrome.busy && state.status === "saved" ? "saving" : state.status}
+          />
+        )}
         <div className="ml-auto flex items-center gap-2">
           <Button
             size="sm"
@@ -430,16 +507,43 @@ function PageEditor({
           >
             {issueCount > 0 ? t.issues.count(issueCount) : t.issues.none}
           </Button>
-          <Button variant="primary" disabled={busy || state.status === "loading"} onClick={() => setPublishOpen(true)}>
+          <Button
+            variant="primary"
+            disabled={busy || state.status === "loading" || state.loadError !== null}
+            onClick={() => setPublishOpen(true)}
+          >
             {t.publish.button}
           </Button>
         </div>
       </div>
       <div className="flex min-h-0 flex-1">
         <aside className="w-[26rem] shrink-0 overflow-y-auto border-r border-line bg-canvas p-4">
-          {selection ? (
+          {chromeKeys.map(
+            (key) =>
+              chrome.conflicts[key] && (
+                <ChromeConflictNotice
+                  key={key}
+                  part={key}
+                  saving={chrome.saving === key}
+                  onKeepMine={() => chrome.keepMine(key)}
+                  onUseTheirs={() => chrome.takeTheirs(key)}
+                />
+              ),
+          )}
+          {state.status === "error" && state.loadError ? (
+            <PageUnavailable
+              missing={state.loadError === "not_found"}
+              pagesHref={`/sites/${encodeURIComponent(site.id)}/pages`}
+              onRetry={() => void session?.load()}
+            />
+          ) : selection ? (
             <div className="space-y-4">
-              <Button size="sm" variant="ghost" icon={<Icon name="chevronLeft" />} onClick={() => setSelection(null)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Icon name="chevronLeft" />}
+                onClick={() => setSelection(null)}
+              >
                 {t.editor.allSections}
               </Button>
               {panel}
@@ -461,8 +565,8 @@ function PageEditor({
                 setSelection({ kind: which });
                 setFocus(null);
               }}
-              onMove={(id, to) => session?.move(id, to)}
-              onDuplicate={(id) => session?.duplicate(id)}
+              onMove={(id, to) => unlessClosed(() => session?.move(id, to))}
+              onDuplicate={(id) => unlessClosed(() => session?.duplicate(id))}
               onRemove={remove}
               onAdd={() => setGalleryOpen(true)}
             />
@@ -485,7 +589,12 @@ function PageEditor({
         document={draft?.document}
         onChoose={(info) => addSection(info.type)}
       />
-      <Dialog open={issuesOpen} onClose={() => setIssuesOpen(false)} title={t.issues.title} closeLabel={t.common.close}>
+      <Dialog
+        open={issuesOpen}
+        onClose={() => setIssuesOpen(false)}
+        title={t.issues.title}
+        closeLabel={t.common.close}
+      >
         {issueCount === 0 ? (
           <p className="text-sm text-ink-soft">{t.issues.allGood}</p>
         ) : (
@@ -497,7 +606,68 @@ function PageEditor({
           />
         )}
       </Dialog>
-      <PublishDialog site={site} open={publishOpen} onClose={() => setPublishOpen(false)} beforeOpen={flushAll} />
+      <PublishDialog
+        site={site}
+        open={publishOpen}
+        onClose={() => setPublishOpen(false)}
+        beforeOpen={flushAll}
+      />
+    </div>
+  );
+}
+
+/** Someone else changed the header or footer the owner was editing; the owner chooses. */
+function ChromeConflictNotice({
+  part,
+  saving,
+  onKeepMine,
+  onUseTheirs,
+}: {
+  part: ChromeKey;
+  /** A save of this section is in flight; the choice waits until it settles. */
+  saving: boolean;
+  onKeepMine: () => void;
+  onUseTheirs: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Notice tone="warn" className="mb-4 space-y-3">
+      <p>{part === "header" ? t.editor.headerConflict : t.editor.footerConflict}</p>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={saving} onClick={onKeepMine}>
+          {t.editor.keepMine}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={saving} onClick={onUseTheirs}>
+          {t.editor.useTheirs}
+        </Button>
+      </div>
+    </Notice>
+  );
+}
+
+/** Why the page is not shown, with the way on: the page list, or another try. */
+function PageUnavailable({
+  missing,
+  pagesHref,
+  onRetry,
+}: {
+  missing: boolean;
+  pagesHref: string;
+  onRetry: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-3 rounded-lg border border-line bg-white p-4">
+      <p className="text-sm">{missing ? t.editor.pageMissing : t.editor.pageLoadFailed}</p>
+      {missing ? (
+        <Link to={pagesHref} className="text-sm font-medium text-brand underline">
+          {t.editor.openPages}
+        </Link>
+      ) : (
+        <Button size="sm" onClick={onRetry}>
+          {t.common.tryAgain}
+        </Button>
+      )}
     </div>
   );
 }
@@ -513,9 +683,17 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
     error: t.editor.status.error,
   };
   const tone =
-    status === "invalid" || status === "error" ? "text-danger" : status === "saved" ? "text-ok" : "text-ink-soft";
+    status === "invalid" || status === "error"
+      ? "text-danger"
+      : status === "saved"
+        ? "text-ok"
+        : "text-ink-soft";
   return (
-    <span role="status" aria-live="polite" className={cx("flex items-center gap-1.5 text-sm", tone)}>
+    <span
+      role="status"
+      aria-live="polite"
+      className={cx("flex items-center gap-1.5 text-sm", tone)}
+    >
       {status === "saving" ? <Spinner /> : status === "saved" ? <Icon name="check" /> : null}
       {text[status]}
     </span>

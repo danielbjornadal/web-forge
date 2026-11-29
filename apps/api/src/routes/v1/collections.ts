@@ -34,7 +34,9 @@ export function collectionRoutes(deps: ServiceDeps) {
     })
     .get(`${base}/:collectionId`, async (c) => {
       const { siteId, collectionId } = c.req.param();
-      return c.json({ collection: await getCollection(deps, c.get("principal"), siteId, collectionId) });
+      return c.json({
+        collection: await getCollection(deps, c.get("principal"), siteId, collectionId),
+      });
     })
     .patch(`${base}/:collectionId`, async (c) => {
       const { siteId, collectionId } = c.req.param();
@@ -61,7 +63,9 @@ export function collectionRoutes(deps: ServiceDeps) {
     .post(`${base}/:collectionId/items/reorder`, async (c) => {
       const { siteId, collectionId } = c.req.param();
       const body = (await readJson(c)) as Parameters<typeof reorderItems>[4];
-      return c.json({ items: await reorderItems(deps, c.get("principal"), siteId, collectionId, body) });
+      return c.json({
+        items: await reorderItems(deps, c.get("principal"), siteId, collectionId, body),
+      });
     })
     .patch(`${base}/:collectionId/items/:itemId`, async (c) => {
       const { siteId, collectionId, itemId } = c.req.param();

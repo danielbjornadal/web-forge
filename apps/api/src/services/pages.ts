@@ -569,9 +569,7 @@ export const setPageSectionsInputSchema = z.strictObject({
    * The page's whole section list, in order. A section may name the `id` of a section the
    * page has, to keep that id; every other section gets a new one.
    */
-  sections: z
-    .array(newSectionSchema.extend({ id: sectionIdSchema.optional() }))
-    .max(100),
+  sections: z.array(newSectionSchema.extend({ id: sectionIdSchema.optional() })).max(100),
 });
 
 export type SetPageSectionsInput = z.input<typeof setPageSectionsInputSchema>;

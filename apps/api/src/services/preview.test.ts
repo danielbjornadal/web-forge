@@ -62,3 +62,22 @@ it.each([
   }
   expect(outcome).toBe(expected);
 });
+
+it.each([
+  { scopes: ["sites:read"] as Scope[], expected: "forbidden" },
+  { scopes: ["sites:read", "sites:write"] as Scope[], expected: "created" },
+])("a key with $scopes creating a preview link: $expected", async ({ scopes, expected }) => {
+  await truncateAll(database.db);
+  const workspaceId = await seedWorkspace(database.db, "preview");
+  const { siteId } = await seedSite(database.db, workspaceId, "preview");
+  const outcome = await createPreviewLink(
+    testServices(database.db),
+    keyPrincipal(workspaceId, scopes),
+    siteId,
+    {},
+  ).then(
+    () => "created",
+    (error: unknown) => (error instanceof AppError ? error.code : error),
+  );
+  expect(outcome).toBe(expected);
+});

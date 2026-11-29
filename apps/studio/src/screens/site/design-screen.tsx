@@ -1,4 +1,10 @@
-import { type ColourToken, colourTokenNames, fontFamilies, type ThemeTokens, themeTokensSchema } from "@forge/schema";
+import {
+  type ColourToken,
+  colourTokenNames,
+  fontFamilies,
+  type ThemeTokens,
+  themeTokensSchema,
+} from "@forge/schema";
 import { templateSummaries } from "@forge/sections";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -57,7 +63,8 @@ export function ContrastWarnings({ colours }: { colours: ThemeTokens["colours"] 
       <ul className="mt-1 list-disc pl-5">
         {failing.map((result) => (
           <li key={result.id}>
-            {t.design.pairs[result.id as keyof typeof t.design.pairs]} ({ratio.format(result.ratio)}:1)
+            {t.design.pairs[result.id as keyof typeof t.design.pairs]} ({ratio.format(result.ratio)}
+            :1)
           </li>
         ))}
       </ul>
@@ -95,7 +102,12 @@ function ThemeCard({ site }: { site: SiteView }) {
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           {colourTokenNames.map((token) => (
-            <ColourRow key={token} token={token} value={theme.colours[token]} onChange={(v) => setColour(token, v)} />
+            <ColourRow
+              key={token}
+              token={token}
+              value={theme.colours[token]}
+              onChange={(v) => setColour(token, v)}
+            />
           ))}
         </div>
         <ContrastWarnings colours={theme.colours} />
@@ -105,7 +117,13 @@ function ThemeCard({ site }: { site: SiteView }) {
               id={headingId}
               value={theme.fonts.heading}
               onChange={(e) =>
-                setTheme({ ...theme, fonts: { ...theme.fonts, heading: e.target.value as ThemeTokens["fonts"]["heading"] } })
+                setTheme({
+                  ...theme,
+                  fonts: {
+                    ...theme.fonts,
+                    heading: e.target.value as ThemeTokens["fonts"]["heading"],
+                  },
+                })
               }
             >
               {Object.keys(fontFamilies).map((font) => (
@@ -120,7 +138,10 @@ function ThemeCard({ site }: { site: SiteView }) {
               id={bodyId}
               value={theme.fonts.body}
               onChange={(e) =>
-                setTheme({ ...theme, fonts: { ...theme.fonts, body: e.target.value as ThemeTokens["fonts"]["body"] } })
+                setTheme({
+                  ...theme,
+                  fonts: { ...theme.fonts, body: e.target.value as ThemeTokens["fonts"]["body"] },
+                })
               }
             >
               {Object.keys(fontFamilies).map((font) => (
@@ -134,7 +155,9 @@ function ThemeCard({ site }: { site: SiteView }) {
             <Select
               id={radiusId}
               value={theme.radius}
-              onChange={(e) => setTheme({ ...theme, radius: e.target.value as ThemeTokens["radius"] })}
+              onChange={(e) =>
+                setTheme({ ...theme, radius: e.target.value as ThemeTokens["radius"] })
+              }
             >
               {radii.map((r) => (
                 <option key={r} value={r}>
@@ -147,7 +170,9 @@ function ThemeCard({ site }: { site: SiteView }) {
             <Select
               id={spacingId}
               value={theme.spacing}
-              onChange={(e) => setTheme({ ...theme, spacing: e.target.value as ThemeTokens["spacing"] })}
+              onChange={(e) =>
+                setTheme({ ...theme, spacing: e.target.value as ThemeTokens["spacing"] })
+              }
             >
               {spacings.map((s) => (
                 <option key={s} value={s}>
@@ -162,7 +187,11 @@ function ThemeCard({ site }: { site: SiteView }) {
           <Button onClick={() => setTheme(initial)} disabled={deepEqual(theme, initial)}>
             {t.common.reset}
           </Button>
-          <Button type="submit" variant="primary" disabled={!valid || saving || deepEqual(theme, initial)}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!valid || saving || deepEqual(theme, initial)}
+          >
             {saving ? t.common.saving : t.common.save}
           </Button>
         </div>
@@ -171,7 +200,15 @@ function ThemeCard({ site }: { site: SiteView }) {
   );
 }
 
-function ColourRow({ token, value, onChange }: { token: ColourToken; value: string; onChange: (value: string) => void }) {
+function ColourRow({
+  token,
+  value,
+  onChange,
+}: {
+  token: ColourToken;
+  value: string;
+  onChange: (value: string) => void;
+}) {
   const { t } = useI18n();
   const id = useFieldId();
   const valid = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value);
@@ -218,14 +255,22 @@ function TemplateCard({ site }: { site: SiteView }) {
               {template.id === current && <Badge tone="brand">{t.design.inUse}</Badge>}
             </div>
             <p className="text-sm text-ink-soft">
-              {lang === "nb" ? (t.design.templateDescriptions[template.id as "classic" | "modern"] ?? template.description) : template.description}
+              {lang === "nb"
+                ? (t.design.templateDescriptions[template.id as "classic" | "modern"] ??
+                  template.description)
+                : template.description}
             </p>
             <div className="mt-auto flex gap-2 pt-2">
               <Button size="sm" onClick={() => setPreviewing(template.id)} disabled={!link.data}>
                 {t.design.preview}
               </Button>
               {template.id !== current && (
-                <Button size="sm" variant="primary" disabled={switching} onClick={() => choose(template.id)}>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={switching}
+                  onClick={() => choose(template.id)}
+                >
                   {t.design.use}
                 </Button>
               )}

@@ -7,17 +7,16 @@ import {
   type Redirect,
   redirectSchema,
   type Section,
-  sectionTypes,
   type SiteLocale,
+  sectionTypes,
   siteLocales,
   siteSettingsSchema,
   socialNetworks,
 } from "@forge/schema";
 import { type ReactNode, useMemo, useState } from "react";
 import { useParams } from "react-router";
-import { z } from "zod";
-import { api } from "../../api/endpoints";
 import type { SettingsPatch } from "../../api/endpoints";
+import { api } from "../../api/endpoints";
 import type { SiteView } from "../../api/types";
 import { FieldsEditor, FieldsSaveForm } from "../../editor/fields/fields-editor";
 import { SettingsConflict, saveSettings } from "../../editor/settings-save";
@@ -149,7 +148,12 @@ function GeneralCard({ site }: { site: SiteView }) {
     >
       <TextInput label={t.settings.siteName} value={name} onChange={setName} error={nameError} />
       <FieldShell id={localeId} label={t.settings.locale}>
-        <Select id={localeId} value={locale} onChange={(e) => setLocale(e.target.value as SiteLocale)} className="w-60">
+        <Select
+          id={localeId}
+          value={locale}
+          onChange={(e) => setLocale(e.target.value as SiteLocale)}
+          className="w-60"
+        >
           {siteLocales.map((l) => (
             <option key={l} value={l}>
               {t.settings.locales[l]}
@@ -200,7 +204,8 @@ function businessOf(form: BusinessForm, current: BusinessDetails | undefined): B
     };
   if (form.phone.trim()) result.phone = form.phone.trim();
   if (form.email.trim()) result.email = form.email.trim();
-  if (form.socialLinks.length > 0) result.socialLinks = form.socialLinks.map((l) => ({ ...l, url: l.url.trim() }));
+  if (form.socialLinks.length > 0)
+    result.socialLinks = form.socialLinks.map((l) => ({ ...l, url: l.url.trim() }));
   return result;
 }
 
@@ -220,7 +225,12 @@ function BusinessCard({ site }: { site: SiteView }) {
       invalid={hasErrors(errors)}
       onSave={() => save({ business: value })}
     >
-      <TextInput label={t.settings.businessName} value={form.name} onChange={(name) => set({ name })} error={errors.name} />
+      <TextInput
+        label={t.settings.businessName}
+        value={form.name}
+        onChange={(name) => set({ name })}
+        error={errors.name}
+      />
       <TextInput
         label={t.settings.street}
         value={form.street}
@@ -234,7 +244,12 @@ function BusinessCard({ site }: { site: SiteView }) {
           onChange={(postalCode) => set({ postalCode })}
           error={errors["address.postalCode"]}
         />
-        <TextInput label={t.settings.city} value={form.city} onChange={(city) => set({ city })} error={errors["address.city"]} />
+        <TextInput
+          label={t.settings.city}
+          value={form.city}
+          onChange={(city) => set({ city })}
+          error={errors["address.city"]}
+        />
         <TextInput
           label={t.settings.country}
           value={form.country}
@@ -243,8 +258,20 @@ function BusinessCard({ site }: { site: SiteView }) {
         />
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <TextInput label={t.settings.phone} type="tel" value={form.phone} onChange={(phone) => set({ phone })} error={errors.phone} />
-        <TextInput label={t.settings.email} type="email" value={form.email} onChange={(email) => set({ email })} error={errors.email} />
+        <TextInput
+          label={t.settings.phone}
+          type="tel"
+          value={form.phone}
+          onChange={(phone) => set({ phone })}
+          error={errors.phone}
+        />
+        <TextInput
+          label={t.settings.email}
+          type="email"
+          value={form.email}
+          onChange={(email) => set({ email })}
+          error={errors.email}
+        />
       </div>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-sm font-medium">{t.settings.social}</legend>
@@ -258,7 +285,12 @@ function BusinessCard({ site }: { site: SiteView }) {
               onChange={(e) =>
                 set({
                   socialLinks: form.socialLinks.map((l, i) =>
-                    i === index ? { ...l, network: e.target.value as BusinessForm["socialLinks"][number]["network"] } : l,
+                    i === index
+                      ? {
+                          ...l,
+                          network: e.target.value as BusinessForm["socialLinks"][number]["network"],
+                        }
+                      : l,
                   ),
                 })
               }
@@ -277,7 +309,11 @@ function BusinessCard({ site }: { site: SiteView }) {
                 value={link.url}
                 aria-invalid={errors[`socialLinks.${index}.url`] ? true : undefined}
                 onChange={(e) =>
-                  set({ socialLinks: form.socialLinks.map((l, i) => (i === index ? { ...l, url: e.target.value } : l)) })
+                  set({
+                    socialLinks: form.socialLinks.map((l, i) =>
+                      i === index ? { ...l, url: e.target.value } : l,
+                    ),
+                  })
                 }
               />
               {errors[`socialLinks.${index}.url`] && (
@@ -298,7 +334,9 @@ function BusinessCard({ site }: { site: SiteView }) {
           size="sm"
           icon={<Icon name="plus" />}
           disabled={form.socialLinks.length >= 12}
-          onClick={() => set({ socialLinks: [...form.socialLinks, { network: "facebook", url: "" }] })}
+          onClick={() =>
+            set({ socialLinks: [...form.socialLinks, { network: "facebook", url: "" }] })
+          }
         >
           {t.settings.addSocial}
         </Button>
@@ -335,7 +373,11 @@ function SeoCard({ site }: { site: SiteView }) {
   const collections = useCollections(site.id);
   const fields = useMemo(
     () => ({
-      titleTemplate: f.text({ label: t.settings.titleTemplate, maxLength: 120, help: t.settings.titleTemplateHelp }),
+      titleTemplate: f.text({
+        label: t.settings.titleTemplate,
+        maxLength: 120,
+        help: t.settings.titleTemplateHelp,
+      }),
       description: f.text({ label: t.settings.seoDescription, multiline: true, maxLength: 300 }),
       socialImage: f.image({ label: t.settings.socialImage }),
       favicon: f.image({ label: t.settings.favicon, help: t.settings.faviconHelp }),
@@ -352,7 +394,8 @@ function SeoCard({ site }: { site: SiteView }) {
   const [value, setValue] = useState<Record<string, unknown>>(initial);
   const errors = { ...validateValues(fields, value, t.errors) };
   const template = value.titleTemplate;
-  if (typeof template === "string" && template && !template.includes("%s")) errors.titleTemplate = t.errors.titleTemplate;
+  if (typeof template === "string" && template && !template.includes("%s"))
+    errors.titleTemplate = t.errors.titleTemplate;
   const { favicon, ...seo } = value;
   const parsed = siteSettingsSchema.shape.seo.safeParse(seo);
   return (
@@ -392,10 +435,17 @@ function ChromeCard({ site, which }: { site: SiteView; which: "header" | "footer
   const variantId = useFieldId();
   return (
     <Card>
-      <h2 className="text-base font-semibold">{which === "header" ? t.editor.header : t.editor.footer}</h2>
+      <h2 className="text-base font-semibold">
+        {which === "header" ? t.editor.header : t.editor.footer}
+      </h2>
       <p className="mt-0.5 mb-4 text-sm text-ink-soft">{t.editor.chromeNote}</p>
       <FieldShell id={variantId} label={t.editor.layout} className="mb-5">
-        <Select id={variantId} value={variant} onChange={(e) => setVariant(e.target.value)} className="w-60">
+        <Select
+          id={variantId}
+          value={variant}
+          onChange={(e) => setVariant(e.target.value)}
+          className="w-60"
+        >
           {type.variants.map((v) => (
             <option key={v.id} value={v.id}>
               {schemaText(v.label)}
@@ -424,7 +474,7 @@ function ChromeCard({ site, which }: { site: SiteView; which: "header" | "footer
   );
 }
 
-const redirectsSchema = z.array(redirectSchema);
+const redirectsSchema = redirectSchema.array();
 
 function RedirectsCard({ site }: { site: SiteView }) {
   const { t } = useI18n();
@@ -462,15 +512,21 @@ function RedirectsCard({ site }: { site: SiteView }) {
                 placeholder="/gammel-side"
                 className="font-mono"
                 aria-invalid={errors[`${index}.from`] ? true : undefined}
-                onChange={(e) => setRows(rows.map((r, i) => (i === index ? { ...r, from: e.target.value } : r)))}
+                onChange={(e) =>
+                  setRows(rows.map((r, i) => (i === index ? { ...r, from: e.target.value } : r)))
+                }
               />
-              {errors[`${index}.from`] && <p className="mt-1 text-xs text-danger">{t.settings.fromRule}</p>}
+              {errors[`${index}.from`] && (
+                <p className="mt-1 text-xs text-danger">{t.settings.fromRule}</p>
+              )}
             </div>
             <div className="space-y-1">
               <Select
                 aria-label={t.settings.toKind}
                 value={toPage ? row.to : ""}
-                onChange={(e) => setRows(rows.map((r, i) => (i === index ? { ...r, to: e.target.value } : r)))}
+                onChange={(e) =>
+                  setRows(rows.map((r, i) => (i === index ? { ...r, to: e.target.value } : r)))
+                }
               >
                 <option value="">{t.settings.toUrl}</option>
                 {(pages.data ?? []).map((p) => (
@@ -485,7 +541,11 @@ function RedirectsCard({ site }: { site: SiteView }) {
                   value={row.to}
                   placeholder="https://"
                   aria-invalid={errors[`${index}.to`] ? true : undefined}
-                  onChange={(e) => setRows(rows.map((r, i) => (i === index ? { ...r, to: e.target.value.trim() } : r)))}
+                  onChange={(e) =>
+                    setRows(
+                      rows.map((r, i) => (i === index ? { ...r, to: e.target.value.trim() } : r)),
+                    )
+                  }
                 />
               )}
               {errors[`${index}.to`] && <p className="text-xs text-danger">{t.errors.href}</p>}
@@ -504,13 +564,21 @@ function RedirectsCard({ site }: { site: SiteView }) {
                 )
               }
             />
-            <IconButton label={t.common.remove} className="mt-1" onClick={() => setRows(rows.filter((_, i) => i !== index))}>
+            <IconButton
+              label={t.common.remove}
+              className="mt-1"
+              onClick={() => setRows(rows.filter((_, i) => i !== index))}
+            >
               <Icon name="trash" />
             </IconButton>
           </div>
         );
       })}
-      <Button size="sm" icon={<Icon name="plus" />} onClick={() => setRows([...rows, { from: "", to: "/" }])}>
+      <Button
+        size="sm"
+        icon={<Icon name="plus" />}
+        onClick={() => setRows([...rows, { from: "", to: "/" }])}
+      >
         {t.settings.addRedirect}
       </Button>
     </SettingsCard>
@@ -522,7 +590,7 @@ export function SettingsScreen() {
   const { t } = useI18n();
   const site = useSite(siteId);
   if (!site.data) return <Spinner label={t.common.loading} className="m-6" />;
-  const key = `${site.data.id}-${site.data.draftRevision}`;
+  const key = site.data.id;
   return (
     <SiteScreen>
       <PageHeader title={t.settings.title} description={t.settings.intro} />

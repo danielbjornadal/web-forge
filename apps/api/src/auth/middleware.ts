@@ -39,7 +39,10 @@ export function clearSessionCookie(c: Context<AppEnv>, auth: AuthSettings): void
 export function checkStudioRequest(c: Context<AppEnv>, auth: AuthSettings): void {
   if (safeMethods.has(c.req.method)) return;
   const origin = c.req.header("origin");
-  if (c.req.header("x-forge-studio") !== "1" || (origin !== undefined && origin !== auth.studioOrigin))
+  if (
+    c.req.header("x-forge-studio") !== "1" ||
+    (origin !== undefined && origin !== auth.studioOrigin)
+  )
     throw new AppError("csrf_refused", "The request did not come from the Studio");
 }
 

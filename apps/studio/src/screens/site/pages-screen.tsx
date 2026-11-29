@@ -57,12 +57,21 @@ function PageFields({
           maxLength={120}
           onChange={(e) => {
             const title = e.target.value;
-            onChange({ ...form, title, path: pathTouched || isHome ? form.path : pathFromTitle(title) });
+            onChange({
+              ...form,
+              title,
+              path: pathTouched || isHome ? form.path : pathFromTitle(title),
+            });
           }}
           {...describedBy(titleId, errors.title, undefined)}
         />
       </FieldShell>
-      <FieldShell id={pathId} label={t.pages.path} error={errors.path} help={isHome ? t.pages.homePath : undefined}>
+      <FieldShell
+        id={pathId}
+        label={t.pages.path}
+        error={errors.path}
+        help={isHome ? t.pages.homePath : undefined}
+      >
         <Input
           id={pathId}
           value={form.path}
@@ -110,12 +119,25 @@ function pageErrorText(error: unknown, t: ReturnType<typeof useI18n>["t"]): stri
   return t.common.somethingWrong;
 }
 
-function AddPageDialog({ siteId, open, onClose }: { siteId: string; open: boolean; onClose: () => void }) {
+function AddPageDialog({
+  siteId,
+  open,
+  onClose,
+}: {
+  siteId: string;
+  open: boolean;
+  onClose: () => void;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
   const errorsOf = usePageErrors();
-  const [form, setForm] = useState<PageForm>({ title: "", path: "", description: "", noindex: false });
+  const [form, setForm] = useState<PageForm>({
+    title: "",
+    path: "",
+    description: "",
+    noindex: false,
+  });
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -163,14 +185,28 @@ function AddPageDialog({ siteId, open, onClose }: { siteId: string; open: boolea
           void submit();
         }}
       >
-        <PageFields form={form} onChange={setForm} errors={submitted ? errors : {}} isHome={false} showSeo={false} />
+        <PageFields
+          form={form}
+          onChange={setForm}
+          errors={submitted ? errors : {}}
+          isHome={false}
+          showSeo={false}
+        />
         <button type="submit" hidden />
       </form>
     </Dialog>
   );
 }
 
-function PageEditorCard({ siteId, page, onDone }: { siteId: string; page: PageSummary; onDone: () => void }) {
+function PageEditorCard({
+  siteId,
+  page,
+  onDone,
+}: {
+  siteId: string;
+  page: PageSummary;
+  onDone: () => void;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -242,7 +278,11 @@ function PageEditorCard({ siteId, page, onDone }: { siteId: string; page: PageSu
           )}
           <div className="ml-auto flex gap-2">
             <Button onClick={onDone}>{t.common.cancel}</Button>
-            <Button type="submit" variant="primary" disabled={busy || Object.keys(errors).length > 0}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || Object.keys(errors).length > 0}
+            >
               {t.common.save}
             </Button>
           </div>
@@ -284,7 +324,10 @@ export function PagesScreen() {
     const next = moveItem(list, from, to);
     setOrder(next);
     try {
-      const saved = await api.reorderPages(siteId, next.map((p) => p.id));
+      const saved = await api.reorderPages(
+        siteId,
+        next.map((p) => p.id),
+      );
       queryClient.setQueryData(["pages", siteId], saved);
     } catch {
       toast.show({ tone: "error", message: t.common.somethingWrong });

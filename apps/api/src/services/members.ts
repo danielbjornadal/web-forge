@@ -183,50 +183,51 @@ export async function createInvite(
   const token = newLinkToken();
   const tokenHash = hashLinkToken(token);
   if (!tokenHash) throw new Error("A new link token is malformed");
-  const create = () => deps.db.transaction(async (tx) => {
-    const [member] = await tx
-      .select({ userId: siteMembers.userId })
-      .from(siteMembers)
-      .innerJoin(users, eq(users.id, siteMembers.userId))
-      .where(and(eq(siteMembers.siteId, site.id), eq(sql`lower(${users.email})`, email)))
-      .limit(1);
-    if (member)
-      throw new AppError("conflict", "The address is already a member of the site", {
-        reason: "already_member",
-      });
-    const revoked = await tx
-      .update(siteInvites)
-      .set({ revokedAt: now })
-      .where(
-        and(
-          eq(siteInvites.siteId, site.id),
-          eq(siteInvites.email, email),
-          isNull(siteInvites.acceptedAt),
-          isNull(siteInvites.revokedAt),
-        ),
-      )
-      .returning({ id: siteInvites.id });
-    const [row] = await tx
-      .insert(siteInvites)
-      .values({
+  const create = () =>
+    deps.db.transaction(async (tx) => {
+      const [member] = await tx
+        .select({ userId: siteMembers.userId })
+        .from(siteMembers)
+        .innerJoin(users, eq(users.id, siteMembers.userId))
+        .where(and(eq(siteMembers.siteId, site.id), eq(sql`lower(${users.email})`, email)))
+        .limit(1);
+      if (member)
+        throw new AppError("conflict", "The address is already a member of the site", {
+          reason: "already_member",
+        });
+      const revoked = await tx
+        .update(siteInvites)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(siteInvites.siteId, site.id),
+            eq(siteInvites.email, email),
+            isNull(siteInvites.acceptedAt),
+            isNull(siteInvites.revokedAt),
+          ),
+        )
+        .returning({ id: siteInvites.id });
+      const [row] = await tx
+        .insert(siteInvites)
+        .values({
+          siteId: site.id,
+          email,
+          role: data.role,
+          tokenHash,
+          expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
+          createdBy: actorLabel(principal),
+        })
+        .returning();
+      if (!row) throw new Error("Insert returned no row");
+      await recordAudit(tx, {
+        actor: principal,
+        workspaceId: site.workspaceId,
         siteId: site.id,
-        email,
-        role: data.role,
-        tokenHash,
-        expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
-        createdBy: actorLabel(principal),
-      })
-      .returning();
-    if (!row) throw new Error("Insert returned no row");
-    await recordAudit(tx, {
-      actor: principal,
-      workspaceId: site.workspaceId,
-      siteId: site.id,
-      action: "invite.create",
-      details: { inviteId: row.id, role: row.role, revoked: revoked.length },
+        action: "invite.create",
+        details: { inviteId: row.id, role: row.role, revoked: revoked.length },
+      });
+      return { url: `${deps.studio.url}/invite/${token}`, expiresAt: row.expiresAt.toISOString() };
     });
-    return { url: `${deps.studio.url}/invite/${token}`, expiresAt: row.expiresAt.toISOString() };
-  });
 
   try {
     return await create();

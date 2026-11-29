@@ -1,4 +1,16 @@
-import { newPreviewToken, pages, type Site, siteMembers, sites, workspaces } from "@forge/db";
+import {
+  and,
+  desc,
+  eq,
+  like,
+  newPreviewToken,
+  or,
+  pages,
+  type Site,
+  siteMembers,
+  sites,
+  workspaces,
+} from "@forge/db";
 import {
   defaultThemeTokens,
   type Issue,
@@ -9,7 +21,6 @@ import {
   slugSchema,
   themeTokensSchema,
 } from "@forge/schema";
-import { and, desc, eq, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { authorizeSite, requireScope } from "../auth/authorize";
 import type { Principal } from "../auth/principal";
@@ -18,6 +29,7 @@ import { recordAudit } from "./audit";
 import { sectionIssues, throwIfIssues } from "./content-rules";
 import { pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
+import { releaseSiteDomains } from "./domains";
 import { touchDraft } from "./draft";
 import { newSectionId, slugify } from "./ids";
 
@@ -56,7 +68,11 @@ export function siteView(row: Site): SiteView {
   };
 }
 
-const homeTitles: Record<SiteLocale, string> = { "nb-NO": "Hjem", "nn-NO": "Heim", "en-GB": "Home" };
+const homeTitles: Record<SiteLocale, string> = {
+  "nb-NO": "Hjem",
+  "nn-NO": "Heim",
+  "en-GB": "Home",
+};
 
 export const createSiteInputSchema = z.strictObject({
   name: z.string().min(1).max(120),
@@ -188,7 +204,8 @@ export async function createSite(
     return await create();
   } catch (error) {
     if (pgErrorCode(error) !== UNIQUE_VIOLATION) throw error;
-    if (data.slug) throw new AppError("conflict", `The slug ${data.slug} is taken`, { field: "slug" });
+    if (data.slug)
+      throw new AppError("conflict", `The slug ${data.slug} is taken`, { field: "slug" });
     return create();
   }
 }
@@ -277,14 +294,17 @@ export async function updateSiteSettings(
   });
 }
 
-/** Archives a site: it stays readable, and every other action is refused. */
+/**
+ * Archives a site: it stays readable, and every other action is refused. Its custom
+ * domains are released at Cloudflare and fail with `site_archived`.
+ */
 export async function archiveSite(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
   principal: Principal,
   siteId: string,
 ): Promise<SiteView> {
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
-  return deps.db.transaction(async (tx) => {
+  const archived = await deps.db.transaction(async (tx) => {
     const [row] = await tx
       .update(sites)
       .set({ status: "archived" })
@@ -300,4 +320,8 @@ export async function archiveSite(
     });
     return siteView(row);
   });
+  await releaseSiteDomains(deps, principal, site.id).catch((err: unknown) =>
+    deps.logger.warn({ err, siteId: site.id }, "Releasing an archived site's domains failed"),
+  );
+  return archived;
 }

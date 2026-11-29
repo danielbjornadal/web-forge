@@ -31,7 +31,11 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
       description:
         "Checks the whole draft as a publish would: section props, page links, media and collection references, paths. Lists the issues grouped by site settings, page (with each section's index, id and type) and collection, each with a readable location.",
       input: z.strictObject({ siteId }),
-      output: z.looseObject({ valid: z.boolean(), issueCount: z.number(), groups: z.array(z.unknown()) }),
+      output: z.looseObject({
+        valid: z.boolean(),
+        issueCount: z.number(),
+        groups: z.array(z.unknown()),
+      }),
       annotations: annotations.read,
     },
     async ({ siteId: site }) => {
@@ -60,7 +64,9 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
         "A signed link that shows the current draft, including unpublished changes, until it expires. Anyone with the link sees the draft: share it only with the people who should.",
       input: z.strictObject({
         siteId,
-        path: createPreviewLinkInputSchema.shape.path.describe("The page to open; the home page by default."),
+        path: createPreviewLinkInputSchema.shape.path.describe(
+          "The page to open; the home page by default.",
+        ),
         ttlSeconds: createPreviewLinkInputSchema.shape.ttlSeconds.describe(
           "How long the link works, 60–21600 seconds.",
         ),
@@ -186,7 +192,9 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
         "A single-use link for the business owner to take over the site: they sign in with Google in the Studio and become its owner. It expires after ttlDays, and the site's older unused links stop working. With email, only a Google account with that verified address can use it. Needs the workspace:admin scope.",
       input: z.strictObject({
         siteId,
-        email: createClaimLinkInputSchema.shape.email.describe("The owner's e-mail address, when known."),
+        email: createClaimLinkInputSchema.shape.email.describe(
+          "The owner's e-mail address, when known.",
+        ),
         ttlDays: createClaimLinkInputSchema.shape.ttlDays.describe("Days the link works, 1–30."),
       }),
       output: z.looseObject({ url: z.string(), expiresAt: z.string() }),

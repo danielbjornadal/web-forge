@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../../api/endpoints";
 import type { SnapshotSummary } from "../../api/types";
-import { formatDateTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
+import { formatDateTime } from "../../i18n/format";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { Badge, Card, EmptyState, Icon, PageHeader, Spinner } from "../../ui/misc";
@@ -21,7 +21,10 @@ export function PublishScreen() {
   const queryClient = useQueryClient();
   const site = useSite(siteId);
   const draft = useDraft(siteId);
-  const snapshots = useQuery({ queryKey: ["snapshots", siteId], queryFn: () => api.listSnapshots(siteId) });
+  const snapshots = useQuery({
+    queryKey: ["snapshots", siteId],
+    queryFn: () => api.listSnapshots(siteId),
+  });
   const [publishing, setPublishing] = useState(false);
   const [rollback, setRollback] = useState<SnapshotSummary | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,13 +60,18 @@ export function PublishScreen() {
       <div className="space-y-6">
         <Card>
           <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
-            <Icon name={issues.length > 0 ? "alert" : "check"} className={issues.length > 0 ? "text-warn" : "text-ok"} />
+            <Icon
+              name={issues.length > 0 ? "alert" : "check"}
+              className={issues.length > 0 ? "text-warn" : "text-ok"}
+            />
             {issues.length > 0 ? t.issues.count(issues.length) : t.issues.allGood}
           </h2>
           {draft.isPending ? (
             <Spinner label={t.common.loading} />
           ) : (
-            issues.length > 0 && <IssuesList siteId={siteId} issues={issues} document={draft.data?.document} />
+            issues.length > 0 && (
+              <IssuesList siteId={siteId} issues={issues} document={draft.data?.document} />
+            )
           )}
         </Card>
         <Card>
@@ -94,7 +102,9 @@ export function PublishScreen() {
           )}
         </Card>
       </div>
-      {site.data && <PublishDialog site={site.data} open={publishing} onClose={() => setPublishing(false)} />}
+      {site.data && (
+        <PublishDialog site={site.data} open={publishing} onClose={() => setPublishing(false)} />
+      )}
       <Dialog
         open={Boolean(rollback)}
         onClose={() => setRollback(null)}

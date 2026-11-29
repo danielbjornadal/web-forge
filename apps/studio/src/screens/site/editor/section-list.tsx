@@ -1,6 +1,6 @@
 import type { SiteDocument } from "@forge/schema";
-import type { DisplaySection } from "../../../editor/page-session";
 import { itemSummary } from "../../../editor/fields/list-widget";
+import type { DisplaySection } from "../../../editor/page-session";
 import { useI18n } from "../../../i18n";
 import { Button, IconButton } from "../../../ui/button";
 import { cx } from "../../../ui/cx";
@@ -45,7 +45,9 @@ export function SectionList({
       className="flex w-full items-center gap-2 rounded-lg border border-dashed border-line bg-white/60 px-3 py-2 text-left text-sm hover:border-brand/50"
     >
       <span className="font-medium">{which === "header" ? t.editor.header : t.editor.footer}</span>
-      <span className="text-xs text-ink-soft">{present ? t.editor.everyPage : t.editor.notSet}</span>
+      <span className="text-xs text-ink-soft">
+        {present ? t.editor.everyPage : t.editor.notSet}
+      </span>
       <Icon name="chevronRight" className="ml-auto text-ink-soft" />
     </button>
   );
@@ -65,7 +67,9 @@ export function SectionList({
             const moved = sections[from];
             const target = sections[to];
             if (!moved || !target || moved.isNew || target.isNew) return;
-            const storedIndex = sections.filter((s) => !s.isNew).findIndex((s) => s.id === target.id);
+            const storedIndex = sections
+              .filter((s) => !s.isNew)
+              .findIndex((s) => s.id === target.id);
             onMove(moved.id, storedIndex);
           }}
           renderItem={(section, _index, handle) => {
@@ -89,12 +93,19 @@ export function SectionList({
                   <span className="flex items-center gap-2 text-sm font-medium">
                     {label}
                     {section.isNew && <Badge tone="warn">{t.editor.notAddedYet}</Badge>}
-                    {invalid && !section.isNew && <Badge tone="danger">{t.fields.needsAttention}</Badge>}
+                    {invalid && !section.isNew && (
+                      <Badge tone="danger">{t.fields.needsAttention}</Badge>
+                    )}
                   </span>
-                  {subtitle && <span className="block truncate text-xs text-ink-soft">{subtitle}</span>}
+                  {subtitle && (
+                    <span className="block truncate text-xs text-ink-soft">{subtitle}</span>
+                  )}
                 </button>
                 {!section.isNew && (
-                  <IconButton label={t.editor.duplicate(label)} onClick={() => onDuplicate(section.id)}>
+                  <IconButton
+                    label={t.editor.duplicate(label)}
+                    onClick={() => onDuplicate(section.id)}
+                  >
                     <Icon name="copy" />
                   </IconButton>
                 )}

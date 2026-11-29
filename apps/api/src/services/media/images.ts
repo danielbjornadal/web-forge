@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { MediaVariantFormat } from "@forge/schema";
-import sharp from "sharp";
+import sharp, { type Metadata, type Sharp } from "sharp";
 import { AppError } from "../../errors";
 import type { DetectedType } from "./detect";
 
@@ -36,7 +36,7 @@ export async function processImage(
   maxPixels: number,
 ): Promise<ProcessedImage> {
   const options = { limitInputPixels: maxPixels, animated: true } as const;
-  let metadata: sharp.Metadata;
+  let metadata: Metadata;
   try {
     metadata = await sharp(input, options).metadata();
   } catch {
@@ -50,7 +50,7 @@ export async function processImage(
     return animated ? image : image.rotate();
   };
 
-  let encoded: sharp.Sharp;
+  let encoded: Sharp;
   try {
     const image = open();
     encoded =

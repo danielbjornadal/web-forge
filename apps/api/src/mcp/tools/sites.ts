@@ -9,6 +9,7 @@ import {
 import { templates } from "@forge/sections";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { listDomains } from "../../services/domains";
 import { listPages } from "../../services/pages";
 import { listSnapshots } from "../../services/publish";
 import {
@@ -41,11 +42,15 @@ const settingFields = {
   favicon: imageValueSchema.describe("A square image: an SVG, or a PNG of at least 180 pixels."),
   seo: siteSettingsSchema.shape.seo
     .unwrap()
-    .describe("titleTemplate such as '%s | Business name', the site's description and social image."),
+    .describe(
+      "titleTemplate such as '%s | Business name', the site's description and social image.",
+    ),
   redirects: z
     .array(redirectSchema)
     .max(1000)
-    .describe("From each path of the old site to its new page: { from: '/about.html', to: '/om-oss' }."),
+    .describe(
+      "From each path of the old site to its new page: { from: '/about.html', to: '/om-oss' }.",
+    ),
   header: siteSection(
     "header",
     "The header on every page: logo, navigation links to the pages, one call-to-action button.",
@@ -74,7 +79,8 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     "forge_list_sites",
     {
       title: "List sites",
-      description: "The sites this API key can reach, newest first, with their draft revision and whether they are published.",
+      description:
+        "The sites this API key can reach, newest first, with their draft revision and whether they are published.",
       input: z.strictObject({}),
       output: z.looseObject({ sites: z.array(z.looseObject({ id: z.string() })) }),
       annotations: annotations.read,
@@ -112,7 +118,10 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     },
     async ({ theme: tokens, ...input }) => {
       const chosen = tokens ?? templates[input.templateId]?.defaultTheme;
-      const site = await createSite(deps, principal, { ...input, ...(chosen && { theme: chosen }) });
+      const site = await createSite(deps, principal, {
+        ...input,
+        ...(chosen && { theme: chosen }),
+      });
       const [home] = await listPages(deps, principal, site.id);
       return {
         summary: `Created site ${site.name} (${site.id}); home page ${home?.id} at revision ${home?.revision}.`,
@@ -189,6 +198,28 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
       return {
         summary: `Updated ${Object.keys(settings).join(", ")}; draft revision ${site.draftRevision}.`,
         data: { site: { ...siteSummary(site), settings: site.settings } },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_list_domains",
+    {
+      title: "List a site's domains",
+      description:
+        "The site's custom domains with their status (pending, active, failed), which one is primary, and the DNS records the owner must create. The owner adds and removes domains in the Studio once they have claimed the site; tell them which records to create when a domain is pending.",
+      input: z.strictObject({ siteId }),
+      output: z.looseObject({ domains: z.array(z.looseObject({ hostname: z.string() })) }),
+      annotations: annotations.read,
+    },
+    async ({ siteId: id }) => {
+      const { domains, configured } = await listDomains(deps, principal, id);
+      const primary = domains.find((d) => d.isPrimary);
+      return {
+        summary: `${domains.length} domains${primary ? `, primary ${primary.hostname}` : ""}${configured ? "" : "; custom domains are not set up on this server"}.`,
+        data: { domains, configured },
       };
     },
   );

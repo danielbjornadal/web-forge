@@ -23,7 +23,10 @@ export function useDraft(siteId: string) {
 }
 
 export function useCollections(siteId: string) {
-  return useQuery({ queryKey: ["collections", siteId], queryFn: () => api.listCollections(siteId) });
+  return useQuery({
+    queryKey: ["collections", siteId],
+    queryFn: () => api.listCollections(siteId),
+  });
 }
 
 /** Stores a site the API answered, so every screen shows it without reading it again. */
@@ -48,7 +51,10 @@ export type SectionTypeInfo = {
 };
 
 /** A section type's label, variants and fields: built-in, or a custom section of the draft. */
-export function sectionTypeInfo(type: string, document: SiteDocument | undefined): SectionTypeInfo | null {
+export function sectionTypeInfo(
+  type: string,
+  document: SiteDocument | undefined,
+): SectionTypeInfo | null {
   if (isSectionType(type)) {
     const def = sectionTypes[type];
     return {
@@ -63,7 +69,14 @@ export function sectionTypeInfo(type: string, document: SiteDocument | undefined
   const slug = type.startsWith("custom:") ? type.slice(7) : null;
   const custom = document?.customSections.find((c) => c.slug === slug);
   if (!custom) return null;
-  return { type, label: custom.name, description: "", variants: [], fields: custom.fields, custom: true };
+  return {
+    type,
+    label: custom.name,
+    description: "",
+    variants: [],
+    fields: custom.fields,
+    custom: true,
+  };
 }
 
 /** The address of a live site, from `VITE_SITE_URL_TEMPLATE`; none when it is not set. */

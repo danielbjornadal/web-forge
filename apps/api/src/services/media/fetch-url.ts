@@ -128,7 +128,7 @@ export async function fetchPublicUrl(
     }
     const location = header(response.headers, "location");
     if (redirectStatuses.has(response.status) && location) {
-      response.body.destroy();
+      discardBody(response.body);
       if (hop >= policy.maxRedirects)
         throw new AppError("fetch_failed", `More than ${policy.maxRedirects} redirects`);
       try {
@@ -139,7 +139,7 @@ export async function fetchPublicUrl(
       continue;
     }
     if (response.status < 200 || response.status > 299) {
-      response.body.destroy();
+      discardBody(response.body);
       throw new AppError("fetch_failed", `The address answered ${response.status}`, {
         status: response.status,
       });

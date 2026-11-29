@@ -2,7 +2,7 @@ import { createDb } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { apiTestDatabaseUrl, seedWorkspace, testServices } from "../../../test/support";
+import { apiTestDatabaseUrl, seedWorkspace, testAuth, testServices } from "../../../test/support";
 import { createApp } from "../../app";
 import { createApiKey } from "../../auth/api-keys";
 
@@ -28,6 +28,7 @@ it.each([
     logger: pino({ level: "silent" }),
     readiness: {},
     services: testServices(db),
+    auth: testAuth(),
   });
   const response = await app.request("/v1/sites/00000000-0000-4000-8000-000000000000", {
     headers: auth ? { authorization: `Bearer ${secret}` } : {},

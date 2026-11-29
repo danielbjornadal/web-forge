@@ -69,23 +69,22 @@ it.each([
       details: { issues: [expect.objectContaining({ path: ["sections", 1, "props", "items"] })] },
     },
   },
-] as const)("refuses replacing a page's sections with $name", async ({
-  revision,
-  sections,
-  expected,
-}) => {
-  const { siteId, homeId } = await seedSite(db, workspaceId, `set-${revision}`);
-  const { page } = await setPageSections(deps, principal, siteId, homeId, {
-    revision: 1,
-    sections: [{ type: "hero", props: { heading: "Velkommen" } }],
-  });
-  expect(page.revision).toBe(2);
-  const refused = await setPageSections(deps, principal, siteId, homeId, {
-    revision,
-    sections: [...sections],
-  }).catch((e: unknown) => e);
-  expect(refused).toMatchObject(expected);
-});
+] as const)(
+  "refuses replacing a page's sections with $name",
+  async ({ revision, sections, expected }) => {
+    const { siteId, homeId } = await seedSite(db, workspaceId, `set-${revision}`);
+    const { page } = await setPageSections(deps, principal, siteId, homeId, {
+      revision: 1,
+      sections: [{ type: "hero", props: { heading: "Velkommen" } }],
+    });
+    expect(page.revision).toBe(2);
+    const refused = await setPageSections(deps, principal, siteId, homeId, {
+      revision,
+      sections: [...sections],
+    }).catch((e: unknown) => e);
+    expect(refused).toMatchObject(expected);
+  },
+);
 
 it("keeps page positions dense when pages are inserted and deleted", async () => {
   const { siteId } = await seedSite(db, workspaceId, "positions");

@@ -60,7 +60,8 @@ export function s3MediaStorage(client: S3Client, bucket: string): MediaStorage {
       }
     },
     async delete(keys) {
-      for (const key of keys) await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      for (const key of keys)
+        await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
   };
 }

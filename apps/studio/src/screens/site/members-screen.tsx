@@ -1,21 +1,29 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import { api } from "../../api/endpoints";
 import type { Member, SiteRole } from "../../api/types";
-import { formatDateTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
+import { formatDateTime } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { FieldShell, Input, Select, useFieldId } from "../../ui/field";
-import { Badge, Card, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
+import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
 import { SiteScreen } from "./site-layout";
 
 const roles: SiteRole[] = ["owner", "editor"];
 
-function InviteDialog({ siteId, open, onClose }: { siteId: string; open: boolean; onClose: () => void }) {
+function InviteDialog({
+  siteId,
+  open,
+  onClose,
+}: {
+  siteId: string;
+  open: boolean;
+  onClose: () => void;
+}) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const emailId = useFieldId();
@@ -65,9 +73,16 @@ function InviteDialog({ siteId, open, onClose }: { siteId: string; open: boolean
     >
       {result ? (
         <div className="space-y-3">
-          <p className="text-sm">{t.members.inviteReady(formatDateTime(result.expiresAt, locale))}</p>
+          <p className="text-sm">
+            {t.members.inviteReady(formatDateTime(result.expiresAt, locale))}
+          </p>
           <div className="flex gap-2">
-            <Input readOnly value={result.url} aria-label={t.members.inviteLink} onFocus={(e) => e.target.select()} />
+            <Input
+              readOnly
+              value={result.url}
+              aria-label={t.members.inviteLink}
+              onFocus={(e) => e.target.select()}
+            />
             <Button
               onClick={async () => {
                 await navigator.clipboard.writeText(result.url);
@@ -88,7 +103,12 @@ function InviteDialog({ siteId, open, onClose }: { siteId: string; open: boolean
         >
           {error && <Notice tone="danger">{error}</Notice>}
           <FieldShell id={emailId} label={t.members.email} required>
-            <Input id={emailId} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input
+              id={emailId}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </FieldShell>
           <FieldShell id={roleId} label={t.members.role} help={t.members.roleHelp[role]}>
             <Select id={roleId} value={role} onChange={(e) => setRole(e.target.value as SiteRole)}>
@@ -110,9 +130,14 @@ export function MembersScreen() {
   const { t, locale } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const members = useQuery({ queryKey: ["members", siteId], queryFn: () => api.listMembers(siteId), retry: false });
+  const members = useQuery({
+    queryKey: ["members", siteId],
+    queryFn: () => api.listMembers(siteId),
+    retry: false,
+  });
   const [inviting, setInviting] = useState(false);
   const [removing, setRemoving] = useState<Member | null>(null);
+  const navigate = useNavigate();
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["members", siteId] });
 
   const changeRole = async (member: Member, role: SiteRole) => {
@@ -120,16 +145,27 @@ export function MembersScreen() {
       await api.changeRole(siteId, member.userId, role);
       await refresh();
     } catch (error) {
-      toast.show({ tone: "error", message: isApiError(error, "last_owner") ? t.members.lastOwner : t.common.somethingWrong });
+      toast.show({
+        tone: "error",
+        message: isApiError(error, "last_owner") ? t.members.lastOwner : t.common.somethingWrong,
+      });
     }
   };
   const remove = async () => {
     if (!removing) return;
     try {
       await api.removeMember(siteId, removing.userId);
+      if (removing.isYou) {
+        await queryClient.invalidateQueries({ queryKey: ["me"] });
+        navigate("/", { replace: true });
+        return;
+      }
       await refresh();
     } catch (error) {
-      toast.show({ tone: "error", message: isApiError(error, "last_owner") ? t.members.lastOwner : t.common.somethingWrong });
+      toast.show({
+        tone: "error",
+        message: isApiError(error, "last_owner") ? t.members.lastOwner : t.common.somethingWrong,
+      });
     } finally {
       setRemoving(null);
     }
@@ -157,39 +193,48 @@ export function MembersScreen() {
       {members.isPending ? (
         <Spinner label={t.common.loading} />
       ) : members.isError ? (
-        <Notice tone="danger">{isApiError(members.error, "forbidden") ? t.members.ownersOnly : t.common.loadFailed}</Notice>
+        <Notice tone="danger">
+          {isApiError(members.error, "forbidden") ? t.members.ownersOnly : t.common.loadFailed}
+        </Notice>
       ) : (
         <div className="space-y-6">
-          <Card className="p-0">
-            <ul className="divide-y divide-line">
-              {members.data.members.map((member) => (
-                <li key={member.userId} className="flex items-center gap-3 px-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                      {member.name || member.email}
-                      {member.isYou && <Badge tone="brand">{t.members.you}</Badge>}
-                    </p>
-                    <p className="truncate text-xs text-ink-soft">{member.email}</p>
-                  </div>
-                  <Select
-                    aria-label={t.members.roleOf(member.name || member.email)}
-                    value={member.role}
-                    className="h-9 w-36"
-                    onChange={(e) => void changeRole(member, e.target.value as SiteRole)}
-                  >
-                    {roles.map((r) => (
-                      <option key={r} value={r}>
-                        {t.members.roles[r]}
-                      </option>
-                    ))}
-                  </Select>
-                  <IconButton label={t.members.remove(member.name || member.email)} onClick={() => setRemoving(member)}>
-                    <Icon name="trash" />
-                  </IconButton>
-                </li>
-              ))}
-            </ul>
-          </Card>
+          {members.data.members.length === 0 ? (
+            <EmptyState>{t.members.none}</EmptyState>
+          ) : (
+            <Card className="p-0">
+              <ul className="divide-y divide-line">
+                {members.data.members.map((member) => (
+                  <li key={member.userId} className="flex items-center gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-2 text-sm font-medium">
+                        {member.name || member.email}
+                        {member.isYou && <Badge tone="brand">{t.members.you}</Badge>}
+                      </p>
+                      <p className="truncate text-xs text-ink-soft">{member.email}</p>
+                    </div>
+                    <Select
+                      aria-label={t.members.roleOf(member.name || member.email)}
+                      value={member.role}
+                      className="h-9 w-36"
+                      onChange={(e) => void changeRole(member, e.target.value as SiteRole)}
+                    >
+                      {roles.map((r) => (
+                        <option key={r} value={r}>
+                          {t.members.roles[r]}
+                        </option>
+                      ))}
+                    </Select>
+                    <IconButton
+                      label={t.members.remove(member.name || member.email)}
+                      onClick={() => setRemoving(member)}
+                    >
+                      <Icon name="trash" />
+                    </IconButton>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           {members.data.invites.length > 0 && (
             <Card>
               <h2 className="mb-2 text-base font-semibold">{t.members.pending}</h2>
@@ -199,7 +244,8 @@ export function MembersScreen() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm">{invite.email}</p>
                       <p className="text-xs text-ink-soft">
-                        {t.members.roles[invite.role]} · {t.members.expires(formatDateTime(invite.expiresAt, locale))}
+                        {t.members.roles[invite.role]} ·{" "}
+                        {t.members.expires(formatDateTime(invite.expiresAt, locale))}
                       </p>
                     </div>
                     <Button size="sm" variant="ghost" onClick={() => revoke(invite.id)}>
@@ -228,7 +274,9 @@ export function MembersScreen() {
           </>
         }
       >
-        <p className="text-sm">{removing?.isYou ? t.members.removeYourself : t.members.removeText}</p>
+        <p className="text-sm">
+          {removing?.isYou ? t.members.removeYourself : t.members.removeText}
+        </p>
       </Dialog>
     </SiteScreen>
   );

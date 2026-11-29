@@ -39,8 +39,9 @@ beforeAll(async () => {
     .insert(siteMembers)
     .values({ siteId: credentials.siteId, userId: owner.userId, role: "owner" });
   credentials.session = owner.cookie;
-  credentials.expired = (await seedSession(db, "gone@example.com", new Date(Date.now() - 1000)))
-    .cookie;
+  credentials.expired = (
+    await seedSession(db, "gone@example.com", new Date(Date.now() - 1000))
+  ).cookie;
 });
 afterAll(() => close());
 

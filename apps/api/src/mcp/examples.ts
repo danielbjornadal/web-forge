@@ -18,7 +18,11 @@ export const sectionExamples: { [K in SectionType]: SectionInput[K] } = {
       { type: "page", pageId: "PAGE_ID", label: "Om oss" },
       { type: "page", pageId: "PAGE_ID", label: "Kontakt" },
     ],
-    action: { type: "url", href: "https://booking.example.no/frisor-bryggen", label: "Bestill time" },
+    action: {
+      type: "url",
+      href: "https://booking.example.no/frisor-bryggen",
+      label: "Bestill time",
+    },
   },
   footer: {
     columns: [
@@ -39,7 +43,11 @@ export const sectionExamples: { [K in SectionType]: SectionInput[K] } = {
     heading: "Klipp, farge og styling med god tid",
     subheading: "Vi tar oss tid til å høre hva du ønsker, og gir råd som passer håret ditt.",
     image: { mediaId: "MEDIA_ID", alt: "Frisør som klipper en kunde i en lys salong" },
-    primaryAction: { type: "url", href: "https://booking.example.no/frisor-bryggen", label: "Bestill time" },
+    primaryAction: {
+      type: "url",
+      href: "https://booking.example.no/frisor-bryggen",
+      label: "Bestill time",
+    },
     secondaryAction: { type: "page", pageId: "PAGE_ID", label: "Se priser" },
   },
   text: {
@@ -127,7 +135,11 @@ export const sectionExamples: { [K in SectionType]: SectionInput[K] } = {
   callToAction: {
     heading: "Klar for nytt hår?",
     text: "Bestill time på nett, eller ring oss.",
-    primaryAction: { type: "url", href: "https://booking.example.no/frisor-bryggen", label: "Bestill time" },
+    primaryAction: {
+      type: "url",
+      href: "https://booking.example.no/frisor-bryggen",
+      label: "Bestill time",
+    },
     secondaryAction: { type: "url", href: "tel:+4755301234", label: "Ring +47 55 30 12 34" },
   },
   faq: {

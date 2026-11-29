@@ -1,4 +1,9 @@
-import { type FieldDef, type FieldKind, type FieldsDescriptor, fieldsDescriptorSchema } from "@forge/schema";
+import {
+  type FieldDef,
+  type FieldKind,
+  type FieldsDescriptor,
+  fieldsDescriptorSchema,
+} from "@forge/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -8,7 +13,7 @@ import type { CollectionView, ItemView } from "../../api/types";
 import { FieldsSaveForm } from "../../editor/fields/fields-editor";
 import { itemSummary } from "../../editor/fields/list-widget";
 import { pathFromTitle } from "../../editor/paths";
-import { serverErrors, type FieldErrors } from "../../editor/validation";
+import { type FieldErrors, serverErrors } from "../../editor/validation";
 import { useI18n } from "../../i18n";
 import { Button, IconButton } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
@@ -38,7 +43,10 @@ type FieldRow = { label: string; kind: FieldKind; required: boolean; options: st
 export function fieldName(label: string, taken: Set<string>): string {
   const words = pathFromTitle(label).slice(1).split("-").filter(Boolean);
   const base =
-    words.map((w, i) => (i === 0 ? w : w[0]?.toUpperCase() + w.slice(1))).join("").replace(/^[^a-z]+/, "") || "field";
+    words
+      .map((w, i) => (i === 0 ? w : w[0]?.toUpperCase() + w.slice(1)))
+      .join("")
+      .replace(/^[^a-z]+/, "") || "field";
   let name = base.slice(0, 36);
   for (let n = 2; taken.has(name); n++) name = `${base.slice(0, 36)}${n}`;
   return name;
@@ -63,13 +71,22 @@ function descriptorOf(rows: FieldRow[]): FieldsDescriptor {
   return fields;
 }
 
-function CreateCollectionDialog({ siteId, open, onClose }: { siteId: string; open: boolean; onClose: () => void }) {
+function CreateCollectionDialog({
+  siteId,
+  open,
+  onClose,
+}: {
+  siteId: string;
+  open: boolean;
+  onClose: () => void;
+}) {
   const { t } = useI18n();
-  const toast = useToast();
   const queryClient = useQueryClient();
   const nameId = useFieldId();
   const [name, setName] = useState("");
-  const [rows, setRows] = useState<FieldRow[]>([{ label: "", kind: "text", required: true, options: "" }]);
+  const [rows, setRows] = useState<FieldRow[]>([
+    { label: "", kind: "text", required: true, options: "" },
+  ]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const descriptor = descriptorOf(rows);
@@ -117,7 +134,13 @@ function CreateCollectionDialog({ siteId, open, onClose }: { siteId: string; ope
       <div className="space-y-5">
         {error && <Notice tone="danger">{error}</Notice>}
         <FieldShell id={nameId} label={t.collections.name} required>
-          <Input id={nameId} value={name} maxLength={80} placeholder={t.collections.namePlaceholder} onChange={(e) => setName(e.target.value)} />
+          <Input
+            id={nameId}
+            value={name}
+            maxLength={80}
+            placeholder={t.collections.namePlaceholder}
+            onChange={(e) => setName(e.target.value)}
+          />
         </FieldShell>
         <fieldset className="space-y-2">
           <legend className="mb-1 text-sm font-medium">{t.collections.fields}</legend>
@@ -130,12 +153,20 @@ function CreateCollectionDialog({ siteId, open, onClose }: { siteId: string; ope
                   placeholder={t.collections.fieldLabel}
                   value={row.label}
                   maxLength={80}
-                  onChange={(e) => setRows(rows.map((r, i) => (i === index ? { ...r, label: e.target.value } : r)))}
+                  onChange={(e) =>
+                    setRows(rows.map((r, i) => (i === index ? { ...r, label: e.target.value } : r)))
+                  }
                 />
                 <Select
                   aria-label={t.collections.fieldKind}
                   value={row.kind}
-                  onChange={(e) => setRows(rows.map((r, i) => (i === index ? { ...r, kind: e.target.value as FieldKind } : r)))}
+                  onChange={(e) =>
+                    setRows(
+                      rows.map((r, i) =>
+                        i === index ? { ...r, kind: e.target.value as FieldKind } : r,
+                      ),
+                    )
+                  }
                 >
                   {editableKinds.map((kind) => (
                     <option key={kind} value={kind}>
@@ -146,9 +177,16 @@ function CreateCollectionDialog({ siteId, open, onClose }: { siteId: string; ope
                 <Checkbox
                   label={t.collections.required}
                   checked={row.required}
-                  onChange={(e) => setRows(rows.map((r, i) => (i === index ? { ...r, required: e.target.checked } : r)))}
+                  onChange={(e) =>
+                    setRows(
+                      rows.map((r, i) => (i === index ? { ...r, required: e.target.checked } : r)),
+                    )
+                  }
                 />
-                <IconButton label={t.common.remove} onClick={() => setRows(rows.filter((_, i) => i !== index))}>
+                <IconButton
+                  label={t.common.remove}
+                  onClick={() => setRows(rows.filter((_, i) => i !== index))}
+                >
                   <Icon name="trash" />
                 </IconButton>
               </div>
@@ -157,7 +195,11 @@ function CreateCollectionDialog({ siteId, open, onClose }: { siteId: string; ope
                   aria-label={t.collections.options}
                   placeholder={t.collections.optionsPlaceholder}
                   value={row.options}
-                  onChange={(e) => setRows(rows.map((r, i) => (i === index ? { ...r, options: e.target.value } : r)))}
+                  onChange={(e) =>
+                    setRows(
+                      rows.map((r, i) => (i === index ? { ...r, options: e.target.value } : r)),
+                    )
+                  }
                 />
               )}
             </div>
@@ -166,7 +208,9 @@ function CreateCollectionDialog({ siteId, open, onClose }: { siteId: string; ope
             size="sm"
             icon={<Icon name="plus" />}
             disabled={rows.length >= 40}
-            onClick={() => setRows([...rows, { label: "", kind: "text", required: false, options: "" }])}
+            onClick={() =>
+              setRows([...rows, { label: "", kind: "text", required: false, options: "" }])
+            }
           >
             {t.collections.addField}
           </Button>
@@ -210,7 +254,13 @@ function ItemDialog({
     }
   };
   return (
-    <Dialog open onClose={onClose} title={item === "new" ? t.collections.newItem : t.collections.editItem} size="md" closeLabel={t.common.close}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={item === "new" ? t.collections.newItem : t.collections.editItem}
+      size="md"
+      closeLabel={t.common.close}
+    >
       <FieldsSaveForm
         siteId={siteId}
         pages={pages.data ?? []}
@@ -236,7 +286,8 @@ function CollectionItems({ siteId, collection }: { siteId: string; collection: C
   const [order, setOrder] = useState<ItemView[] | null>(null);
   const list = order ?? items.data ?? [];
   const columns = Object.entries(collection.fields).slice(0, 3);
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["items", siteId, collection.id] });
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["items", siteId, collection.id] });
 
   const remove = async (item: ItemView) => {
     try {
@@ -262,7 +313,14 @@ function CollectionItems({ siteId, collection }: { siteId: string; collection: C
     const next = moveItem(list, from, to);
     setOrder(next);
     try {
-      queryClient.setQueryData(["items", siteId, collection.id], await api.reorderItems(siteId, collection.id, next.map((i) => i.id)));
+      queryClient.setQueryData(
+        ["items", siteId, collection.id],
+        await api.reorderItems(
+          siteId,
+          collection.id,
+          next.map((i) => i.id),
+        ),
+      );
     } catch {
       toast.show({ tone: "error", message: t.common.somethingWrong });
       await refresh();
@@ -293,7 +351,11 @@ function CollectionItems({ siteId, collection }: { siteId: string; collection: C
           renderItem={(item, _index, handle) => (
             <div className="flex items-center gap-2 px-2 py-2">
               {handle(t.collections.dragItem)}
-              <button type="button" onClick={() => setEditing(item)} className="grid min-w-0 flex-1 grid-cols-3 gap-3 text-left text-sm">
+              <button
+                type="button"
+                onClick={() => setEditing(item)}
+                className="grid min-w-0 flex-1 grid-cols-3 gap-3 text-left text-sm"
+              >
                 {columns.map(([name, def]) => (
                   <span key={name} className="truncate">
                     {cell(def, item.data[name])}
@@ -310,7 +372,12 @@ function CollectionItems({ siteId, collection }: { siteId: string; collection: C
       <Button size="sm" icon={<Icon name="plus" />} onClick={() => setEditing("new")}>
         {t.collections.addItem}
       </Button>
-      <ItemDialog siteId={siteId} collection={collection} item={editing} onClose={() => setEditing(null)} />
+      <ItemDialog
+        siteId={siteId}
+        collection={collection}
+        item={editing}
+        onClose={() => setEditing(null)}
+      />
     </div>
   );
 }
@@ -364,11 +431,19 @@ export function CollectionsScreen() {
                   onClick={() => setOpen(open === collection.id ? null : collection.id)}
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 >
-                  <Icon name={open === collection.id ? "chevronDown" : "chevronRight"} className="text-ink-soft" />
+                  <Icon
+                    name={open === collection.id ? "chevronDown" : "chevronRight"}
+                    className="text-ink-soft"
+                  />
                   <span className="font-medium">{collection.name}</span>
-                  <span className="text-sm text-ink-soft">{t.collections.itemCount(collection.itemCount)}</span>
+                  <span className="text-sm text-ink-soft">
+                    {t.collections.itemCount(collection.itemCount)}
+                  </span>
                 </button>
-                <IconButton label={t.collections.delete(collection.name)} onClick={() => setDeleting(collection)}>
+                <IconButton
+                  label={t.collections.delete(collection.name)}
+                  onClick={() => setDeleting(collection)}
+                >
                   <Icon name="trash" />
                 </IconButton>
               </div>

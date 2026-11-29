@@ -88,15 +88,15 @@ async function siteForSystem(db: DbOrTx, siteId: string) {
  */
 export async function createClaimLink(
   deps: Pick<ServiceDeps, "db" | "clock" | "studio">,
-  principal: Actor,
+  actor: Actor,
   siteId: string,
   input: CreateClaimLinkInput = {},
 ): Promise<{ claimLink: ClaimLinkView; url: string; expiresAt: string }> {
   const data = createClaimLinkInputSchema.parse(input);
   const site =
-    principal.kind === "system"
+    actor.kind === "system"
       ? await siteForSystem(deps.db, siteId)
-      : await authorizeSite(deps.db, principal, siteId, "manage_members");
+      : await authorizeSite(deps.db, actor, siteId, "manage_members");
   const now = deps.clock.now();
   const token = newLinkToken();
   const tokenHash = hashLinkToken(token);
@@ -111,12 +111,12 @@ export async function createClaimLink(
         tokenHash,
         email: data.email?.toLowerCase() ?? null,
         expiresAt,
-        createdBy: actorLabel(principal),
+        createdBy: actorLabel(actor),
       })
       .returning();
     if (!row) throw new Error("Insert returned no row");
     await recordAudit(tx, {
-      actor: principal,
+      actor,
       workspaceId: site.workspaceId,
       siteId: site.id,
       action: "claim_link.create",
