@@ -16,7 +16,7 @@
     "@hono/node-server": "^2.1.11",
     "@jitl/quickjs-ng-wasmfile-release-sync": "^0.32.0",
     "esbuild": "^0.28.2",
-    "hono": "^4.13.22",
+    "hono": "^4.13.23",
     "pino": "^10.4.0",
     "quickjs-emscripten-core": "^0.32.0",
     "react": "^19.3.1",

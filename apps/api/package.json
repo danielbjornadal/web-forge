@@ -21,7 +21,7 @@
     "@modelcontextprotocol/hono": "^2.0.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "file-type": "^22.3.0",
-    "hono": "^4.13.22",
+    "hono": "^4.13.23",
     "ipaddr.js": "^2.5.0",
     "jose": "^6.2.18",
     "nodemailer": "^10.6.1",
