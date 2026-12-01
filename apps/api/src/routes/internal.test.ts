@@ -1,4 +1,4 @@
-import { createDb, eq, formSubmissions, pages } from "@forge/db";
+import { createDb, eq, formSubmissions, pages, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -66,6 +66,10 @@ beforeAll(async () => {
       },
     })
     .where(eq(pages.id, homeId));
+  await db
+    .update(sites)
+    .set({ status: "claimed", claimedAt: new Date() })
+    .where(eq(sites.id, siteId));
   const publish = () => publishSite(testServices(db), keyPrincipal(workspaceId, allScopes), siteId);
   olderSnapshotId = (await publish()).id;
   target = { siteId, snapshotId: (await publish()).id };
@@ -113,6 +117,7 @@ it.each<{
   ips?: [string | undefined, string | undefined];
   snapshotId?: () => string;
   mailFails?: boolean;
+  unclaimed?: boolean;
   status: number;
   check?: (response: Response, ip: string) => Promise<void>;
 }>([
@@ -188,20 +193,52 @@ it.each<{
         mailError: "EENVELOPE 550",
       }),
   },
+  {
+    name: "a message on a site nobody has claimed, keeping it without e-mail",
+    fields: message,
+    unclaimed: true,
+    status: 201,
+    check: async (response) => {
+      expect(await stored(response)).toMatchObject({
+        mailStatus: "skipped",
+        mailError: "site_unclaimed",
+      });
+      expect(sent).toHaveLength(0);
+    },
+  },
 ])(
   "answers $name with $status",
-  async ({ authorization, fields, earlier = 0, ips, snapshotId, mailFails, status, check }) => {
+  async ({
+    authorization,
+    fields,
+    earlier = 0,
+    ips,
+    snapshotId,
+    mailFails,
+    unclaimed,
+    status,
+    check,
+  }) => {
+    sent.length = 0;
+    if (unclaimed)
+      await db.update(sites).set({ status: "draft" }).where(eq(sites.id, target.siteId));
     const ip = `198.51.100.${++visitors}`;
     const [earlierIp, lastIp] = ips ?? [ip, ip];
     const auth = authorization ?? (status === 401 ? undefined : `Bearer ${token}`);
     for (let i = 0; i < earlier; i++)
       expect((await submit({ fields, ip: earlierIp }, auth)).status).toBe(201);
     failMail = mailFails ?? false;
-    const response = await submit(
-      { fields, ip: lastIp, ...(snapshotId && { snapshotId: snapshotId() }) },
-      auth,
-    );
-    failMail = false;
+    let response: Response;
+    try {
+      response = await submit(
+        { fields, ip: lastIp, ...(snapshotId && { snapshotId: snapshotId() }) },
+        auth,
+      );
+    } finally {
+      failMail = false;
+      if (unclaimed)
+        await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, target.siteId));
+    }
     expect(response.status).toBe(status);
     await check?.(response, ip);
   },

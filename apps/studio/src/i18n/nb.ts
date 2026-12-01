@@ -599,6 +599,8 @@ export const nb: Messages = {
     mailFailed: "E-posten om denne meldingen kunne ikke sendes til deg. Les den her.",
     mailSkipped:
       "Det ble ikke sendt e-post om denne meldingen: kontaktskjemaet har ingen adresse å sende til. Legg inn en i kontaktseksjonen eller i firmaopplysningene.",
+    mailBeforeClaim:
+      "Det ble ikke sendt e-post om denne meldingen: den kom før du tok over nettstedet. Les den her.",
     reply: "Svar på e-post",
     markRead: "Merk som lest",
     markUnread: "Merk som ulest",

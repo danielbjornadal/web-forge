@@ -170,4 +170,6 @@ export type Submission = {
   data: Partial<Record<"name" | "email" | "phone" | "message" | "consent", string>>;
   /** Whether the e-mail about it reached the site's address. */
   mailStatus: "pending" | "sent" | "failed" | "skipped";
+  /** Why a `skipped` message was not e-mailed. */
+  mailSkippedReason?: "site_unclaimed" | "no_recipient";
 };

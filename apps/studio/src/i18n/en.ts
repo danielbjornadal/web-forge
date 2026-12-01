@@ -592,6 +592,8 @@ export const en = {
     mailFailed: "The e-mail about this message could not be sent to you. Read it here.",
     mailSkipped:
       "No e-mail was sent about this message: the contact form has no address to send to. Add one to the contact section or the business details.",
+    mailBeforeClaim:
+      "No e-mail was sent about this message: it arrived before you took over the site. Read it here.",
     reply: "Reply by e-mail",
     markRead: "Mark as read",
     markUnread: "Mark as unread",

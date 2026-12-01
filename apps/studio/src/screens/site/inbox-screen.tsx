@@ -69,7 +69,13 @@ function MessageDetails({
         <Badge tone={statusTone[submission.status]}>{t.inbox.statuses[submission.status]}</Badge>
       </div>
       {submission.mailStatus === "failed" && <Notice tone="warn">{t.inbox.mailFailed}</Notice>}
-      {submission.mailStatus === "skipped" && <Notice tone="warn">{t.inbox.mailSkipped}</Notice>}
+      {submission.mailStatus === "skipped" && (
+        <Notice tone="warn">
+          {submission.mailSkippedReason === "site_unclaimed"
+            ? t.inbox.mailBeforeClaim
+            : t.inbox.mailSkipped}
+        </Notice>
+      )}
       <dl className="space-y-3 text-sm">
         {fieldOrder.map((field) => {
           const value = data[field];

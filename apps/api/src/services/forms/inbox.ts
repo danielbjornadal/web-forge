@@ -25,6 +25,12 @@ import type { SubmissionData } from "./message";
 
 export type SubmissionStatus = (typeof submissionStatuses)[number];
 
+const mailSkippedReasons = ["site_unclaimed", "no_recipient"] as const;
+type MailSkippedReason = (typeof mailSkippedReasons)[number];
+
+const isMailSkippedReason = (value: string | null): value is MailSkippedReason =>
+  (mailSkippedReasons as readonly (string | null)[]).includes(value);
+
 export type SubmissionView = {
   id: string;
   createdAt: string;
@@ -33,6 +39,8 @@ export type SubmissionView = {
   status: SubmissionStatus;
   data: SubmissionData;
   mailStatus: FormSubmission["mailStatus"];
+  /** Why a `skipped` submission was not e-mailed. */
+  mailSkippedReason?: MailSkippedReason;
   /** Platform admins only. */
   ipHash?: string | null;
   /** Platform admins only. */
@@ -48,6 +56,8 @@ function view(row: FormSubmission, principal: Principal): SubmissionView {
     status: row.status,
     data: row.data as SubmissionData,
     mailStatus: row.mailStatus,
+    ...(row.mailStatus === "skipped" &&
+      isMailSkippedReason(row.mailError) && { mailSkippedReason: row.mailError }),
     ...(principal.kind === "user" &&
       principal.isPlatformAdmin && { ipHash: row.ipHash, userAgent: row.userAgent }),
   };

@@ -109,10 +109,11 @@ export function hashIp(ip: string | undefined, salt: string): string {
 
 /**
  * Stores a contact form submission the renderer received on a published site and e-mails
- * it to the site. The form comes from the site's published snapshot, which `snapshotId` must
- * name: only its inputs are kept. Refuses with `form_not_found` (404), `invalid_submission`
- * (422), `captcha_failed` (400) and `rate_limited` (429). A failed e-mail keeps the
- * submission and records why on it.
+ * it to the site once its owner has claimed it. The form comes from the site's published
+ * snapshot, which `snapshotId` must name: only its inputs are kept. Refuses with
+ * `form_not_found` (404), `invalid_submission` (422), `captcha_failed` (400) and
+ * `rate_limited` (429). A submission that is not e-mailed, because the site is unclaimed,
+ * has no recipient or the e-mail fails, is kept with the reason on it.
  */
 export async function receiveSubmission(
   deps: FormDeps,
@@ -146,7 +147,7 @@ export async function receiveSubmission(
   const now = deps.clock.now();
   const ipHash = hashIp(input.ip, deps.forms.ipSalt);
   const { perIp, perSite } = deps.forms.rateLimits;
-  const id = await deps.db.transaction(async (tx) => {
+  const { id, claimed } = await deps.db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`form_submissions:${input.siteId}`}, 0))`,
     );
@@ -180,14 +181,23 @@ export async function receiveSubmission(
       })
       .returning({ id: formSubmissions.id });
     if (!inserted) throw new Error("Insert returned no row");
-    return inserted.id;
+    // A claim that commits after this read came after the message, which then waits in the inbox.
+    const [site] = await tx
+      .select({ status: sites.status })
+      .from(sites)
+      .where(eq(sites.id, input.siteId))
+      .for("share");
+    return { id: inserted.id, claimed: site?.status === "claimed" };
   });
 
   const logger = deps.logger.child({ submissionId: id, siteId: input.siteId });
   const to = form.props.recipient || row.document.site.business?.email;
   let mailStatus: "sent" | "failed" | "skipped";
   let mailError: string | null = null;
-  if (!to) {
+  if (!claimed) {
+    mailStatus = "skipped";
+    mailError = "site_unclaimed";
+  } else if (!to) {
     mailStatus = "skipped";
     mailError = "no_recipient";
   } else {
