@@ -10,6 +10,13 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # @types/node follows the Node major of .nvmrc. TypeScript stays on major 5: the sandbox
+    # type-checks custom sections with its JavaScript compiler API, which TypeScript 7 lacks.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
 
   # The base images in the Dockerfile are pinned by digest; Node stays on major 24 (.nvmrc).
   - package-ecosystem: docker
