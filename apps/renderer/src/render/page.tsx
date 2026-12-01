@@ -5,13 +5,18 @@ import { messages, SitePage, type Template } from "@forge/sections";
 import { renderToStaticMarkup } from "react-dom/server";
 import { turnstileOrigin } from "../headers";
 import { customSectionCss, customSectionMarker, insertCustomSections } from "./custom";
-import { fontFaceCss, fontStackCss } from "./fonts";
+import { type FontFile, fontFaceCss, fontPreloadLinks, fontStackCss } from "./fonts";
 import { cssForStyle, escapeHtml } from "./html";
 import { seoHead } from "./seo";
 import { mediaPath, type SiteUrls, sitePath } from "./urls";
 
-/** `previewScript` is included in preview mode only. */
-export type AssetUrls = { stylesheet: string; script: string; previewScript: string };
+/** `previewScript` is included in preview mode only; `fonts` lists every theme family's files. */
+export type AssetUrls = {
+  stylesheet: string;
+  script: string;
+  previewScript: string;
+  fonts: readonly FontFile[];
+};
 
 export type PageRenderInput = {
   document: SiteDocument;
@@ -125,7 +130,8 @@ export function renderPage(input: PageRenderInput): string {
     input.urls,
   );
   const theme = document.site.theme;
-  const css = [themeToCss(theme), fontStackCss(theme), fontFaceCss(theme)].join("");
+  const fonts = input.assets.fonts;
+  const css = [themeToCss(theme), fontStackCss(theme), fontFaceCss(theme, fonts)].join("");
   const preview = input.mode === "preview";
   const studio = preview ? ` data-studio-origin="${escapeHtml(input.studioOrigin)}"` : "";
   const customCss = customSectionCss(document, page);
@@ -140,6 +146,7 @@ export function renderPage(input: PageRenderInput): string {
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     seoHead({ document, page, urls: input.urls, noindex: input.noindex }),
+    ...fontPreloadLinks(theme, fonts),
     `<link rel="stylesheet" href="${escapeHtml(input.assets.stylesheet)}">`,
     `<style>${cssForStyle(css)}</style>`,
     ...(customCss ? [`<style>${cssForStyle(customCss)}</style>`] : []),

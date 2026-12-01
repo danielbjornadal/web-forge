@@ -19,6 +19,10 @@ import { annotations, defineTool, type ToolContext } from "../tool";
 const placement = (type: SectionType) =>
   type === "header" || type === "footer" ? "site settings" : "page";
 
+const requestedType = z.union([z.enum(sectionTypeNames), customSectionTypeSchema]);
+
+type RequestedType = z.output<typeof requestedType>;
+
 export function registerDiscoveryTools(server: McpServer, ctx: ToolContext) {
   defineTool(
     server,
@@ -97,63 +101,88 @@ export function registerDiscoveryTools(server: McpServer, ctx: ToolContext) {
     }),
   );
 
+  /** One type in full, with a summary line. */
+  const describeType = async (type: RequestedType, site: string | undefined) => {
+    if (!isSectionType(type)) {
+      if (site === undefined)
+        throw new AppError("validation_failed", "A custom section type needs the siteId", [
+          { path: ["siteId"], message: "Required for custom:<slug>" },
+        ]);
+      const custom = await getCustomSection(
+        ctx.deps,
+        ctx.principal,
+        site,
+        type.slice("custom:".length),
+      );
+      return {
+        summary: `${custom.name} (${type}), revision ${custom.revision}`,
+        data: {
+          type,
+          label: custom.name,
+          placement: "page",
+          variants: [],
+          propsSchema: fieldsJsonSchema(custom.fields),
+        },
+      };
+    }
+    const definition = sectionTypes[type];
+    return {
+      summary: `${definition.label} (${type}): ${definition.variants.length} variants`,
+      data: {
+        type,
+        label: definition.label,
+        description: definition.description,
+        placement: placement(type),
+        variants: definition.variants,
+        propsSchema: fieldsJsonSchema(definition.fields),
+        example: sectionExamples[type],
+      },
+    };
+  };
+
+  const typeOutput = z.looseObject({
+    type: z.string(),
+    propsSchema: z.record(z.string(), z.unknown()),
+  });
+
   defineTool(
     server,
     ctx,
     "forge_get_section_type",
     {
-      title: "Get a section type",
+      title: "Get section types",
       description:
-        "One section type in full: its variants, the JSON Schema of its props (field limits, required fields, defaults) and, for built-in types, an example props object. MEDIA_ID and PAGE_ID in the example stand for ids from forge_import_media and forge_get_site. For a custom section type custom:<slug>, pass the siteId too.",
-      input: z.strictObject({
-        type: z
-          .union([z.enum(sectionTypeNames), customSectionTypeSchema])
-          .describe("A type from forge_list_section_types, or custom:<slug> of the site."),
-        siteId: siteId
-          .optional()
-          .describe("The site of a custom:<slug> type; not needed for built-in types."),
-      }),
-      output: z.looseObject({
-        type: z.string(),
-        propsSchema: z.record(z.string(), z.unknown()),
-      }),
+        "Section types in full: their variants, the JSON Schema of their props (field limits, required fields, defaults) and, for built-in types, an example props object. Send type for one, or types for several at once (the answer is { sectionTypes: [...] }); read every type a page needs in one call. MEDIA_ID and PAGE_ID in the examples stand for ids from forge_import_media and forge_get_site. For a custom section type custom:<slug>, pass the siteId too.",
+      input: z
+        .strictObject({
+          type: requestedType
+            .optional()
+            .describe("A type from forge_list_section_types, or custom:<slug> of the site."),
+          types: z
+            .array(requestedType)
+            .min(1)
+            .max(sectionTypeNames.length)
+            .optional()
+            .describe(
+              "Several types from forge_list_section_types or custom:<slug> of the site, instead of type.",
+            ),
+          siteId: siteId
+            .optional()
+            .describe("The site of a custom:<slug> type; not needed for built-in types."),
+        })
+        .refine((d) => (d.type === undefined) !== (d.types === undefined), {
+          message: "Send type or types",
+        }),
+      output: typeOutput.partial().extend({ sectionTypes: z.array(typeOutput).optional() }),
       annotations: annotations.read,
     },
-    async ({ type, siteId: site }) => {
-      if (!isSectionType(type)) {
-        if (site === undefined)
-          throw new AppError("validation_failed", "A custom section type needs the siteId", [
-            { path: ["siteId"], message: "Required for custom:<slug>" },
-          ]);
-        const custom = await getCustomSection(
-          ctx.deps,
-          ctx.principal,
-          site,
-          type.slice("custom:".length),
-        );
-        return {
-          summary: `${custom.name} (${type}), revision ${custom.revision}`,
-          data: {
-            type,
-            label: custom.name,
-            placement: "page",
-            variants: [],
-            propsSchema: fieldsJsonSchema(custom.fields),
-          },
-        };
-      }
-      const definition = sectionTypes[type];
+    async ({ type, types, siteId: site }) => {
+      if (type !== undefined) return describeType(type, site);
+      const described = [];
+      for (const requested of new Set(types)) described.push(await describeType(requested, site));
       return {
-        summary: `${definition.label} (${type}): ${definition.variants.length} variants`,
-        data: {
-          type,
-          label: definition.label,
-          description: definition.description,
-          placement: placement(type),
-          variants: definition.variants,
-          propsSchema: fieldsJsonSchema(definition.fields),
-          example: sectionExamples[type],
-        },
+        summary: described.map((d) => d.summary).join("; "),
+        data: { sectionTypes: described.map((d) => d.data) },
       };
     },
   );

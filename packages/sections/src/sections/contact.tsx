@@ -1,4 +1,4 @@
-import { Button, Container, Heading, Section, useRenderContext } from "@forge/kit";
+import { Button, Container, Heading, Link, Section, useRenderContext } from "@forge/kit";
 import {
   type ContactFormField,
   type ContactFormInput,
@@ -13,8 +13,8 @@ import { cx, useTemplateStyle } from "../style";
 import type { SectionComponentProps } from "../types";
 import { HoursTable } from "./opening-hours";
 
-const input =
-  "mt-1 block w-full rounded-theme border border-text/30 bg-background px-3 py-2.5 text-text placeholder:text-muted focus-visible:border-primary";
+const control =
+  "mt-1 block w-full border border-text/30 bg-background px-3 py-2.5 text-text placeholder:text-muted focus-visible:border-primary";
 
 const inputAttributes: Record<
   Exclude<ContactFormInput, "message">,
@@ -54,7 +54,7 @@ function FormInput({
           required={field.required}
           rows={5}
           maxLength={maxLength}
-          className={input}
+          className={cx(control, "rounded-box")}
         />
       ) : (
         <input
@@ -63,7 +63,7 @@ function FormInput({
           {...inputAttributes[field.name]}
           required={field.required}
           maxLength={maxLength}
-          className={input}
+          className={cx(control, "rounded-theme")}
         />
       )}
     </div>
@@ -117,6 +117,11 @@ function ContactForm({ sectionId, props }: { sectionId: string; props: SectionPr
             {props.consentText}
           </label>
         </div>
+      )}
+      {props.privacyLink && (
+        <p>
+          <Link to={props.privacyLink} className="inline-flex min-h-11 items-center underline" />
+        </p>
       )}
       <div className="absolute -left-[9999px] h-px w-px overflow-hidden" aria-hidden="true">
         <label htmlFor={`${sectionId}-website`}>{form.honeypot}</label>

@@ -41,6 +41,7 @@ export function siteSummary(site: SiteView) {
     locale: site.settings.locale,
     draftRevision: site.draftRevision,
     publishedSnapshotId: site.publishedSnapshotId,
+    createdAt: site.createdAt,
     updatedAt: site.updatedAt,
   };
 }

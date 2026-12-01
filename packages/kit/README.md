@@ -32,7 +32,9 @@
 
 ## Styling
 
-Style with Tailwind utility classes. The theme maps them to the site's theme tokens: `bg-primary`, `text-text` and the other colour tokens, `font-heading` and `font-body`, `rounded-theme`, `py-section` and `gap-gutter`. `rich-text` styles rich text. `siteStylesheet` is the Tailwind entry the renderer compiles.
+Style with Tailwind utility classes. The theme maps them to the site's theme tokens: `bg-primary`, `text-text` and the other colour tokens, `font-heading` and `font-body`, `rounded-theme` and `rounded-box`, `py-section` and `gap-gutter`. `rich-text` styles rich text.
+
+The theme has two corner radii. `rounded-theme` is the theme's radius as set, for buttons, badges and single-line inputs, so a round theme gives pill buttons. `rounded-box` is the same radius capped at 1.5rem, for photos, maps, videos, cards, panels and multi-line fields such as a textarea, which a round theme would otherwise turn into ovals. `siteStylesheet` is the Tailwind entry the renderer compiles.
 
 ## Tests
 

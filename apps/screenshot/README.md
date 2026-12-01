@@ -27,28 +27,32 @@ curl -sS -X POST http://localhost:3400/v1/screenshots \
 
 Requires `Authorization: Bearer <SCREENSHOT_TOKEN>`. The body is JSON of at most 16 KB; unknown fields are refused.
 
-| Field      | Default     | Value                                                                                                                                              |
-| ---------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`      | required    | The page to capture, at most 4096 characters, inside a session under one of the allowed prefixes (see [Isolation](#isolation))                     |
-| `viewport` | `"desktop"` | `"desktop"` (1440 × 900, scale 1), `"mobile"` (390 × 844, scale 2, touch and a mobile user agent), or `{ "width", "height" }` in 320–2560, scale 1 |
-| `fullPage` | `true`      | `true` captures the whole page up to the size caps, `false` only the viewport                                                                      |
-| `format`   | `"png"`     | `"png"`, `"jpeg"` or `"webp"`                                                                                                                      |
-| `quality`  | `80`        | 1–100, for `jpeg` and `webp` only; refused with `png`                                                                                              |
+| Field       | Default     | Value                                                                                                                                              |
+| ----------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`       | required    | The page to capture, at most 4096 characters, inside a session under one of the allowed prefixes (see [Isolation](#isolation))                     |
+| `viewport`  | `"desktop"` | `"desktop"` (1440 × 900, scale 1), `"mobile"` (390 × 844, scale 2, touch and a mobile user agent), or `{ "width", "height" }` in 320–2560, scale 1 |
+| `fullPage`  | `true`      | `true` captures the whole page up to the size caps, `false` only the viewport                                                                      |
+| `elementId` | unset       | The `id` of one element, such as a section, matching `^[A-Za-z0-9_-]{1,64}$`: the image shows only that element's box, and `fullPage` is ignored   |
+| `format`    | `"png"`     | `"png"`, `"jpeg"` or `"webp"`                                                                                                                      |
+| `quality`   | `80`        | 1–100, for `jpeg` and `webp` only; refused with `png`                                                                                              |
 
-Each capture runs in a fresh browser context with a light colour scheme, reduced motion and animations disabled. The service waits for the page's `load` event, loads lazy images eagerly, then waits up to 2 seconds each for the network to go idle and for web fonts.
+Each capture runs in a fresh browser context with a light colour scheme, reduced motion and animations disabled. The service waits for the page's `load` event, loads lazy images and frames eagerly, and waits up to 2 seconds for the network to go idle. Then it waits up to 2 seconds for web fonts and, at the same time, for every image to load and decode, for as long as the capture's time allows minus 3 seconds kept for the capture itself. A broken or blocked image does not hold it up. Images that have still not loaded are counted in `X-Pending-Images`.
 
-A full-page image is at most 2560 CSS pixels wide and `SCREENSHOT_MAX_HEIGHT` CSS pixels tall; a WebP image is also at most 16 383 device pixels on either side. A page larger than that is cut, and `X-Truncated` says so.
+Every frame whose document is not in the capture's session, because the service blocked it (a map or video embed, for example), is replaced by a grey box of the same size labelled with the frame's `title`, so the image shows what it stands for.
+
+A full-page image is at most 2560 CSS pixels wide and `SCREENSHOT_MAX_HEIGHT` CSS pixels tall; a WebP image is also at most 16 383 device pixels on either side. A page larger than that is cut, and `X-Truncated` says so. With `elementId` the capture is cut to the element's box on the full page, wherever it is, and the same caps apply: an element larger than them is cut, and `X-Truncated` says so.
 
 On success the answer is `200` with the image as the body and these headers:
 
-| Header               | Value                                                                      |
-| -------------------- | -------------------------------------------------------------------------- |
-| `Content-Type`       | `image/png`, `image/jpeg` or `image/webp`                                  |
-| `Cache-Control`      | `no-store`                                                                 |
-| `X-Image-Width`      | Image width in device pixels                                               |
-| `X-Image-Height`     | Image height in device pixels                                              |
-| `X-Truncated`        | `true` when the page was larger than the caps and the image is cut         |
-| `X-Blocked-Requests` | Number of requests, popups and navigations the service stopped, at most 50 |
+| Header               | Value                                                                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Content-Type`       | `image/png`, `image/jpeg` or `image/webp`                                                                                                |
+| `Cache-Control`      | `no-store`                                                                                                                               |
+| `X-Image-Width`      | Image width in device pixels                                                                                                             |
+| `X-Image-Height`     | Image height in device pixels                                                                                                            |
+| `X-Truncated`        | `true` when the page, or the element of `elementId`, was larger than the caps and the image is cut                                       |
+| `X-Pending-Images`   | Number of `<img>` elements not loaded when the page was captured (not complete, or without a natural width), broken and blocked ones too |
+| `X-Blocked-Requests` | Number of requests, popups and navigations the service stopped, at most 50                                                               |
 
 ### Errors
 
@@ -61,6 +65,7 @@ An error answers `{ "error": { "code", "message", "details"? } }`. Clients branc
 | `cancelled`         | 400    | The client closed the connection before the image was ready                                                                                                                                       |
 | `unauthorized`      | 401    | The bearer token is missing or wrong                                                                                                                                                              |
 | `not_found`         | 404    | No such route                                                                                                                                                                                     |
+| `element_not_found` | 404    | The page has no element with the `id` of `elementId`, or the element has no size, such as one that is hidden                                                                                      |
 | `payload_too_large` | 413    | The body exceeds 16 KB                                                                                                                                                                            |
 | `image_too_large`   | 422    | The image exceeds `SCREENSHOT_MAX_BYTES`; `details` holds `bytes` and `maxBytes`                                                                                                                  |
 | `internal_error`    | 500    | An unexpected failure, logged with the request id                                                                                                                                                 |

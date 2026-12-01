@@ -12,10 +12,11 @@ const request = {
   fullPage: true,
 } as const;
 
-const image = (bytes: number, type: string) =>
+const image = (bytes: number, type: string, headers: Record<string, string> = {}) =>
   new Response(new Uint8Array(bytes), {
-    headers: { "content-type": type, "x-image-width": "1440", "x-image-height": "900" },
+    headers: { "content-type": type, "x-image-width": "1440", "x-image-height": "900", ...headers },
   });
+const cut = { "x-truncated": "true", "x-image-height": "16383" };
 
 const failure = (status: number, code: string, headers: Record<string, string> = {}) =>
   Response.json({ error: { code, message: code, details: { status: 404 } } }, { status, headers });
@@ -47,6 +48,11 @@ it.each([
     details: { status: 404 },
   },
   {
+    name: "element_not_found",
+    response: failure(404, "element_not_found"),
+    code: "not_found",
+  },
+  {
     name: "a wrong token",
     response: failure(401, "unauthorized"),
     code: "screenshot_failed",
@@ -76,6 +82,19 @@ it.each([
       image(MAX_SCREENSHOT_BYTES + 1, "image/jpeg"),
     ],
     error: { code: "image_too_large" },
+  },
+  {
+    name: "a WebP cut at its side limit is captured again as a whole JPEG",
+    responses: [
+      image(1000, "image/webp", cut),
+      image(2000, "image/jpeg", { "x-image-height": "30000" }),
+    ],
+    result: { mimeType: "image/jpeg", height: 30000, truncated: false },
+  },
+  {
+    name: "a cut WebP is kept when the JPEG is over the limit",
+    responses: [image(1000, "image/webp", cut), image(MAX_SCREENSHOT_BYTES + 1, "image/jpeg")],
+    result: { mimeType: "image/webp", height: 16383, truncated: true },
   },
 ])("$name", async ({ responses, result, error }) => {
   const { fetchImpl, bodies } = fakeFetch(responses);

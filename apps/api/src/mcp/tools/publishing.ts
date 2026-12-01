@@ -1,4 +1,4 @@
-import { pagePathSchema } from "@forge/schema";
+import { pagePathSchema, sectionIdSchema } from "@forge/schema";
 import { templates } from "@forge/sections";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -89,7 +89,7 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
       {
         title: "Screenshot a draft page",
         description:
-          "An image of a draft page as visitors will see it, desktop (1440 px wide) or mobile (390 px wide). Use it to check the layout, images, contrast and text length before publishing; template shows the draft in another template without changing the site.",
+          "An image of a draft page as visitors will see it, desktop (1440 px wide) or mobile (390 px wide). Use it to check the layout, images, contrast and text length before publishing; template shows the draft in another template without changing the site. Images load before the capture, and embeds such as maps show as grey boxes labelled with their title. A long page is shrunk when shown; sectionId captures one section at full size.",
         input: z.strictObject({
           siteId,
           path: pagePathSchema.default("/").describe("The page's path."),
@@ -98,6 +98,11 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
             .boolean()
             .default(true)
             .describe("true captures the whole page, false only the first screen."),
+          sectionId: sectionIdSchema
+            .optional()
+            .describe(
+              "A section id from forge_get_page, also the header or footer id from forge_get_site. Captures only that section at full size, for reading text that the full page shrinks.",
+            ),
           template: z
             .enum(Object.keys(templates) as [string, ...string[]])
             .optional()
@@ -105,7 +110,7 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
         }),
         annotations: annotations.read,
       },
-      async ({ siteId: site, path, viewport, fullPage, template }) => {
+      async ({ siteId: site, path, viewport, fullPage, sectionId, template }) => {
         const link = await createPreviewLink(
           { ...deps, preview: { ...deps.preview, baseUrl: screenshot.previewBaseUrl } },
           principal,
@@ -113,10 +118,23 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
           { path, ttlSeconds: SCREENSHOT_LINK_TTL_SECONDS },
         );
         const url = template ? `${link.url}?template=${encodeURIComponent(template)}` : link.url;
-        const shot = await captureScreenshot(screenshot, { url, viewport, fullPage });
+        const shot = await captureScreenshot(screenshot, {
+          url,
+          viewport,
+          fullPage,
+          elementId: sectionId,
+        });
         const size = shot.width && shot.height ? `${shot.width}×${shot.height} px` : "unknown size";
+        const what = sectionId ? `Section ${sectionId} of ${path}` : path;
+        const cutOff = shot.truncated
+          ? `, cut off: the ${sectionId ? "section" : "page"} is taller than the capture limit`
+          : "";
+        const pending =
+          shot.pendingImages > 0
+            ? `; ${shot.pendingImages} ${shot.pendingImages === 1 ? "image" : "images"} had not loaded`
+            : "";
         return {
-          summary: `${path} on ${viewport}${template ? ` in the ${template} template` : ""}: ${size}, ${shot.mimeType}${shot.truncated ? ", cut off: the page is taller than the capture limit" : ""}.`,
+          summary: `${what} on ${viewport}${template ? ` in the ${template} template` : ""}: ${size}, ${shot.mimeType}${cutOff}${pending}.`,
           content: [{ type: "image", data: shot.data.toString("base64"), mimeType: shot.mimeType }],
         };
       },

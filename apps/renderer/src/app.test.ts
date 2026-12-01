@@ -1,8 +1,14 @@
-import { type SiteDocument, validateSiteDocument } from "@forge/schema";
+import {
+  type FontFamily,
+  fontFamilies,
+  type SiteDocument,
+  validateSiteDocument,
+} from "@forge/schema";
 import { pino } from "pino";
 import { expect, it } from "vitest";
 import { demoDocument } from "../../../packages/db/src/seed/demo-content";
 import { createApp } from "./app";
+import { buildFonts } from "./assets";
 import type { FormSubmission } from "./forms/api";
 import { defaultTrustedProxies, parseTrustedProxies } from "./forms/proxies";
 import { signFormToken } from "./forms/token";
@@ -54,7 +60,15 @@ const site = (id: string, status: RendererSite["status"]): RendererSite => ({
   publishedSnapshotId: `${id}-snapshot`,
 });
 
+/** A claimed site per font family, on `font<n>.test`, whose theme sets the family for headings and text. */
+const familyNames = Object.keys(fontFamilies) as FontFamily[];
+const fontSites = new Map(familyNames.map((family, i) => [`font${i}`, family]));
+const fontHost = (family: FontFamily) => `font${familyNames.indexOf(family)}.test`;
+
 const hostTable: Record<string, ResolvedHost> = {
+  ...Object.fromEntries(
+    [...fontSites.keys()].map((id) => [`${id}.test`, { site: site(id, "claimed"), via: "domain" }]),
+  ),
   "bakeri.no": { site: site("claimed", "claimed"), via: "domain" },
   "abcdefghijklmnopqrstuvwxyz234567.sites.test": {
     site: site("draft", "draft"),
@@ -85,7 +99,12 @@ const hosts: HostResolver = {
 
 const previewToken = "preview-token-0123456789";
 const documents: DocumentSource = {
-  published: async () => document,
+  published: async (published) => {
+    const family = fontSites.get(published.id);
+    if (!family) return document;
+    const theme = { ...document.site.theme, fonts: { heading: family, body: family } };
+    return { ...document, site: { ...document.site, theme } };
+  },
   preview: async (token) =>
     token === previewToken
       ? { ok: true, siteId: "draft", document, issues: [] }
@@ -118,6 +137,7 @@ const app = createApp({
       contentType: "text/javascript",
       body: "",
     },
+    fonts: await buildFonts(),
   },
   readiness: {},
   previewHost: "preview.test",
@@ -264,6 +284,16 @@ it.each<[string, string, string, number, Check?]>([
       expect(await request("bakeri.no", "/").then((r) => r.text())).not.toContain("preview.a.js");
     },
   ],
+  [
+    "a draft page with https canonical and social addresses behind TLS termination",
+    "preview.test",
+    `/_preview/${previewToken}/om-oss`,
+    200,
+    (_r, body) => {
+      expect(body).toContain('<link rel="canonical" href="https://preview.test/om-oss"');
+      expect(body).toContain('<meta property="og:url" content="https://preview.test/om-oss"');
+    },
+  ],
   ["a preview with an invalid token", "preview.test", "/_preview/not-a-valid-token-0000/", 404],
   [
     "a preview without logging its token",
@@ -320,6 +350,24 @@ it.each<[string, string, string, number, Check?]>([
   expect(response.status).toBe(status);
   await check?.(response, await response.text());
 });
+
+it.each(familyNames)(
+  "serves the font files of %s that its @font-face rules name",
+  async (family) => {
+    const body = await request(fontHost(family), "/").then((r) => r.text());
+    const rules = body.match(/@font-face \{[^}]*\}/g) ?? [];
+    const urls = rules.map((rule) => {
+      expect(rule).toContain(`font-family: "${family}"`);
+      return /url\("([^"]+)"\)/.exec(rule)?.[1] ?? "";
+    });
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) {
+      const response = await request(fontHost(family), url);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("font/woff2");
+    }
+  },
+);
 
 const renderedAgo = (seconds: number, sectionId = "home-contact", siteId = "claimed") =>
   signFormToken(

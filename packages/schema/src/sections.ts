@@ -247,7 +247,7 @@ export const sectionTypes = {
   team: defineSectionType({
     label: "Team",
     description:
-      "The people behind the business, each with photo, name, role, a short bio and contact details.",
+      "The people behind the business, each with name, role, a short bio, contact details, and an optional photo and link, such as a personal booking page.",
     variants: [
       { id: "grid", label: "Grid", description: "Portrait cards in a grid." },
       { id: "list", label: "List", description: "Rows with the photo beside the bio." },
@@ -269,6 +269,7 @@ export const sectionTypes = {
             image: f.image({ label: "Photo" }),
             email: f.text({ label: "E-mail", maxLength: 120 }),
             phone: f.text({ label: "Phone", maxLength: 40 }),
+            link: f.link({ label: "Link", help: "Such as the person's own booking page." }),
           },
         }),
       }),
@@ -278,7 +279,7 @@ export const sectionTypes = {
   priceList: defineSectionType({
     label: "Price list",
     description:
-      "Prices grouped in categories, such as a menu, treatments or hourly rates; prices are free text.",
+      "Items grouped in categories, such as a menu, treatments or hourly rates; prices are free text and optional, as on a menu without prices.",
     variants: [
       { id: "columns", label: "Columns", description: "Categories in columns." },
       { id: "simple", label: "Simple", description: "One column, categories one after another." },
@@ -305,7 +306,7 @@ export const sectionTypes = {
                 fields: {
                   name: f.text({ label: "Name", required: true, maxLength: 120 }),
                   description: f.text({ label: "Description", multiline: true, maxLength: 300 }),
-                  price: f.text({ label: "Price", required: true, maxLength: 40 }),
+                  price: f.text({ label: "Price", maxLength: 40 }),
                 },
               }),
             }),
@@ -394,6 +395,10 @@ export const sectionTypes = {
         multiline: true,
         maxLength: 500,
         help: "When set, visitors tick a box with this text before sending, such as agreeing to the privacy policy.",
+      }),
+      privacyLink: f.link({
+        label: "Privacy link",
+        help: "Shown with the form, usually to the site's privacy page.",
       }),
       recipient: f.text({
         label: "Send messages to",

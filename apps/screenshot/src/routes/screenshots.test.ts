@@ -12,6 +12,7 @@ const result: CaptureResult = {
   width: 780,
   height: 2000,
   truncated: true,
+  pendingImages: 2,
   blockedRequests: ["https://tracker.example/pixel.gif"],
 };
 
@@ -90,6 +91,7 @@ describe("POST /v1/screenshots", () => {
       "x-image-width": "780",
       "x-image-height": "2000",
       "x-truncated": "true",
+      "x-pending-images": "2",
     });
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
     expect(vi.mocked(shooter.capture).mock.calls[0]?.[0]).toMatchObject({

@@ -30,7 +30,7 @@ export function LogosSection({ id, variant, props }: SectionComponentProps<"logo
             return (
               <li
                 key={itemKey(index, logo.name)}
-                className={cx("flex justify-center", grid && "rounded-theme bg-surface p-6")}
+                className={cx("flex justify-center", grid && "rounded-box bg-surface p-6")}
                 {...field(`logos.${index}`)}
               >
                 {logo.link ? (

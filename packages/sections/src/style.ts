@@ -15,7 +15,7 @@ export type TemplateStyle = {
   intro: string;
   /** A card on the page background. */
   card: string;
-  /** Images inside cards and splits. */
+  /** Photos, maps and videos inside cards and splits. */
   image: string;
   /** A coloured block: banners and highlighted sections. */
   band: string;
@@ -35,8 +35,8 @@ export const classicStyle: TemplateStyle = {
   heading: "font-heading text-3xl sm:text-4xl font-semibold tracking-tight text-primary",
   eyebrow: "font-heading italic text-lg text-secondary",
   intro: "mt-4 text-lg text-muted",
-  card: "rounded-theme bg-surface p-6 shadow-sm",
-  image: "rounded-theme",
+  card: "rounded-box bg-surface p-6 shadow-sm",
+  image: "rounded-box",
   band: "bg-primary text-background",
   alternate: "even:bg-surface/60",
   header: "border-b border-text/10 bg-background",
@@ -50,8 +50,8 @@ export const modernStyle: TemplateStyle = {
   heading: "font-heading text-3xl sm:text-5xl font-extrabold tracking-tight text-text",
   eyebrow: "text-sm font-bold uppercase tracking-[0.2em] text-secondary",
   intro: "mt-4 max-w-2xl text-lg text-muted",
-  card: "rounded-theme border border-text/10 bg-background p-6",
-  image: "rounded-theme",
+  card: "rounded-box border border-text/10 bg-background p-6",
+  image: "rounded-box",
   band: "bg-secondary text-background",
   alternate: "even:bg-surface",
   header: "bg-background/95 sticky top-0 z-40 backdrop-blur border-b border-text/10",

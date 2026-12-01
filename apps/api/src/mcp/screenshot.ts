@@ -12,6 +12,8 @@ export type ScreenshotRequest = {
   url: string;
   viewport: "desktop" | "mobile";
   fullPage: boolean;
+  /** Captures only the element with this id, such as a section, at full size. */
+  elementId?: string;
 };
 
 export type Screenshot = {
@@ -20,6 +22,8 @@ export type Screenshot = {
   width: number | null;
   height: number | null;
   truncated: boolean;
+  /** Images of the page that had not loaded when it was captured. */
+  pendingImages: number;
 };
 
 /** Images larger than this are captured again as JPEG, and refused when still larger. */
@@ -27,10 +31,11 @@ export const MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024;
 
 const CAPTURE_TIMEOUT_MS = 60_000;
 
-const formats = [
-  { format: "webp", quality: 80 },
-  { format: "jpeg", quality: 70 },
-] as const;
+const WEBP = { format: "webp", quality: 80 } as const;
+/** JPEG at lower quality: smaller than the WebP, and up to 65 535 px tall where WebP stops at 16 383. */
+const JPEG = { format: "jpeg", quality: 70 } as const;
+
+type Encoding = typeof WEBP | typeof JPEG;
 
 type ServiceError = { error?: { code?: string; message?: string; details?: unknown } };
 
@@ -46,7 +51,7 @@ async function readError(response: Response): Promise<ServiceError["error"]> {
 async function capture(
   settings: ScreenshotSettings,
   request: ScreenshotRequest,
-  encoding: (typeof formats)[number],
+  encoding: Encoding,
   fetchImpl: typeof fetch,
 ): Promise<Screenshot | "too_large"> {
   let response: Response;
@@ -65,16 +70,18 @@ async function capture(
 
   if (response.ok) {
     const data = Buffer.from(await response.arrayBuffer());
-    const dimension = (name: string) => {
-      const value = Number(response.headers.get(name));
-      return Number.isInteger(value) && value > 0 ? value : null;
+    const count = (name: string) => {
+      const value = Number(response.headers.get(name) ?? Number.NaN);
+      return Number.isInteger(value) && value >= 0 ? value : null;
     };
+    const dimension = (name: string) => count(name) || null;
     return {
       data,
       mimeType: response.headers.get("content-type") ?? `image/${encoding.format}`,
       width: dimension("x-image-width"),
       height: dimension("x-image-height"),
       truncated: response.headers.get("x-truncated") === "true",
+      pendingImages: count("x-pending-images") ?? 0,
     };
   }
 
@@ -82,6 +89,8 @@ async function capture(
   switch (error?.code) {
     case "image_too_large":
       return "too_large";
+    case "element_not_found":
+      throw new ToolFailure("not_found", "The page has no section with that id");
     case "busy": {
       const retryAfter = Number(response.headers.get("retry-after"));
       throw new ToolFailure("busy", "The screenshot service is busy", {
@@ -104,21 +113,37 @@ async function capture(
   }
 }
 
+function fits(shot: Screenshot | "too_large"): shot is Screenshot {
+  return shot !== "too_large" && shot.data.byteLength <= MAX_SCREENSHOT_BYTES;
+}
+
 /**
- * Captures a page as WebP; when the image is over MAX_SCREENSHOT_BYTES, captures it once
- * more as JPEG at lower quality, and refuses with `image_too_large` when that is too large.
+ * Captures a page as WebP. When the WebP is cut at its side limit, captures it again as JPEG
+ * and returns that when it shows more of the page within MAX_SCREENSHOT_BYTES. When the WebP is
+ * over MAX_SCREENSHOT_BYTES, returns the JPEG, and refuses with `image_too_large` when that is
+ * too large as well.
  */
 export async function captureScreenshot(
   settings: ScreenshotSettings,
   request: ScreenshotRequest,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Screenshot> {
-  let largest = 0;
-  for (const encoding of formats) {
-    const shot = await capture(settings, request, encoding, fetchImpl);
-    if (shot !== "too_large" && shot.data.byteLength <= MAX_SCREENSHOT_BYTES) return shot;
-    if (shot !== "too_large") largest = Math.max(largest, shot.data.byteLength);
+  const webp = await capture(settings, request, WEBP, fetchImpl);
+  if (fits(webp)) {
+    if (!webp.truncated) return webp;
+    // The WebP is a usable answer when the JPEG fails.
+    const jpeg = await capture(settings, request, JPEG, fetchImpl).catch(() => undefined);
+    const better =
+      jpeg !== undefined &&
+      fits(jpeg) &&
+      (!jpeg.truncated || (jpeg.height ?? 0) > (webp.height ?? 0));
+    return better ? jpeg : webp;
   }
+  const jpeg = await capture(settings, request, JPEG, fetchImpl);
+  if (fits(jpeg)) return jpeg;
+  const bytes = (shot: Screenshot | "too_large") =>
+    shot === "too_large" ? 0 : shot.data.byteLength;
+  const largest = Math.max(bytes(webp), bytes(jpeg));
   throw new ToolFailure("image_too_large", "The screenshot is too large to return", {
     maxBytes: MAX_SCREENSHOT_BYTES,
     ...(largest > 0 && { bytes: largest }),

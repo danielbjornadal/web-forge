@@ -75,7 +75,7 @@ function documented<S extends z.ZodType>(schema: S): StandardSchemaWithJSON<z.in
 /** What an agent should do about each refusal; joined to the error so it can correct itself. */
 const hints: Partial<Record<string, string>> = {
   validation_failed:
-    "Fix the arguments listed in details (path and message) and call the tool again.",
+    "Fix the arguments listed in details (path and message) and call the tool again. Send lists and objects as JSON values, not as strings holding JSON.",
   invalid_props:
     "Fix the props at each issue path. forge_get_section_type gives the JSON Schema and an example of a section type's props.",
   invalid_document:
@@ -115,15 +115,34 @@ const hints: Partial<Record<string, string>> = {
 const scopeHint = (scope: unknown) =>
   `The API key lacks the scope ${String(scope)}. Ask the operator for a key with it; retrying will not help.`;
 
+const slugConflictHint =
+  "Leave the slug out to get a free one, or pick another. Never change a site you did not create to free its slug.";
+
+function hintFor(code: string, details: Record<string, unknown> | undefined) {
+  if (code === "forbidden" && details?.reason === "missing_scope") return scopeHint(details.scope);
+  if (code === "forbidden" && details?.reason === "site_archived")
+    return "The site is archived and can only be read.";
+  if (code === "conflict" && details?.field === "slug") return slugConflictHint;
+  return hints[code];
+}
+
+/**
+ * The first issue at each path. zod reports a length limit beside the type error when a
+ * value of the wrong type has a length too (a string sent for a list), which misleads.
+ */
+function firstIssuePerPath(issues: ZodError["issues"]) {
+  const seen = new Set<string>();
+  return issues.filter((issue) => {
+    const key = JSON.stringify(issue.path.map(String));
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function errorBody(error: unknown, logger: Logger) {
   if (error instanceof AppError || error instanceof ToolFailure) {
-    const details = error.details as Record<string, unknown> | undefined;
-    const hint =
-      error.code === "forbidden" && details?.reason === "missing_scope"
-        ? scopeHint(details.scope)
-        : error.code === "forbidden" && details?.reason === "site_archived"
-          ? "The site is archived and can only be read."
-          : hints[error.code];
+    const hint = hintFor(error.code, error.details as Record<string, unknown> | undefined);
     return {
       code: error.code,
       message: error.message,
@@ -135,7 +154,7 @@ function errorBody(error: unknown, logger: Logger) {
     return {
       code: "validation_failed",
       message: "The arguments are invalid",
-      details: error.issues.map((issue) => ({
+      details: firstIssuePerPath(error.issues).map((issue) => ({
         path: issue.path.map(String),
         message: issue.message,
       })),

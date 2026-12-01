@@ -89,7 +89,7 @@ curl -sS -X POST http://localhost:3100/v1/sites \
   -d '{"name":"Acme Bakery","locale":"en-GB"}'
 ```
 
-The answer is `201` with `{ "site": { "id", "slug", "draftRevision", … } }`. `POST /v1/sites` takes `name` (required), and optionally `slug` (made from the name when absent), `templateId` (`classic` or `modern`, default `classic`), `locale` (`nb-NO`, `nn-NO` or `en-GB`, default `nb-NO`), `theme` and further `settings`.
+The answer is `201` with `{ "site": { "id", "slug", "draftRevision", … } }`. `POST /v1/sites` takes `name` (required), and optionally `slug` (made from the name when absent), `templateId` (`classic` or `modern`, default `classic`), `locale` (`nb-NO`, `nn-NO` or `en-GB`, default `nb-NO`), `theme`, further `settings`, and `home` with the home page's `title` (at most 120 characters) and optional `description` (at most 300). Without `home` the home page's title is the locale's word for home: `Hjem`, `Heim` or `Home`.
 
 ### API keys and scopes
 
@@ -144,7 +144,7 @@ Every path below starts with `/v1/sites/:siteId`, except where a full path is gi
 | Read API        | `GET /v1/content/sites/:siteId`, `GET /v1/content/sites/:siteId/collections/:slug`                                                                                                                    |
 | Forms           | `GET /form-submissions` (`?status=`, `?limit=` up to 200, default 50, `?offset=`), `GET`, `PATCH` and `DELETE /form-submissions/:submissionId`                                                        |
 
-**Concurrent edits.** Each page has a `revision` and each site a `draftRevision`. A change to a page or its sections sends the page's `revision` it read (`?revision=` when removing a section), and `PATCH /settings` sends the site's `draftRevision`. When someone changed it in between, the answer is `409 revision_conflict` with `details.currentRevision`: read again and reapply.
+**Concurrent edits.** Each page has a `revision` and each site a `draftRevision`. A change to a page or its sections sends the page's `revision` it read (`?revision=` when removing a section). `PATCH /settings` takes the site's `draftRevision` optionally: sent, the change is refused when the draft changed since; left out, the change applies whatever the current revision. When someone changed it in between, the answer is `409 revision_conflict` with `details.currentRevision`: read again and reapply.
 
 **Request bodies.** JSON bodies are at most 1 MB; an empty body counts as `{}`. Media uploads have their own caps per kind.
 
@@ -154,7 +154,7 @@ Every path below starts with `/v1/sites/:siteId`, except where a full path is gi
 
 - **Types.** The type is read from the content, never from the name or `Content-Type`: JPEG, PNG, WebP, AVIF, GIF and SVG images, PDF documents, MP4 and WebM video, MP3, Ogg, WAV and M4A audio. An SVG with scripts, event handlers, `foreignObject`, entities or embedded documents is refused.
 - **Limits.** `MEDIA_MAX_*_BYTES` per kind and `MEDIA_MAX_IMAGE_PIXELS` per image (see [Configuration](#configuration)).
-- **Image variants.** JPEG, PNG, WebP, AVIF and GIF images are re-encoded upright in sRGB without EXIF, GPS or other metadata, and get AVIF and WebP copies 480, 960, 1600 and 2400 pixels wide, up to the image's own width (animated images get WebP only). `GET /media/:mediaId/content?variant=w960.webp` serves a copy; without `variant` it serves the original.
+- **Image variants.** JPEG, PNG, WebP, AVIF and GIF images are re-encoded upright in sRGB without EXIF, GPS or other metadata, and get AVIF and WebP copies 480, 960, 1600 and 2400 pixels wide, up to the image's own width (animated images get WebP only). A still PNG without transparency whose re-encoded file takes more than one byte per pixel, a photo, is stored as JPEG, and the item's `mime` is `image/jpeg`; logos, icons, screenshots and PNGs with transparency stay PNG. `GET /media/:mediaId/content?variant=w960.webp` serves a copy; without `variant` it serves the original.
 - **Import by URL.** Only `http` and `https` addresses without credentials, on port 80, 443 or one of `MEDIA_FETCH_ALLOWED_PORTS`. The address, each of at most 3 redirects and every address its host resolves to must be public (no private, loopback or link-local ranges), and the whole download must finish within `MEDIA_FETCH_TIMEOUT_MS`. A refused address answers `422 url_not_allowed` with `details.reason`; a failed download `502 fetch_failed`.
 - **Deleting.** Media that pages, settings, collection items or the published snapshot still use answers `409 media_in_use` with `details.usages`.
 
@@ -188,6 +188,7 @@ A `contact` section shows a contact form unless `showForm` is `false`. Its props
 | ------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `nameInput`, `emailInput`, `phoneInput`, `messageInput` | `required`, `required`, `hidden`, `required` | `required`, `optional` or `hidden` for each input                                     |
 | `consentText`                                           | none                                         | Set, visitors tick a box with this text before sending; the submission keeps the text |
+| `privacyLink`                                           | none                                         | A link shown in the form, usually to the site's privacy page                          |
 | `recipient`                                             | the business e-mail of the site settings     | The address messages are e-mailed to; publishing refuses one that is not an address   |
 | `formHeading`, `successMessage`                         | the template's text in the site's language   | The form's heading, and what the page says after sending                              |
 
@@ -286,13 +287,15 @@ The API serves an MCP server at `POST /mcp` (Streamable HTTP, stateless: no sess
 
 The discovery tools and `forge_get_custom_section_guide` work with any key; `forge_get_section_type` for a `custom:<slug>` type takes the `siteId` and needs `sites:read`. The tools that list, get or validate need `sites:read`; creating and changing sites, pages, sections, collections and items, custom sections, preview links and screenshots need `sites:write`; importing, uploading, changing and deleting media `media:write`; publishing and rolling back `publish`; archiving a site and creating claim links `workspace:admin`. A refused call is a tool error whose text is the JSON `{ code, message, details?, hint? }`, with the codes of [Errors](#errors) and a `hint` that tells the agent what to do next.
 
+`forge_get_section_type` takes `type` for one section type, or `types` for several at once, answered as `{ sectionTypes: [...] }`. `forge_create_site` takes the home page's `title` and `description` as `homePage`, and `forge_update_site_settings` takes `draftRevision` optionally, as `PATCH /settings` does.
+
 An agent places a custom section with the section tools and the type `custom:<slug>`. `forge_get_custom_section_guide` is the guide to writing one: the source rules, the `@forge/kit` exports, styling, limits and the diagnostics. `forge_save_custom_section` answers a source that does not compile as a tool error `invalid_custom_section` with the diagnostics, so the agent can fix its code and save again.
 
-`forge_screenshot_page` exists only when `SCREENSHOT_TOKEN` is set. It needs the [screenshot service](#screenshot-service) at `SCREENSHOT_URL`, with the same token, and the renderer serving previews at `SCREENSHOT_PREVIEW_BASE_URL` (or `PREVIEW_BASE_URL`), which the service's `SCREENSHOT_ALLOWED_PREFIXES` must allow.
+`forge_screenshot_page` exists only when `SCREENSHOT_TOKEN` is set. It needs the [screenshot service](#screenshot-service) at `SCREENSHOT_URL`, with the same token, and the renderer serving previews at `SCREENSHOT_PREVIEW_BASE_URL` (or `PREVIEW_BASE_URL`), which the service's `SCREENSHOT_ALLOWED_PREFIXES` must allow. It captures the whole page or the first screen, or with `sectionId` one section, the header or the footer at full size; an id the page does not show is the tool error `not_found`. The service waits for the page's images and draws embeds such as maps as grey boxes labelled with their title, and the tool's summary says when the image is cut or images had not loaded. The API asks for WebP. When the WebP is over 4 MB it takes a JPEG instead, and refuses with `image_too_large` when that is over 4 MB too; when the WebP is cut, it takes a JPEG that fits in 4 MB and shows more of the page.
 
 ### Resource and prompt
 
-- **`forge://guide`** (Markdown): the authoring guide, also returned by `forge_get_guide`. It holds the workflow for rebuilding a business's website and the rules for content, accessibility, images and SEO.
+- **`forge://guide`** (Markdown): the authoring guide, also returned by `forge_get_guide`. It holds the workflow for rebuilding a business's website and the rules for sections, content, the theme, accessibility, images and SEO.
 - **`rebuild_site`** with `sourceUrl` and `businessName`: the steps for recreating a business's website from its current one, from studying the source to publishing and creating a claim link for the owner.
 
 ## Studio and sign-in
@@ -523,12 +526,12 @@ The build context holds only the manifests, the lockfile, the workspace sources 
 
 ### Running the images
 
-| Image        | Working directory      | Command                                                           | Port | Health checks                       |
-| ------------ | ---------------------- | ----------------------------------------------------------------- | ---- | ----------------------------------- |
-| `api`        | `/app/apps/api`        | `dist/main.js`, serving the Studio from `/app/studio`             | 3100 | `/healthz`, `/readyz`               |
-| `renderer`   | `/app/apps/renderer`   | `src/main.js`; builds the stylesheet and the site script at start | 3200 | `/_forge/healthz`, `/_forge/readyz` |
-| `sandbox`    | `/app/apps/sandbox`    | `--import tsx src/main.ts`, with `TSX_DISABLE_CACHE=1`            | 3300 | `/healthz`, `/readyz`               |
-| `screenshot` | `/app/apps/screenshot` | `dist/main.js`, with Playwright's Chromium headless shell         | 3400 | `/healthz`, `/readyz`               |
+| Image        | Working directory      | Command                                                          | Port | Health checks                       |
+| ------------ | ---------------------- | ---------------------------------------------------------------- | ---- | ----------------------------------- |
+| `api`        | `/app/apps/api`        | `dist/main.js`, serving the Studio from `/app/studio`            | 3100 | `/healthz`, `/readyz`               |
+| `renderer`   | `/app/apps/renderer`   | `src/main.js`; builds the stylesheet, scripts and fonts at start | 3200 | `/_forge/healthz`, `/_forge/readyz` |
+| `sandbox`    | `/app/apps/sandbox`    | `--import tsx src/main.ts`, with `TSX_DISABLE_CACHE=1`           | 3300 | `/healthz`, `/readyz`               |
+| `screenshot` | `/app/apps/screenshot` | `dist/main.js`, with Playwright's Chromium headless shell        | 3400 | `/healthz`, `/readyz`               |
 
 - **Entrypoint.** The `api`, `renderer` and `sandbox` images are distroless Node.js 24 without a shell; their entrypoint is `/nodejs/bin/node` (with `--enable-source-maps` for the API and the renderer). The `screenshot` image is Debian slim with `tini` as process reaper, and its entrypoint `tini -- node --enable-source-maps`. The table's command is the image's `CMD`, so arguments given to the container replace it.
 - **Runtime.** Every image sets `NODE_ENV=production` and runs as user and group `10001`. Each works with a read-only root filesystem when `/tmp` is writable, for example an `emptyDir`; the screenshot service keeps Chromium's profile there. Chromium's sandbox needs unprivileged user namespaces (see [the screenshot service's README](apps/screenshot/README.md#chromium-sandbox)).

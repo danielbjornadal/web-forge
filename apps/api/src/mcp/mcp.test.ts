@@ -106,6 +106,27 @@ it("lists the tools and builds a site through them", async () => {
   await client.close();
 });
 
+it("answers a list sent as a JSON string with one issue at its path", async () => {
+  const client = await connect(secret);
+  const sections = JSON.stringify([
+    { type: "hero", props: { heading: "Velkommen til Frisør Bryggen" } },
+    { type: "text", props: { heading: "Om oss" } },
+  ]);
+  expect(sections.length).toBeGreaterThan(100);
+
+  const refused = await call<{ error: unknown }>(client, "forge_set_page_sections", {
+    siteId: "site",
+    pageId: "page",
+    revision: 1,
+    sections,
+  });
+  expect(refused.error).toMatchObject({
+    code: "validation_failed",
+    details: [expect.objectContaining({ path: ["sections"] })],
+  });
+  await client.close();
+});
+
 it("answers a custom section that does not compile with the sandbox's diagnostics", async () => {
   const sandbox = fakeSandbox();
   const diagnostics = [{ stage: "imports" as const, message: "Import of fs", line: 1, column: 16 }];

@@ -49,9 +49,7 @@ export function CallToActionSection({ id, variant, props }: SectionComponentProp
   return (
     <Section id={id} labelledBy={headingId(id)}>
       <Container>
-        <div className={cx("rounded-theme px-6 py-12 shadow-lg sm:px-12", style.band)}>
-          {content}
-        </div>
+        <div className={cx("rounded-box px-6 py-12 shadow-lg sm:px-12", style.band)}>{content}</div>
       </Container>
     </Section>
   );

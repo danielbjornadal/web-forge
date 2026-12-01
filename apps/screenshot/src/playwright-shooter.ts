@@ -27,6 +27,8 @@ const PROBE_INTERVAL_MS = 30_000;
 const PROBE_TIMEOUT_MS = 5000;
 /** How long to wait after `load` for the network to go idle and for web fonts, each. */
 const SETTLE_MS = 2000;
+/** Time left for the capture itself when waiting for images to load. */
+const CAPTURE_RESERVE_MS = 3000;
 /** A retry after a browser crash needs at least this much of the time budget left. */
 const MIN_RETRY_BUDGET_MS = 2000;
 /** Widest capture in CSS pixels, for pages that overflow sideways. */
@@ -312,35 +314,57 @@ export class PlaywrightShooter implements Shooter {
       });
     // Functions run in the page hold no named inner functions: tsx and esbuild wrap those in a
     // `__name` helper that exists only in Node.
-    const size = await main.evaluate(
-      async (settleMs) => {
-        await Promise.race([
-          document.fonts.ready,
-          new Promise((resolve) => setTimeout(resolve, settleMs)),
+    await main.evaluate(
+      async ({ settleMs, imagesMs }) => {
+        await Promise.all([
+          Promise.race([
+            document.fonts.ready,
+            new Promise((resolve) => setTimeout(resolve, settleMs)),
+          ]),
+          // decode() waits for the image to load; broken and blocked images reject.
+          Promise.race([
+            Promise.all([...document.images].map((image) => image.decode().catch(() => {}))),
+            new Promise((resolve) => setTimeout(resolve, imagesMs)),
+          ]),
         ]);
-        await Promise.race([
-          new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-          new Promise((resolve) => setTimeout(resolve, 100)),
-        ]);
-        const root = document.documentElement;
-        const body = document.body;
-        return {
-          width: Math.max(root.scrollWidth, body?.scrollWidth ?? 0, root.clientWidth),
-          height: Math.max(root.scrollHeight, body?.scrollHeight ?? 0, root.clientHeight),
-        };
       },
-      Math.min(SETTLE_MS, remaining()),
+      {
+        settleMs: Math.min(SETTLE_MS, remaining()),
+        imagesMs: Math.max(0, remaining() - CAPTURE_RESERVE_MS),
+      },
     );
+    await labelBlockedFrames(main, scope);
+    const layout = await main.evaluate(async (elementId) => {
+      await Promise.race([
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        new Promise((resolve) => setTimeout(resolve, 100)),
+      ]);
+      const root = document.documentElement;
+      const body = document.body;
+      const element = elementId === undefined ? undefined : document.getElementById(elementId);
+      const rect = element?.getBoundingClientRect();
+      return {
+        width: Math.max(root.scrollWidth, body?.scrollWidth ?? 0, root.clientWidth),
+        height: Math.max(root.scrollHeight, body?.scrollHeight ?? 0, root.clientHeight),
+        element: rect && {
+          x: rect.left + window.scrollX,
+          y: rect.top + window.scrollY,
+          width: rect.width,
+          height: rect.height,
+        },
+        pendingImages: [...document.images].filter(
+          (image) => !image.complete || image.naturalWidth === 0,
+        ).length,
+      };
+    }, request.elementId);
 
     const scale = viewport.deviceScaleFactor;
     const sideCap = request.format === "webp" ? Math.floor(WEBP_MAX_SIDE / scale) : Infinity;
-    const fullWidth = request.fullPage ? Math.max(viewport.width, size.width) : viewport.width;
-    const fullHeight = request.fullPage ? size.height : viewport.height;
+    const area = captureArea(request, layout);
     const clip = {
-      x: 0,
-      y: 0,
-      width: Math.min(fullWidth, MAX_WIDTH, sideCap),
-      height: Math.min(fullHeight, this.#options.maxHeight, sideCap),
+      ...area,
+      width: Math.min(area.width, MAX_WIDTH, sideCap),
+      height: Math.min(area.height, this.#options.maxHeight, sideCap),
     };
 
     if (navigatedAway || !main.frames().every((frame) => frameInScope(main, frame, scope)))
@@ -350,7 +374,7 @@ export class PlaywrightShooter implements Shooter {
     const image = await main.screenshot({
       type: request.format,
       quality: request.quality,
-      fullPage: request.fullPage,
+      fullPage: request.fullPage || request.elementId !== undefined,
       clip,
       animations: "disabled",
       caret: "hide",
@@ -366,7 +390,8 @@ export class PlaywrightShooter implements Shooter {
       image,
       width: Math.round(clip.width * scale),
       height: Math.round(clip.height * scale),
-      truncated: clip.width < fullWidth || clip.height < fullHeight,
+      truncated: clip.width < area.width || clip.height < area.height,
+      pendingImages: layout.pendingImages,
       blockedRequests: blocked,
     };
   }
@@ -480,6 +505,106 @@ export class PlaywrightShooter implements Shooter {
     this.#logger.info({ version: browser.version(), sandbox: !noSandbox }, "Browser started");
     return generation;
   }
+}
+
+/** The page's size and, when asked for, an element's box, in CSS pixels of the full page. */
+type Layout = {
+  width: number;
+  height: number;
+  element?: { x: number; y: number; width: number; height: number };
+  pendingImages: number;
+};
+
+/** What the image shows before the caps, in CSS pixels of the full page. */
+function captureArea(request: CaptureRequest, layout: Layout) {
+  const { viewport } = request;
+  if (request.elementId !== undefined) {
+    const element = layout.element;
+    if (!element || element.width < 1 || element.height < 1)
+      throw new AppError("element_not_found", "The page shows no element with that id");
+    const x = Math.max(0, Math.floor(element.x));
+    const y = Math.max(0, Math.floor(element.y));
+    return {
+      x,
+      y,
+      width: Math.ceil(element.x + element.width) - x,
+      height: Math.ceil(element.y + element.height) - y,
+    };
+  }
+  return {
+    x: 0,
+    y: 0,
+    width: request.fullPage ? Math.max(viewport.width, layout.width) : viewport.width,
+    height: request.fullPage ? layout.height : viewport.height,
+  };
+}
+
+/**
+ * Replaces each frame that shows nothing from the session, because its request was blocked, by a
+ * grey box of the same size labelled with the frame's title, so a map reads as a map.
+ */
+async function labelBlockedFrames(page: Page, scope: Scope): Promise<void> {
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame() || frame.isDetached()) continue;
+    const element = await frame.frameElement().catch(() => undefined);
+    if (!element) continue;
+    const src = await element.evaluate((node) =>
+      node instanceof HTMLIFrameElement ? node.src : "",
+    );
+    if (!isBlockedFrame(frame.url(), src, scope)) continue;
+    await element.evaluate((node) => {
+      if (!(node instanceof HTMLElement) || !node.isConnected) return;
+      const style = getComputedStyle(node);
+      const box = node.ownerDocument.createElement("div");
+      box.className = node.className;
+      box.style.cssText = node.style.cssText;
+      for (const name of [
+        "position",
+        "inset",
+        "margin",
+        "float",
+        "vertical-align",
+        "z-index",
+        "grid-area",
+        "flex",
+        "align-self",
+        "justify-self",
+      ])
+        box.style.setProperty(name, style.getPropertyValue(name));
+      Object.assign(box.style, {
+        display:
+          style.display === "none"
+            ? "none"
+            : style.display.startsWith("inline")
+              ? "inline-flex"
+              : "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxSizing: "border-box",
+        width: `${node.offsetWidth}px`,
+        height: `${node.offsetHeight}px`,
+        padding: "16px",
+        overflow: "hidden",
+        background: "#e5e7eb",
+        color: "#374151",
+        font: "16px/1.4 system-ui, sans-serif",
+        textAlign: "center",
+      });
+      box.textContent = node.title;
+      node.replaceWith(box);
+    });
+  }
+}
+
+/**
+ * A frame whose document is not in the session: a blocked request leaves an error page, or the
+ * empty page when the request has not settled.
+ */
+function isBlockedFrame(frameUrl: string, src: string, scope: Scope): boolean {
+  if (inScope(frameUrl, scope, "document") || frameUrl === "about:srcdoc") return false;
+  if (frameUrl === "about:blank")
+    return src !== "" && !src.startsWith("about:") && !inScope(src, scope, "document");
+  return true;
 }
 
 function contextOptions(viewport: Viewport): BrowserContextOptions {

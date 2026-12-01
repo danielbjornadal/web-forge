@@ -18,12 +18,19 @@ export function HeaderSection({ id, variant, props }: SectionComponentProps<"hea
   const brand = (
     <a
       href={context.resolvePath("/")}
-      className="inline-flex min-h-11 items-center gap-3 no-underline"
+      className="inline-flex min-h-11 min-w-0 items-center gap-3 no-underline"
       aria-label={props.logo ? `${title} – ${messages.home}` : undefined}
       {...field(props.logo ? "logo" : "siteTitle")}
     >
       {props.logo ? (
-        <Image image={props.logo} alt="" priority sizes="12rem" className="h-10 w-auto sm:h-12" />
+        <Image
+          image={props.logo}
+          alt=""
+          priority
+          sizes="12rem"
+          pictureClassName="min-w-0"
+          className="h-10 w-auto max-w-full object-contain object-left sm:h-12"
+        />
       ) : (
         <span className="font-heading text-xl font-bold sm:text-2xl">{title}</span>
       )}
@@ -48,8 +55,8 @@ export function HeaderSection({ id, variant, props }: SectionComponentProps<"hea
     >
       <Container
         className={cx(
-          "flex flex-wrap items-center gap-x-6 gap-y-2 py-3",
-          centered ? "md:flex-col md:justify-center" : "justify-between",
+          "flex items-center justify-between gap-x-6 gap-y-2 py-3 md:flex-wrap",
+          centered && "md:flex-col md:justify-center",
         )}
       >
         {brand}
@@ -61,7 +68,7 @@ export function HeaderSection({ id, variant, props }: SectionComponentProps<"hea
                 {action && <li className="ml-2">{action}</li>}
               </ul>
             </nav>
-            <details className="group md:hidden" data-menu>
+            <details className="group shrink-0 md:hidden" data-menu>
               <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-theme border border-text/20 px-3 font-medium [&::-webkit-details-marker]:hidden">
                 <Icon name="menu" className="size-5 group-open:hidden" />
                 <Icon name="close" className="hidden size-5 group-open:block" />

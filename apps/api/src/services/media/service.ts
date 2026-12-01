@@ -114,14 +114,17 @@ async function storeMedia(
     let width: number | null = null;
     let height: number | null = null;
     let byteSize = file.byteSize;
+    let mime = type.mime;
+    let key = originalKey(site.id, mediaId, type.ext);
     const variants: MediaVariant[] = [];
-    const key = originalKey(site.id, mediaId, type.ext);
     if (type.raster) {
       const image = await processImage(file.path, type, file.dir, deps.media.maxImagePixels);
       width = image.original.width;
       height = image.original.height;
       byteSize = image.original.byteSize;
-      await put(key, image.original.path, type.mime, image.original.byteSize);
+      mime = image.stored.mime;
+      key = originalKey(site.id, mediaId, image.stored.ext);
+      await put(key, image.original.path, mime, image.original.byteSize);
       for (const v of image.variants) {
         const vKey = variantKey(site.id, mediaId, v.width, v.format);
         await put(vKey, v.path, v.mime, v.byteSize);
@@ -146,7 +149,7 @@ async function storeMedia(
           kind: type.kind,
           sha256: file.sha256,
           storageKey: key,
-          mime: type.mime,
+          mime,
           byteSize,
           width,
           height,

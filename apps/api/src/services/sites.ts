@@ -14,6 +14,7 @@ import {
 import {
   defaultThemeTokens,
   type Issue,
+  pageSchema,
   type SiteLocale,
   type SiteSettings,
   siteLocales,
@@ -83,6 +84,10 @@ export const createSiteInputSchema = z.strictObject({
   theme: themeTokensSchema.optional(),
   /** Further settings: business details, seo, redirects, header, footer. */
   settings: z.record(z.string(), z.unknown()).optional(),
+  /** The home page's title and description; the title is the locale's word for home when absent. */
+  home: z
+    .strictObject({ title: pageSchema.shape.title, description: pageSchema.shape.description })
+    .optional(),
   /** The workspace of the site; only platform admins name one, keys use their own. */
   workspaceId: z.uuid().optional(),
 });
@@ -185,8 +190,11 @@ export async function createSite(
         .values({
           siteId,
           path: "/",
-          title: homeTitles[settings.locale],
-          doc: { sections: [] },
+          title: data.home?.title ?? homeTitles[settings.locale],
+          doc: {
+            ...(data.home?.description !== undefined && { description: data.home.description }),
+            sections: [],
+          },
           position: 0,
         })
         .returning({ id: pages.id });
@@ -246,15 +254,15 @@ export async function listSites(
 }
 
 export const updateSettingsInputSchema = z.strictObject({
-  /** The `draftRevision` the writer read; a different current revision is a conflict. */
-  draftRevision: z.number().int().nonnegative(),
+  /** The `draftRevision` the writer read; a different current revision is a conflict. Without it the change applies. */
+  draftRevision: z.number().int().nonnegative().optional(),
   /** Top-level settings to replace; `null` removes an optional one (business, seo, redirects, header, footer). */
   settings: z.record(z.string(), z.unknown()),
 });
 
 export type UpdateSettingsInput = z.input<typeof updateSettingsInputSchema>;
 
-/** Replaces top-level settings, when the draft revision is still the one the writer read. */
+/** Replaces top-level settings; when a draft revision is sent, only while it is still the current one. */
 export async function updateSiteSettings(
   deps: Pick<ServiceDeps, "db" | "templates">,
   principal: Principal,
@@ -266,7 +274,7 @@ export async function updateSiteSettings(
   return deps.db.transaction(async (tx) => {
     const [current] = await tx.select().from(sites).where(eq(sites.id, siteId)).for("update");
     if (!current) throw new AppError("not_found", "Site not found");
-    if (current.draftRevision !== data.draftRevision)
+    if (data.draftRevision !== undefined && current.draftRevision !== data.draftRevision)
       throw new AppError("revision_conflict", "The site changed since it was read", {
         currentRevision: current.draftRevision,
       });

@@ -1,13 +1,16 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { crc32, deflateSync } from "node:zlib";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type AllowedPrefix, captureTarget, parseAllowedPrefixes } from "./allow-list";
 import { PlaywrightShooter } from "./playwright-shooter";
 import { type CaptureRequest, viewports } from "./shooter";
 
-const PAGE_HEIGHT = 1500;
-const MAX_HEIGHT = 1000;
+const PAGE_HEIGHT = 6000;
+const MAX_HEIGHT = 5000;
+const SECTION_HEIGHT = 300;
 const SHARED_PATHS = ["/_forge/assets/"];
 
 let site: Server;
@@ -36,6 +39,41 @@ function html(body: string): string {
 </html>`;
 }
 
+/** A photo-sized image of noise, so that decoding it takes the browser real work. */
+const PHOTO = { width: 1200, height: 900, top: 3500 };
+const PHOTO_PNG = noisePng(PHOTO.width, PHOTO.height);
+/** Answers later than the shooter waits for the network to go idle. */
+const SLOW_PHOTO = "/_forge/assets/photo.png?delay=2500";
+
+function photoPage(image: string): string {
+  return html(
+    `<div style="height: ${PHOTO.top}px"></div>${image}<div style="height: 500px"></div>`,
+  );
+}
+
+function noisePng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const typed = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(typed));
+    return Buffer.concat([length, typed, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const rows = randomBytes((width * 3 + 1) * height);
+  for (let row = 0; row < height; row++) rows[row * (width * 3 + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 const pages: Record<string, () => string> = {
   "/_preview/abc/": () =>
     html(`
@@ -48,6 +86,16 @@ const pages: Record<string, () => string> = {
       fetch("/_preview/other/secret").catch(() => {});
       fetch("/private").catch(() => {});
     </script>`),
+  "/_preview/photo-lazy/": () =>
+    photoPage(`<picture>
+      <source type="image/webp" srcset="${SLOW_PHOTO} ${PHOTO.width}w" sizes="100vw">
+      <img class="photo" src="${SLOW_PHOTO}" loading="lazy" decoding="async" alt="">
+    </picture>`),
+  "/_preview/photo-eager/": () =>
+    photoPage(`<img class="photo" src="/_forge/assets/photo.png" decoding="sync" alt="">`),
+  "/_preview/section/": () =>
+    html(`<main></main><section id="target" class="red"></section><main></main>`),
+  "/_preview/red/": () => html(`<section class="red"></section>`),
   "/_preview/leave-location/": () =>
     html(`<script>
       addEventListener("load", () => setTimeout(() => { location.href = "/_preview/other/"; }, 50));
@@ -63,7 +111,9 @@ const pages: Record<string, () => string> = {
 
 const STYLESHEET = `html, body { margin: 0; }
 main { height: ${PAGE_HEIGHT}px; background: #36c; }
-img, iframe { position: absolute; top: 0; left: 0; width: 10px; height: 10px; border: 0; }`;
+img, iframe { position: absolute; top: 0; left: 0; width: 10px; height: 10px; border: 0; }
+img.photo { position: static; display: block; width: ${PHOTO.width}px; height: ${PHOTO.height}px; }
+.red { height: ${SECTION_HEIGHT}px; background: #c00; }`;
 
 function capture(path: string, overrides: Partial<CaptureRequest> = {}) {
   const target = captureTarget(`${siteOrigin}${path}`, prefixes, SHARED_PATHS);
@@ -98,6 +148,12 @@ beforeAll(async () => {
     if (path === "/_forge/assets/site.css") {
       response.setHeader("content-type", "text/css");
       response.end(STYLESHEET);
+      return;
+    }
+    if (path.startsWith("/_forge/assets/photo.png")) {
+      response.setHeader("content-type", "image/png");
+      const delay = Number(new URL(path, siteOrigin).searchParams.get("delay") ?? 0);
+      setTimeout(() => response.end(PHOTO_PNG), delay);
       return;
     }
     response.setHeader("content-type", "text/html; charset=utf-8");
@@ -141,6 +197,7 @@ it("captures a mobile page that reaches only its session and the shared assets",
     width: viewports.mobile.width * scale,
     height: MAX_HEIGHT * scale,
     truncated: true,
+    pendingImages: 1,
   });
   expect(externalHits).toEqual([]);
   expect(siteHits).toContain("/_forge/assets/site.css");
@@ -157,6 +214,31 @@ it("captures a mobile page that reaches only its session and the shared assets",
     ]),
   );
   expect(result.blockedRequests.some((entry) => entry.startsWith("popup:"))).toBe(true);
+}, 30_000);
+
+it("waits for a slow, lazy, asynchronously decoded photo far below the fold", async () => {
+  const lazy = await capture("/_preview/photo-lazy/", { fullPage: true });
+  const eager = await capture("/_preview/photo-eager/", { fullPage: true });
+
+  expect(lazy.pendingImages).toBe(0);
+  expect(pngSize(lazy.image)).toEqual(pngSize(eager.image));
+  expect(lazy.image.equals(eager.image)).toBe(true);
+}, 30_000);
+
+it("captures one element at full size, wherever it is on the page", async () => {
+  const section = await capture("/_preview/section/", { elementId: "target", fullPage: false });
+  const reference = await capture("/_preview/red/", {
+    viewport: { ...viewports.desktop, height: SECTION_HEIGHT },
+  });
+
+  expect(pngSize(section.image)).toEqual({
+    width: viewports.desktop.width,
+    height: SECTION_HEIGHT,
+  });
+  expect(section.image.equals(reference.image)).toBe(true);
+  await expect(capture("/_preview/section/", { elementId: "missing" })).rejects.toMatchObject({
+    code: "element_not_found",
+  });
 }, 30_000);
 
 it.each([

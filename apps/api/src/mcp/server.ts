@@ -16,14 +16,14 @@ const instructions =
 function rebuildPrompt(sourceUrl: string, businessName: string): string {
   return `Rebuild the website of ${businessName} (${sourceUrl}) as a new site in Web Forge, following the authoring guide (forge_get_guide).
 
-1. Study ${sourceUrl} and every page it links to: business name, services, prices, opening hours, address, phone, e-mail, social links, testimonials, team, about text, photos, logo, brand colours and the old page paths.
+1. Study ${sourceUrl} and every page it links to, and the business's own booking page if it has one: business name, services, prices, opening hours, address, phone, e-mail, social links, testimonials, team, about text, privacy page, photos, logo, icon, brand colours and the old page paths.
 2. Choose a template with forge_list_templates.
-3. Create the site with forge_create_site: the locale of the source's language, a theme from the brand colours with readable contrast, and the business details.
+3. Create the site with forge_create_site: the locale of the source's language, a theme from the brand colours with readable contrast, the business details, and homePage with the home page's title and description.
 4. Import the logo and every photo you keep with forge_import_media, each with alt text.
-5. Build the home page with forge_set_page_sections, then the other pages with forge_create_page. forge_get_section_type gives each section type's props.
-6. Set the header, footer, SEO title template and redirects from the old paths with forge_update_site_settings.
+5. Read every section type you need with one forge_get_section_type call (types). Build the home page with forge_set_page_sections, then the other pages with forge_create_page, including a privacy page when the source has one.
+6. Set the header, footer, favicon, SEO title template and redirects from the old paths with forge_update_site_settings (settings: { header, footer, … }; draftRevision is optional).
 7. Run forge_validate_site and fix every issue.
-8. Check each page with forge_screenshot_page on desktop and mobile, and fix what looks wrong.
+8. Check each page with forge_screenshot_page on desktop and mobile: the full page for order and layout, sectionId for one section at full size. Fix what looks wrong.
 9. Publish with forge_publish_site.
 10. Create a claim link for the owner with forge_create_claim_link.
 

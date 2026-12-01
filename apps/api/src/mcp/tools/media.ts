@@ -30,8 +30,14 @@ const mediaOutput = z.looseObject({
   created: z.boolean(),
 });
 
+const imageFacts = (media: MediaView) => {
+  if (!media.width) return "";
+  const asJpeg = media.mime === "image/jpeg" && /\.png$/i.test(media.filename ?? "");
+  return ` (${media.width}×${media.height}, ${media.mime}${asJpeg ? ": an opaque photo PNG is stored as JPEG" : ""})`;
+};
+
 const stored = (result: { media: MediaView; created: boolean }) => ({
-  summary: `${result.created ? "Stored" : "The site already has this file:"} ${result.media.kind} ${result.media.id}${result.media.width ? ` (${result.media.width}×${result.media.height})` : ""}. Use it as { "mediaId": "${result.media.id}", "alt": "…" }.`,
+  summary: `${result.created ? "Stored" : "The site already has this file:"} ${result.media.kind} ${result.media.id}${imageFacts(result.media)}. Use it as { "mediaId": "${result.media.id}", "alt": "…" }.`,
   data: { media: mediaSummary(result.media), created: result.created },
 });
 
@@ -45,7 +51,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Import media from a URL",
       description:
-        "Downloads an image, PDF, video or audio file from a public http(s) address into the site. Images are re-encoded without metadata and get resized AVIF and WebP copies, so pages load fast. Import every image you keep, logo included, at the best resolution the source offers; never hotlink. The same file twice returns the existing item.",
+        "Downloads an image, PDF, video or audio file from a public http(s) address into the site. Images are re-encoded without metadata and get resized AVIF and WebP copies, so pages load fast; a PNG photo without transparency is stored as JPEG, while logos and PNGs with transparency stay PNG. Import every image you keep, logo included, at the best resolution the source offers; never hotlink. The same file twice returns the existing item.",
       input: z.strictObject({
         siteId,
         url: importMediaInputSchema.shape.url.describe("A public http(s) address of the file."),
@@ -67,7 +73,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
     "forge_upload_media",
     {
       title: "Upload media",
-      description: `Stores a file sent as base64, at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB per call, for files forge_import_media cannot reach. Images are re-encoded and get resized copies like imports.`,
+      description: `Stores a file sent as base64, at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB per call, for files forge_import_media cannot reach. Images are re-encoded and get resized copies like imports; a PNG photo without transparency is stored as JPEG.`,
       input: z.strictObject({
         siteId,
         data: z

@@ -39,7 +39,9 @@ const settingFields = {
   business: businessDetailsSchema.describe(
     "Business details: name, address, phone, e-mail, opening hours (weekly intervals and dated exceptions) and social links. Contact, map, opening-hours and footer sections fall back to them.",
   ),
-  favicon: imageValueSchema.describe("A square image: an SVG, or a PNG of at least 180 pixels."),
+  favicon: imageValueSchema.describe(
+    "A square PNG or SVG; 180 pixels or more makes a sharp home-screen icon (apple-touch-icon). An .ico file is not accepted.",
+  ),
   seo: siteSettingsSchema.shape.seo
     .unwrap()
     .describe(
@@ -61,6 +63,8 @@ const settingFields = {
 const theme = themeTokensSchema.describe(
   "Colours (hex), heading and body fonts, corner radius and spacing. Take the colours from the business's brand and keep text readable (WCAG AA contrast).",
 );
+
+const homePage = createSiteInputSchema.shape.home.unwrap();
 
 const siteOutput = z.looseObject({
   site: z.looseObject({ id: z.string(), name: z.string(), draftRevision: z.number() }),
@@ -98,7 +102,7 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Create a site",
       description:
-        "Creates a site with an empty home page at /. Give the locale and a theme from the business's brand; business details, SEO, redirects, header and footer can go in settings now or later with forge_update_site_settings. Returns the site and the home page's id and revision.",
+        "Creates a site with an empty home page at /. Give the locale, a theme from the business's brand and the home page's title and description in homePage; business details, SEO, redirects, header and footer can go in settings now or later with forge_update_site_settings. Returns the site and the home page's id and revision.",
       input: z.strictObject({
         name: createSiteInputSchema.shape.name.describe("The business's name as it should appear."),
         slug: createSiteInputSchema.shape.slug.describe(
@@ -112,15 +116,29 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
         ),
         theme: theme.optional(),
         settings: z.strictObject(settingFields).partial().optional(),
+        homePage: z
+          .strictObject({
+            title: homePage.shape.title.describe(
+              "The home page's title, shown in the browser tab and search results (about 60 characters at most), such as the business's name and what it does.",
+            ),
+            description: homePage.shape.description.describe(
+              "The search result description (about 155 characters at most).",
+            ),
+          })
+          .optional()
+          .describe(
+            "The home page's title and description; the title is the locale's word for home (Hjem) when absent.",
+          ),
       }),
       output: siteOutput,
       annotations: annotations.create,
     },
-    async ({ theme: tokens, ...input }) => {
+    async ({ theme: tokens, homePage: homeInput, ...input }) => {
       const chosen = tokens ?? templates[input.templateId]?.defaultTheme;
       const site = await createSite(deps, principal, {
         ...input,
         ...(chosen && { theme: chosen }),
+        ...(homeInput && { home: homeInput }),
       });
       const [home] = await listPages(deps, principal, site.id);
       return {
@@ -170,14 +188,17 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update site settings",
       description:
-        "Changes site settings: name, template, locale, theme, business details, favicon, SEO, redirects, header and footer. Each key you send replaces that whole setting (send the complete theme or business details); null removes an optional one; keys you leave out stay. draftRevision changes with every change to the draft, pages included: read it from forge_get_site, or retry with details.currentRevision.",
+        "Changes site settings: name, template, locale, theme, business details, favicon, SEO, redirects, header and footer. Each key you send replaces that whole setting (send the complete theme or business details); null removes an optional one; keys you leave out stay. draftRevision is optional and changes with every change to the draft, pages included: send it from forge_get_site to refuse the change when the draft changed since, or leave it out to apply the change.",
       input: z.strictObject({
         siteId,
         draftRevision: z
           .number()
           .int()
           .nonnegative()
-          .describe("The site's draftRevision from forge_get_site or a revision_conflict error."),
+          .optional()
+          .describe(
+            "The site's draftRevision from forge_get_site or a revision_conflict error. Send it to refuse the change when the draft changed since you read it.",
+          ),
         settings: z
           .strictObject({
             name: siteSettingsSchema.shape.name,
@@ -194,7 +215,10 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
       annotations: annotations.update,
     },
     async ({ siteId: id, draftRevision, settings }) => {
-      const site = await updateSiteSettings(deps, principal, id, { draftRevision, settings });
+      const site = await updateSiteSettings(deps, principal, id, {
+        ...(draftRevision !== undefined && { draftRevision }),
+        settings,
+      });
       return {
         summary: `Updated ${Object.keys(settings).join(", ")}; draft revision ${site.draftRevision}.`,
         data: { site: { ...siteSummary(site), settings: site.settings } },

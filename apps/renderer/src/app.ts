@@ -80,9 +80,15 @@ export function createApp(deps: AppDeps) {
     stylesheet: deps.assets.stylesheet.path,
     script: deps.assets.script.path,
     previewScript: deps.assets.previewScript.path,
+    fonts: deps.assets.fonts,
   };
   const assetsByPath = new Map(
-    [deps.assets.stylesheet, deps.assets.script, deps.assets.previewScript].map((a) => [a.path, a]),
+    [
+      deps.assets.stylesheet,
+      deps.assets.script,
+      deps.assets.previewScript,
+      ...deps.assets.fonts,
+    ].map((a) => [a.path, a]),
   );
 
   const app = new Hono<AppEnv>();
@@ -206,12 +212,11 @@ export function createApp(deps: AppDeps) {
     const template = useOverride
       ? templateById(override)
       : templateById(result.document.site.templateId);
-    const url = new URL(c.req.url);
     return respondWithPage(c, {
       document: result.document,
       template,
       urls: {
-        origin: url.origin,
+        origin: deps.https ? `https://${deps.previewHost}` : new URL(c.req.url).origin,
         basePath: `/_preview/${token}`,
         linkQuery: useOverride ? `?template=${encodeURIComponent(override)}` : "",
       },

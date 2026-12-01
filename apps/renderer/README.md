@@ -1,6 +1,6 @@
 # Renderer
 
-`@forge/renderer` serves every site from data. It looks up the site a request's hostname belongs to, loads the document of the site's published snapshot and renders the requested page to static HTML with React, without hydration. It also serves draft previews for the Studio and agents, the sitemap, `robots.txt`, redirects, the site's media files and one stylesheet and one script shared by every site.
+`@forge/renderer` serves every site from data. It looks up the site a request's hostname belongs to, loads the document of the site's published snapshot and renders the requested page to static HTML with React, without hydration. It also serves draft previews for the Studio and agents, the sitemap, `robots.txt`, redirects, the site's media files, and one stylesheet, one script and the theme font files shared by every site.
 
 The renderer only reads: snapshots, sites and domains from Postgres (through `@forge/db/renderer`, whose database role may read nothing else), files from the media bucket, and draft documents from the content API. Contact form posts it checks and forwards to the content API, which stores them.
 
@@ -51,6 +51,7 @@ Without a primary domain, each active domain serves the site under its own host.
 | `/_forge/readyz`                                                    | any            | `200` when Postgres and the media bucket answer, `503` with the failed check otherwise             |
 | `/_forge/assets/site.<hash>.css`, `/_forge/assets/site.<hash>.js`   | any            | The stylesheet and the script, cached for a year                                                   |
 | `/_forge/assets/preview.<hash>.js`                                  | any            | The preview script, cached for a year                                                              |
+| `/_forge/assets/<font file>.<hash>.woff2`                           | any            | A file of a theme font family as `font/woff2`, cached for a year; see [Assets](#assets)            |
 | `POST /_forge/forms/<sectionId>`                                    | site           | A post of the contact form of a section of the published site; see [Contact forms](#contact-forms) |
 | `/robots.txt`                                                       | site           | Allows everything and names the sitemap for an indexable site; disallows everything otherwise      |
 | `/sitemap.xml`                                                      | site           | Every page without `noindex`, on the canonical host                                                |
@@ -65,7 +66,9 @@ Kubernetes probes use `/_forge/healthz` (liveness) and `/_forge/readyz` (readine
 
 Paths are case-sensitive. A request path leads, in this order, to the page with that path; to the site redirect whose `from` is the path (`301`, or `302` for a redirect with `permanent: false`); to the path without its trailing slashes when that is a page or a redirect (`301`); and otherwise to a `404` page in the site's own look.
 
-Each page is a complete HTML document: `<html lang>` from the site's locale, the title through the site's title template, the description, a canonical link, Open Graph and Twitter tags with the social image, the favicon links, `LocalBusiness` JSON-LD from the business details on the home page, and the theme's CSS variables inline.
+Each page is a complete HTML document: `<html lang>` from the site's locale, the title, the description, a canonical link, Open Graph and Twitter tags with the social image, the favicon links, `LocalBusiness` JSON-LD from the business details on the home page, preload links for the theme's fonts, and the theme's CSS variables and `@font-face` rules inline.
+
+The title is the page's title through the site's title template, `%s | <site name>` without one. A page title that already holds the site's name or the template's own text (`Nilsen Elektro` of `%s | Nilsen Elektro`) as whole words, ignoring case, is used as it is: `Nilsen Elektro – elektriker i Bergen` stays, while `Kontakt` becomes `Kontakt | Nilsen Elektro`.
 
 ### Custom sections
 
@@ -79,7 +82,7 @@ The preview renders the draft in preview mode:
 
 - Fields carry `data-field` and sections `data-section-id`, so a click in the Studio's frame can jump to the field.
 - `<html data-studio-origin>` holds `STUDIO_ORIGIN`, and the page loads the preview script (`src/client/preview.ts`), which does nothing outside a frame. Inside the Studio's frame a click inside a section posts `{ type: "forge:select", sectionId, field }` (the nearest `data-field`) to the parent frame instead of following links or buttons, forms are not submitted, and hovering outlines a section. The parent can send `{ type: "forge:highlight", sectionId }`, which outlines the section and scrolls to it when it is out of view, and `{ type: "forge:restore-scroll", y }`. The page posts `{ type: "forge:scroll", y }` as it scrolls. Messages go only to `STUDIO_ORIGIN` and are accepted only from the parent frame on that origin.
-- Page links, media addresses and redirects stay under `/_preview/<token>/`. In custom section HTML, every `href`, `src` and `srcset` address that starts with `/` (and not `//`) is put under the prefix as well, and page links among them keep `?template=`.
+- Page links, media addresses and redirects stay under `/_preview/<token>/`. In custom section HTML, every `href`, `src` and `srcset` address that starts with `/` (and not `//`) is put under the prefix as well, and page links among them keep `?template=`. Canonical and social addresses use `https://<PREVIEW_HOST>` with `NODE_ENV=production`, and the request's origin otherwise.
 - `?template=<id>` shows the draft in another template; page links keep the parameter. Unknown ids are ignored.
 - A banner lists the draft's problems when `issues` is not empty. A section whose props do not validate, or a custom section that did not render, shows a notice instead of its content.
 
@@ -128,7 +131,7 @@ At start-up the renderer compiles the Tailwind stylesheet from `siteStylesheet` 
 
 The script only enhances pages that work without it: it closes the mobile menu on Escape or a link, shows the carousel buttons, opens gallery photos in a lightbox, and sends contact forms in the background and shows the answer in the form.
 
-Fonts come from system font stacks behind each theme family. `fontFaceCss` in `src/render/fonts.ts` is where `@font-face` rules for self-hosted font files go; fonts are never loaded from a third-party host.
+The renderer hosts the theme fonts itself; fonts are never loaded from a third-party host. At start-up it reads the WOFF2 files of the `latin` and `latin-ext` subsets of the ten theme families from their Fontsource packages (`src/assets.ts`): the variable font where one exists, else the static weights 400 to 800 (Poppins), in normal and, where the package has it, italic style. They are served under `/_forge/assets/` named by a hash of their content, such as `inter-latin-wght-normal.<hash>.woff2`. Each page gets `@font-face` rules for the theme's heading and body families only (`src/render/fonts.ts`), with `font-display: swap` and each subset's `unicode-range`, so browsers fetch only the files the page's text needs, and preload links for the `latin` files of the body text's regular weight and the headings' semibold. Until a file has loaded, text shows in a system font stack that fits the family.
 
 ## Configuration
 

@@ -45,7 +45,7 @@ Take the locale from `useRenderContext().locale`, not a literal, so the section 
 ## Styling
 
 - Tailwind utility classes in `className`, with Tailwind's default scale and breakpoints (`md:grid-cols-2`, `gap-6`, `text-3xl`).
-- Theme tokens follow the site's theme: colours `primary`, `secondary`, `accent`, `background`, `surface`, `text`, `muted`, plus `white` and `black` (`bg-primary`, `text-text`, `border-muted`, `bg-primary/10`); Tailwind's default palette (`gray-500`, `blue-600` …) gets no CSS. Fonts `font-heading` and `font-body`; `rounded-theme`; spacing `section` and `gutter` with any spacing utility (`py-section`, `gap-gutter`, `p-gutter`); `rich-text` for body text.
+- Theme tokens follow the site's theme: colours `primary`, `secondary`, `accent`, `background`, `surface`, `text`, `muted`, plus `white` and `black` (`bg-primary`, `text-text`, `border-muted`, `bg-primary/10`); Tailwind's default palette (`gray-500`, `blue-600` …) gets no CSS. Fonts `font-heading` and `font-body`; `rounded-theme` for buttons and badges, `rounded-box` for photos, cards and panels (the theme's radius, at most 1.5 rem); spacing `section` and `gutter` with any spacing utility (`py-section`, `gap-gutter`, `p-gutter`); `rich-text` for body text.
 - No `style` attribute and no `<style>`. Arbitrary values that load something (`bg-[url(…)]`) are refused. A `colour` field cannot be applied; offer a `select` of theme tokens instead.
 - Class names must appear whole in the source (`"bg-primary"`, not `` `bg-${tone}` ``): only those get CSS.
 
@@ -115,7 +115,7 @@ export default function PriceBoard({ title, intro, items }: Props) {
         {(items ?? []).map((item, index) => (
           <li
             key={item.name}
-            className="flex justify-between rounded-theme bg-surface p-gutter"
+            className="flex justify-between rounded-box bg-surface p-gutter"
             {...field(`items.${index}`)}
           >
             <span>{item.name}</span>

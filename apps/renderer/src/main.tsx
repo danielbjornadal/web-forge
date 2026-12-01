@@ -25,6 +25,7 @@ logger.info(
     stylesheet: assets.stylesheet.path,
     script: assets.script.path,
     previewScript: assets.previewScript.path,
+    fonts: assets.fonts.length,
     ms: Math.round(performance.now() - startedBuild),
   },
   "Assets built",

@@ -92,6 +92,49 @@ it("stores an image without metadata, with variants up to its width, once per si
   expect(again).toMatchObject({ created: false, media: { id: first.media.id } });
 });
 
+const canvas = (noise?: { type: "gaussian"; mean: number; sigma: number }) =>
+  sharp({
+    create: {
+      width: 400,
+      height: 300,
+      channels: 3,
+      background: "#1d4e7a",
+      ...(noise && { noise }),
+    },
+  });
+const noise = { type: "gaussian", mean: 128, sigma: 40 } as const;
+
+it.each([
+  {
+    name: "a noisy opaque PNG (a photo)",
+    image: () => canvas(noise),
+    mime: "image/jpeg",
+    ext: "jpg",
+  },
+  {
+    name: "a noisy PNG with transparency",
+    image: () => canvas(noise).ensureAlpha(0.5),
+    mime: "image/png",
+    ext: "png",
+  },
+  {
+    name: "a flat-colour opaque PNG (a logo)",
+    image: () => canvas(),
+    mime: "image/png",
+    ext: "png",
+  },
+])("stores $name as $mime", async ({ image, mime, ext }) => {
+  const bytes = await image().png().toBuffer();
+  const { media } = await uploadMediaBytes(deps, principal, siteId, {
+    bytes,
+    filename: "image.png",
+  });
+  expect(media.mime).toBe(mime);
+  expect(media.storageKey).toMatch(new RegExp(`/original\\.${ext}$`));
+  const original = storage.objects.get(media.storageKey);
+  expect((await sharp(original?.bytes).metadata()).format).toBe(ext === "jpg" ? "jpeg" : "png");
+});
+
 it("refuses to delete media the draft uses, saying where", async () => {
   const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
   const { media } = await uploadMediaBytes(deps, principal, siteId, {

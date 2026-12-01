@@ -26,10 +26,23 @@ const schemaDays: Record<Weekday, string> = {
   sunday: "Sunday",
 };
 
-/** The page's title through the site's title template (`%s | <site name>` without one). */
+/**
+ * The page's title through the site's title template (`%s | <site name>` without
+ * one). A title that already names the business, holding the site's name or the
+ * template's own text (`Nilsen Elektro` of `%s | Nilsen Elektro`), is used as it is.
+ */
 export function pageTitle(document: SiteDocument, page: Page): string {
   const template = document.site.seo?.titleTemplate ?? `%s | ${document.site.name}`;
-  return template.replace("%s", page.title);
+  const ownText = template.replace("%s", " ").replace(/^[\s|·•–—:,-]+|[\s|·•–—:,-]+$/gu, "");
+  const named = [document.site.name.trim(), ownText].some((name) => holdsWords(page.title, name));
+  return named ? page.title : template.replace("%s", page.title);
+}
+
+/** Whether `text` holds `words` as whole words, ignoring case: `Elektro` is not in `Elektriker`. */
+function holdsWords(text: string, words: string): boolean {
+  if (words.length === 0) return false;
+  const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu").test(text);
 }
 
 /** The best file of an image for link previews: a JPEG or PNG of at most 1600 pixels, else the original. */

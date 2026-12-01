@@ -26,6 +26,10 @@ const requestSchema = z
       .union([z.enum(["desktop", "mobile"]), z.strictObject({ width: side, height: side })])
       .default("desktop"),
     fullPage: z.boolean().default(true),
+    elementId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
     format: z.enum(["png", "jpeg", "webp"]).default("png"),
     quality: z.int().min(1).max(100).optional(),
   })
@@ -79,6 +83,7 @@ export function screenshotRoutes(shooter: Shooter, options: ScreenshotRouteOptio
         target,
         viewport: resolveViewport(input.viewport),
         fullPage: input.fullPage,
+        elementId: input.elementId,
         format: input.format,
         quality: input.format === "png" ? undefined : (input.quality ?? DEFAULT_QUALITY),
       };
@@ -99,11 +104,13 @@ export function screenshotRoutes(shooter: Shooter, options: ScreenshotRouteOptio
           origin: target.url.origin,
           viewport: request.viewport,
           fullPage: request.fullPage,
+          element: request.elementId !== undefined,
           format: request.format,
           width: shot.width,
           height: shot.height,
           bytes: shot.image.byteLength,
           truncated: shot.truncated,
+          pendingImages: shot.pendingImages,
           blocked: shot.blockedRequests.length,
           durationMs: Math.round(performance.now() - started),
         },
@@ -119,6 +126,7 @@ export function screenshotRoutes(shooter: Shooter, options: ScreenshotRouteOptio
         "X-Image-Width": String(shot.width),
         "X-Image-Height": String(shot.height),
         "X-Truncated": String(shot.truncated),
+        "X-Pending-Images": String(shot.pendingImages),
         "X-Blocked-Requests": String(shot.blockedRequests.length),
       });
     },

@@ -22,6 +22,8 @@ export type CaptureRequest = {
   viewport: Viewport;
   /** The whole page down to the height cap, or only the viewport. */
   fullPage: boolean;
+  /** Captures only the element with this id, wherever it is on the page; `fullPage` is ignored. */
+  elementId?: string;
   format: ImageFormat;
   /** 1..100, for jpeg and webp. */
   quality?: number;
@@ -32,15 +34,17 @@ export type CaptureResult = {
   /** Image size in device pixels. */
   width: number;
   height: number;
-  /** The page was taller or wider than the cap and the image is cut. */
+  /** The page (or element) was taller or wider than the cap and the image is cut. */
   truncated: boolean;
+  /** Images of the page that had not loaded when it was captured, broken ones included. */
+  pendingImages: number;
   /** Requests the page made that were aborted, at most a few dozen. */
   blockedRequests: string[];
 };
 
 /**
  * Takes screenshots of pages. Failures throw `AppError` with `navigation_failed`,
- * `timeout` or `image_too_large`; an aborted `signal` rejects with its reason.
+ * `element_not_found`, `timeout` or `image_too_large`; an aborted `signal` rejects with its reason.
  */
 export interface Shooter {
   capture(request: CaptureRequest, signal?: AbortSignal): Promise<CaptureResult>;

@@ -3,20 +3,30 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { siteStylesheet } from "@forge/kit";
+import type { FontFamily } from "@forge/schema";
 import { compile, optimize } from "@tailwindcss/node";
+import type { FontFile } from "./render/fonts";
 
 export type Asset = {
   /** Address under `/_forge/assets/`, named by a hash of the content: `site.3f2a9c0d1e4b.css`. */
   path: string;
   contentType: string;
-  body: string;
+  body: string | Buffer<ArrayBuffer>;
 };
 
-/** `previewScript` runs only on draft previews, inside the Studio's frame. */
-export type SiteAssets = { stylesheet: Asset; script: Asset; previewScript: Asset };
+/**
+ * `previewScript` runs only on draft previews, inside the Studio's frame. `fonts`
+ * holds the files of every theme font family.
+ */
+export type SiteAssets = {
+  stylesheet: Asset;
+  script: Asset;
+  previewScript: Asset;
+  fonts: (Asset & FontFile)[];
+};
 
-const packageDir = (specifier: string) =>
-  dirname(dirname(fileURLToPath(import.meta.resolve(specifier))));
+const resolvePath = (specifier: string) => fileURLToPath(import.meta.resolve(specifier));
+const packageDir = (specifier: string) => dirname(dirname(resolvePath(specifier)));
 
 /** The directories whose source holds the class names of every site. */
 function sourceDirs(): string[] {
@@ -44,7 +54,7 @@ export function extractCandidates(source: string): string[] {
   return source.split(/[\s"'`]+/).filter((token) => token.length > 0 && token.length < 200);
 }
 
-function asset(name: string, extension: string, contentType: string, body: string): Asset {
+function asset(name: string, extension: string, contentType: string, body: Asset["body"]): Asset {
   const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
   return { path: `/_forge/assets/${name}.${hash}.${extension}`, contentType, body };
 }
@@ -77,11 +87,83 @@ export async function buildScript(name: "site" | "preview" = "site"): Promise<As
   return asset(name, "js", "text/javascript; charset=utf-8", result.code);
 }
 
+/**
+ * The Fontsource package of each theme family: a variable font where one exists,
+ * else the static weights the kit and the sections use (`font-normal` to `font-extrabold`).
+ */
+const fontPackages: Record<FontFamily, { name: string; weights?: number[] }> = {
+  Inter: { name: "@fontsource-variable/inter" },
+  Lora: { name: "@fontsource-variable/lora" },
+  "Playfair Display": { name: "@fontsource-variable/playfair-display" },
+  Montserrat: { name: "@fontsource-variable/montserrat" },
+  "Source Sans 3": { name: "@fontsource-variable/source-sans-3" },
+  Merriweather: { name: "@fontsource-variable/merriweather" },
+  Poppins: { name: "@fontsource/poppins", weights: [400, 500, 600, 700, 800] },
+  "DM Sans": { name: "@fontsource-variable/dm-sans" },
+  "Work Sans": { name: "@fontsource-variable/work-sans" },
+  Fraunces: { name: "@fontsource-variable/fraunces" },
+};
+
+const fontSubsets = ["latin", "latin-ext"] as const;
+const fontStyles = ["normal", "italic"] as const;
+
+type FontMetadata = {
+  id: string;
+  subsets: string[];
+  styles: string[];
+  variable?: { wght?: { min: string; max: string } };
+};
+
+const readJson = async <T>(specifier: string): Promise<T> =>
+  JSON.parse(await readFile(resolvePath(specifier), "utf8")) as T;
+
+/** The WOFF2 files of the Latin subsets of one family, normal and italic where the package has them. */
+async function buildFamilyFonts(family: FontFamily): Promise<(Asset & FontFile)[]> {
+  const { name, weights } = fontPackages[family];
+  const metadata = await readJson<FontMetadata>(`${name}/metadata.json`);
+  const unicode = await readJson<Record<string, string>>(`${name}/unicode.json`);
+  const wght = metadata.variable?.wght;
+  const variants =
+    weights?.map((weight) => ({ key: String(weight), weight: String(weight) })) ??
+    (wght ? [{ key: "wght", weight: `${wght.min} ${wght.max}` }] : []);
+  if (variants.length === 0) throw new Error(`${name} has neither a weight axis nor weights`);
+  const files = fontSubsets
+    .filter((subset) => metadata.subsets.includes(subset))
+    .flatMap((subset) =>
+      fontStyles
+        .filter((style) => metadata.styles.includes(style))
+        .flatMap((style) => variants.map((variant) => ({ subset, style, ...variant }))),
+    );
+  return Promise.all(
+    files.map(async ({ subset, style, key, weight }) => {
+      const file = `${metadata.id}-${subset}-${key}-${style}`;
+      const unicodeRange = unicode[subset];
+      if (!unicodeRange) throw new Error(`${name} has no unicode-range for ${subset}`);
+      const body = await readFile(resolvePath(`${name}/files/${file}.woff2`));
+      return {
+        ...asset(file, "woff2", "font/woff2", body),
+        family,
+        subset,
+        style,
+        weight,
+        unicodeRange,
+      };
+    }),
+  );
+}
+
+/** Reads the font files of every theme family from their Fontsource packages. */
+export async function buildFonts(): Promise<(Asset & FontFile)[]> {
+  const families = Object.keys(fontPackages) as FontFamily[];
+  return (await Promise.all(families.map(buildFamilyFonts))).flat();
+}
+
 export async function buildAssets(): Promise<SiteAssets> {
-  const [stylesheet, script, previewScript] = await Promise.all([
+  const [stylesheet, script, previewScript, fonts] = await Promise.all([
     buildStylesheet(),
     buildScript("site"),
     buildScript("preview"),
+    buildFonts(),
   ]);
-  return { stylesheet, script, previewScript };
+  return { stylesheet, script, previewScript, fonts };
 }

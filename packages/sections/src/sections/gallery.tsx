@@ -33,7 +33,7 @@ export function GallerySection({ id, variant, props }: SectionComponentProps<"ga
             href={large}
             data-lightbox={id}
             data-caption={photo.caption}
-            className="group block overflow-hidden rounded-theme"
+            className="group block overflow-hidden rounded-box"
             aria-label={alt ? `${alt} – ${messages.viewLarger}` : messages.viewLarger}
           >
             <Image

@@ -29,14 +29,20 @@ export function PriceListSection({ id, variant, props }: SectionComponentProps<"
               <ul className="space-y-4">
                 {category.items.map((item, itemIndex) => (
                   <li key={itemKey(itemIndex, item.name)}>
-                    <div className="flex items-baseline gap-3">
-                      <span className="font-semibold">{item.name}</span>
-                      <span
-                        aria-hidden="true"
-                        className="min-w-4 flex-1 translate-y-[-0.25em] border-b border-dotted border-muted/60"
-                      />
-                      <span className="shrink-0 font-semibold whitespace-nowrap">{item.price}</span>
-                    </div>
+                    {item.price ? (
+                      <div className="flex items-baseline gap-3">
+                        <span className="font-semibold">{item.name}</span>
+                        <span
+                          aria-hidden="true"
+                          className="min-w-4 flex-1 translate-y-[-0.25em] border-b border-dotted border-muted/60"
+                        />
+                        <span className="shrink-0 font-semibold whitespace-nowrap">
+                          {item.price}
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="font-semibold">{item.name}</p>
+                    )}
                     {item.description && (
                       <p className="mt-1 text-sm text-muted">{item.description}</p>
                     )}

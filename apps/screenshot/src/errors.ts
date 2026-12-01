@@ -12,6 +12,8 @@ export const errorStatus = {
   cancelled: 400,
   unauthorized: 401,
   not_found: 404,
+  /** The page has no element with the requested `elementId`, or it is not shown. */
+  element_not_found: 404,
   payload_too_large: 413,
   image_too_large: 422,
   internal_error: 500,
@@ -45,6 +47,7 @@ const codeByStatus = new Map<number, ErrorCode>(
   Object.entries(errorStatus).map(([code, status]) => [status, code as ErrorCode]),
 );
 codeByStatus.set(400, "validation_failed");
+codeByStatus.set(404, "not_found");
 
 function body(code: ErrorCode, message: string, details?: unknown): ErrorBody {
   return { error: details === undefined ? { code, message } : { code, message, details } };

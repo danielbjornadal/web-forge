@@ -90,6 +90,7 @@ export const schemaNb: Record<string, string> = {
   Optional: "Valgfritt",
   Hidden: "Skjult",
   "Consent text": "Samtykketekst",
+  "Privacy link": "Lenke til personvern",
   "Send messages to": "Send meldinger til",
   "Message after sending": "Melding etter sending",
 
@@ -115,6 +116,9 @@ export const schemaNb: Record<string, string> = {
   "Leave empty for Send us a message.": "La stå tomt for Send oss en melding.",
   "When set, visitors tick a box with this text before sending, such as agreeing to the privacy policy.":
     "Når den er fylt ut, må besøkende krysse av for denne teksten før de sender, for eksempel at de godtar personvernerklæringen.",
+  "Shown with the form, usually to the site's privacy page.":
+    "Vises ved skjemaet, vanligvis til nettstedets side om personvern.",
+  "Such as the person's own booking page.": "For eksempel personens egen side for timebestilling.",
   "An e-mail address. Leave empty to use the business e-mail.":
     "En e-postadresse. La stå tomt for å bruke firmaets e-post.",
   "Leave empty for a standard thank-you.": "La stå tomt for en vanlig takk.",
@@ -134,10 +138,10 @@ export const schemaNb: Record<string, string> = {
     "Bilder med valgfri bildetekst som åpnes i stort format.",
   "Quotes from happy customers with their name, role and an optional star rating.":
     "Sitater fra fornøyde kunder med navn, rolle og valgfri vurdering.",
-  "The people behind the business, each with photo, name, role, a short bio and contact details.":
-    "Menneskene bak firmaet med bilde, navn, rolle, kort omtale og kontaktinfo.",
-  "Prices grouped in categories, such as a menu, treatments or hourly rates; prices are free text.":
-    "Priser i kategorier, som en meny, behandlinger eller timepriser.",
+  "The people behind the business, each with name, role, a short bio, contact details, and an optional photo and link, such as a personal booking page.":
+    "Menneskene bak firmaet med navn, rolle, kort omtale, kontaktinfo og valgfritt bilde og lenke, for eksempel til egen timebestilling.",
+  "Items grouped in categories, such as a menu, treatments or hourly rates; prices are free text and optional, as on a menu without prices.":
+    "Punkter i kategorier, som en meny, behandlinger eller timepriser, med eller uten pris.",
   "Opening hours by weekday plus upcoming exceptions; uses the site's business hours unless rows are given.":
     "Åpningstider per ukedag og kommende avvik, hentet fra firmaopplysningene.",
   "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are e-mailed to the business.":

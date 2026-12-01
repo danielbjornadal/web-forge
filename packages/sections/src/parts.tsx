@@ -94,7 +94,7 @@ export function PreviewNotice({ children }: { children: ReactNode }) {
   const { mode } = useRenderContext();
   if (mode !== "preview") return null;
   return (
-    <p className="mx-auto my-6 max-w-3xl rounded-theme border-2 border-dashed border-muted p-4 text-center text-muted">
+    <p className="mx-auto my-6 max-w-3xl rounded-box border-2 border-dashed border-muted p-4 text-center text-muted">
       {children}
     </p>
   );

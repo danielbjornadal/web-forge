@@ -6,7 +6,9 @@
  *
  * - `bg-primary`, `text-text`, `border-muted` …: `--color-<token>`
  * - `font-heading`, `font-body`: `--font-heading`, `--font-body`
- * - `rounded-theme`: `--radius`
+ * - `rounded-theme`: `--radius`, for buttons, badges and single-line inputs
+ * - `rounded-box`: `--radius` capped at 1.5rem, for photos, maps, videos, cards,
+ *   panels and multi-line fields, which a round theme would otherwise turn into ovals
  * - `py-section`, `gap-gutter`, `p-gutter` …: `--space-section`, `--space-gap`
  * - `rich-text`: spacing and styles of rich text (`RichText` sets it)
  *
@@ -32,6 +34,7 @@ export const siteStylesheet = `@import "tailwindcss";
 
 @theme inline {
   --radius-theme: var(--radius, 0.5rem);
+  --radius-box: min(var(--radius, 0.5rem), 1.5rem);
   --spacing-section: var(--space-section, 5rem);
   --spacing-gutter: var(--space-gap, 1.5rem);
 }
