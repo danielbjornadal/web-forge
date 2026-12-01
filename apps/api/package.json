@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/client-s3": "^3.1179.0",
     "@forge/config": "^0.0.0",
     "@forge/db": "^0.0.0",
     "@forge/schema": "^0.0.0",
@@ -26,8 +26,8 @@
     "jose": "^6.2.18",
     "nodemailer": "^10.6.1",
     "pino": "^10.4.0",
-    "sharp": "^0.35.5",
-    "undici": "^8.13.1",
+    "sharp": "^0.35.6",
+    "undici": "^8.14.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
