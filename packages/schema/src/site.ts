@@ -229,11 +229,17 @@ export const mediaVariantFormats = ["avif", "webp", "jpeg", "png"] as const;
 
 export type MediaVariantFormat = (typeof mediaVariantFormats)[number];
 
-/** Object keys in the media bucket: `sites/<siteId>/media/<mediaId>/<file>`. */
+/**
+ * Object keys in the media bucket: `sites/<siteId>/media/<mediaId>/<file>`, or
+ * `sites/<siteId>/media/<mediaId>/<build>/<file>` for files a rebuild wrote, where
+ * `<build>` is a UUID.
+ */
 const storageKeySchema = z
   .string()
   .max(300)
-  .regex(/^sites\/[A-Za-z0-9-]+\/media\/[A-Za-z0-9-]+\/[a-z0-9.]+$/);
+  .regex(
+    /^sites\/[A-Za-z0-9-]+\/media\/[A-Za-z0-9-]+\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/)?[a-z0-9.]+$/,
+  );
 
 /** A resized copy of an image, made when the image is stored. */
 export const mediaVariantSchema = z.strictObject({

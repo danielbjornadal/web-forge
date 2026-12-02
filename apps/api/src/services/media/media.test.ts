@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createDb, eq, media as mediaTable, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
+import { mediaRefSchema } from "@forge/schema";
 import sharp from "sharp";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -14,6 +15,7 @@ import {
 import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import type { ServiceDeps } from "../deps";
+import { mediaRef } from "../draft";
 import { addSection, getPage } from "../pages";
 import { variantWidthsFor } from "./images";
 import { deleteMedia, reprocessMedia, uploadMediaBytes } from "./service";
@@ -211,6 +213,9 @@ it("rebuilds an image stored without its full-size variant, keeping its id and o
   for (const key of [...keys, old.original, old.variant])
     expect(storage.objects.has(key), key).toBe(true);
   expect(await revision()).toBeGreaterThan(before);
+  const [row] = await db.select().from(mediaTable).where(eq(mediaTable.id, id));
+  if (!row) throw new Error("The media row is gone");
+  expect(mediaRefSchema.safeParse(mediaRef(row)).error?.issues).toBeUndefined();
 });
 
 it("refuses to delete media the draft uses, saying where", async () => {
