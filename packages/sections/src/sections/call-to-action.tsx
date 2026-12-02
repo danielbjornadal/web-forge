@@ -1,10 +1,11 @@
 import { Button, Container, field, Heading, Section } from "@forge/kit";
-import { headingId } from "../parts";
+import { headingId, useSectionHeadingLevel } from "../parts";
 import { cx, useTemplateStyle } from "../style";
 import type { SectionComponentProps } from "../types";
 
 export function CallToActionSection({ id, variant, props }: SectionComponentProps<"callToAction">) {
   const style = useTemplateStyle();
+  const level = useSectionHeadingLevel(id);
   const banner = variant === "banner";
   const centered = banner ? style.align === "center" : true;
 
@@ -17,7 +18,7 @@ export function CallToActionSection({ id, variant, props }: SectionComponentProp
     >
       <div className={cx(centered && "max-w-2xl")}>
         <Heading
-          level={2}
+          level={level}
           id={headingId(id)}
           className="text-3xl font-bold tracking-tight sm:text-4xl"
           {...field("heading")}

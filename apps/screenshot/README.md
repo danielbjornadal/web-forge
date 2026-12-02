@@ -44,15 +44,15 @@ A full-page image is at most 2560 CSS pixels wide and `SCREENSHOT_MAX_HEIGHT` CS
 
 On success the answer is `200` with the image as the body and these headers:
 
-| Header               | Value                                                                                                                                    |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `Content-Type`       | `image/png`, `image/jpeg` or `image/webp`                                                                                                |
-| `Cache-Control`      | `no-store`                                                                                                                               |
-| `X-Image-Width`      | Image width in device pixels                                                                                                             |
-| `X-Image-Height`     | Image height in device pixels                                                                                                            |
-| `X-Truncated`        | `true` when the page, or the element of `elementId`, was larger than the caps and the image is cut                                       |
-| `X-Pending-Images`   | Number of `<img>` elements not loaded when the page was captured (not complete, or without a natural width), broken and blocked ones too |
-| `X-Blocked-Requests` | Number of requests, popups and navigations the service stopped, at most 50                                                               |
+| Header               | Value                                                                                                                                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Content-Type`       | `image/png`, `image/jpeg` or `image/webp`                                                                                                                                                                                                    |
+| `Cache-Control`      | `no-store`                                                                                                                                                                                                                                   |
+| `X-Image-Width`      | Image width in device pixels                                                                                                                                                                                                                 |
+| `X-Image-Height`     | Image height in device pixels                                                                                                                                                                                                                |
+| `X-Truncated`        | `true` when the page, or the element of `elementId`, was larger than the caps and the image is cut                                                                                                                                           |
+| `X-Pending-Images`   | Number of `<img>` elements with a `src`, a `srcset` or a current source that had not loaded when the page was captured (not complete, or without a natural width), broken and blocked ones too; an `<img>` without any source is not counted |
+| `X-Blocked-Requests` | Number of requests, popups and navigations the service stopped, at most 50                                                                                                                                                                   |
 
 ### Errors
 

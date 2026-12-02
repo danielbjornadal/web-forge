@@ -62,7 +62,8 @@ You rebuild the website of a small business as a better site in Web Forge. A sit
 ## Images
 
 - Import the original at the best resolution the source offers (follow links to full-size versions, skip thumbnails).
-- Import every image you use. Images are re-encoded without metadata and get resized copies, so pages load fast; a PNG photo without transparency is stored as JPEG. Hotlinked images do not work.
+- Import every image you use. Images are re-encoded without metadata and get resized copies, so pages load fast; a PNG photo is stored as JPEG, while PNGs with real transparency stay PNG. Hotlinked images do not work.
+- When an image imported earlier looks soft or is a large PNG photo, rebuild it with `forge_reprocess_media` and publish again.
 - Logos as SVG or PNG with a transparent background when the source has one.
 - **Favicon.** A square PNG or SVG in `settings.favicon`; 180 pixels or more also makes the home-screen icon. Look for the source's `apple-touch-icon` or PNG icon link. An `.ico` file is not accepted.
 - No stock photos unless the business used them; a section without an image is better than a generic one.

@@ -63,11 +63,13 @@ function setUpLightbox() {
     "m-auto max-h-none max-w-none bg-transparent p-0 text-white backdrop:bg-black/85 open:flex h-dvh w-dvw items-center justify-center";
   const figure = document.createElement("figure");
   figure.className = "flex max-h-full max-w-full flex-col items-center gap-3 p-4";
+  // The image joins the figure only while the lightbox is open: an <img> without a source
+  // in the page counts as a broken image to tools that check the page's images.
   const image = document.createElement("img");
   image.className = "max-h-[80dvh] max-w-[90vw] object-contain";
   const caption = document.createElement("figcaption");
   caption.className = "text-center text-sm";
-  figure.append(image, caption);
+  figure.append(caption);
   const control =
     "absolute flex size-12 items-center justify-center rounded-full bg-black/60 text-2xl text-white hover:bg-black/80";
   const close = button(labels.close, "×", `${control} top-4 right-4`);
@@ -86,6 +88,7 @@ function setUpLightbox() {
     if (!link) return;
     image.src = link.href;
     image.alt = link.querySelector("img")?.alt ?? "";
+    if (!image.isConnected) figure.prepend(image);
     caption.textContent = link.dataset.caption ?? "";
     previous.hidden = next.hidden = group.length < 2;
   };
@@ -112,6 +115,7 @@ function setUpLightbox() {
     if (event.key === "ArrowRight") show(index + 1);
   });
   dialog.addEventListener("close", () => {
+    image.remove();
     image.removeAttribute("src");
     opener?.focus();
   });

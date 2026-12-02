@@ -60,7 +60,9 @@ export function HeaderSection({ id, variant, props }: SectionComponentProps<"hea
         )}
       >
         {brand}
-        {(navigation.length > 0 || action) && (
+        {navigation.length === 0 ? (
+          action
+        ) : (
           <>
             <nav aria-label={messages.mainNavigation} className="hidden md:block">
               <ul className={cx("flex flex-wrap items-center gap-1", centered && "justify-center")}>

@@ -21,14 +21,30 @@ export type MediaStorage = {
   delete(keys: readonly string[]): Promise<void>;
 };
 
-/** `sites/<siteId>/media/<mediaId>/original.<ext>` */
-export function originalKey(siteId: string, mediaId: string, ext: string): string {
-  return `sites/${siteId}/media/${mediaId}/original.${ext}`;
+/**
+ * The folder of a media item's files, `sites/<siteId>/media/<mediaId>`; a rebuild of the
+ * files (`build`) gets a folder of its own below it, so it never overwrites files that
+ * published snapshots refer to.
+ */
+function mediaFolder(siteId: string, mediaId: string, build: string | undefined): string {
+  const folder = `sites/${siteId}/media/${mediaId}`;
+  return build ? `${folder}/${build}` : folder;
 }
 
-/** `sites/<siteId>/media/<mediaId>/w<width>.<format>` */
-export function variantKey(siteId: string, mediaId: string, width: number, format: string): string {
-  return `sites/${siteId}/media/${mediaId}/w${width}.${format}`;
+/** `sites/<siteId>/media/<mediaId>[/<build>]/original.<ext>` */
+export function originalKey(siteId: string, mediaId: string, ext: string, build?: string): string {
+  return `${mediaFolder(siteId, mediaId, build)}/original.${ext}`;
+}
+
+/** `sites/<siteId>/media/<mediaId>[/<build>]/w<width>.<format>` */
+export function variantKey(
+  siteId: string,
+  mediaId: string,
+  width: number,
+  format: string,
+  build?: string,
+): string {
+  return `${mediaFolder(siteId, mediaId, build)}/w${width}.${format}`;
 }
 
 export function s3MediaStorage(client: S3Client, bucket: string): MediaStorage {

@@ -8,6 +8,8 @@ Each type in `sectionTypes` of `@forge/schema` has a component in `src/sections/
 
 `SitePage` parses every section's props before rendering it. A section whose props do not validate renders a notice in preview and nothing when published. A custom section renders what the `customSection` prop returns for it (the renderer's marker for its HTML), or that notice when it returns null.
 
+**Headings.** A page has one `<h1>`. On a page with a hero that renders, it is the hero's heading; otherwise `SitePage` makes the heading of the first built-in section that shows one the `<h1>`, and the other section headings are `<h2>`. A component that renders its own section heading takes the level from `useSectionHeadingLevel(id)` in `src/parts.tsx`; `SectionIntro` does so itself.
+
 ## Templates
 
 A template is a `Layout` (skip link, header, `<main>`, footer), a component for every section type, and a default theme for new sites. The `Template` type requires a component for every type, so the compiler refuses a template that would lose content when a site switches to it.

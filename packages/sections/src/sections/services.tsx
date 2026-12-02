@@ -19,7 +19,12 @@ export function ServicesSection({ id, variant, props }: SectionComponentProps<"s
     >
       <Container>
         <SectionIntro sectionId={id} heading={props.heading} intro={props.intro} />
-        <ul className={cx("grid gap-gutter", list ? "mx-auto max-w-4xl" : columns)}>
+        <ul
+          className={cx(
+            "grid gap-gutter",
+            list ? cx("max-w-4xl", style.align === "center" && "mx-auto") : columns,
+          )}
+        >
           {props.items.map((item, index) => (
             <li
               key={itemKey(index, item.title)}

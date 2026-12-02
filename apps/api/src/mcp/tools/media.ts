@@ -9,6 +9,7 @@ import {
   listMedia,
   listMediaInputSchema,
   type MediaView,
+  reprocessMedia,
   updateMedia,
   updateMediaInputSchema,
   uploadMediaBytes,
@@ -33,7 +34,7 @@ const mediaOutput = z.looseObject({
 const imageFacts = (media: MediaView) => {
   if (!media.width) return "";
   const asJpeg = media.mime === "image/jpeg" && /\.png$/i.test(media.filename ?? "");
-  return ` (${media.width}×${media.height}, ${media.mime}${asJpeg ? ": an opaque photo PNG is stored as JPEG" : ""})`;
+  return ` (${media.width}×${media.height}, ${media.mime}${asJpeg ? ": a photo PNG is stored as JPEG" : ""})`;
 };
 
 const stored = (result: { media: MediaView; created: boolean }) => ({
@@ -51,7 +52,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Import media from a URL",
       description:
-        "Downloads an image, PDF, video or audio file from a public http(s) address into the site. Images are re-encoded without metadata and get resized AVIF and WebP copies, so pages load fast; a PNG photo without transparency is stored as JPEG, while logos and PNGs with transparency stay PNG. Import every image you keep, logo included, at the best resolution the source offers; never hotlink. The same file twice returns the existing item.",
+        "Downloads an image, PDF, video or audio file from a public http(s) address into the site. Images are re-encoded without metadata and get resized AVIF and WebP copies, so pages load fast; a PNG photo is stored as JPEG on white (a thin transparent edge counts as opaque), while logos and PNGs with real transparency stay PNG. Import every image you keep, logo included, at the best resolution the source offers; never hotlink. The same file twice returns the existing item.",
       input: z.strictObject({
         siteId,
         url: importMediaInputSchema.shape.url.describe("A public http(s) address of the file."),
@@ -73,7 +74,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
     "forge_upload_media",
     {
       title: "Upload media",
-      description: `Stores a file sent as base64, at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB per call, for files forge_import_media cannot reach. Images are re-encoded and get resized copies like imports; a PNG photo without transparency is stored as JPEG.`,
+      description: `Stores a file sent as base64, at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB per call, for files forge_import_media cannot reach. Images are re-encoded and get resized copies like imports; a PNG photo is stored as JPEG, while PNGs with real transparency stay PNG.`,
       input: z.strictObject({
         siteId,
         data: z
@@ -144,6 +145,27 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
     async ({ siteId: site, mediaId: id, ...input }) => {
       const media = await updateMedia(deps, principal, site, id, input);
       return { summary: `Updated media ${media.id}.`, data: { media: mediaSummary(media) } };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_reprocess_media",
+    {
+      title: "Reprocess media",
+      description:
+        "Rebuilds an image imported earlier with the current image rules: resized copies up to its full width, and a large PNG photo stored as JPEG. Use it when an image looks soft or is a multi-megabyte PNG photo, then publish again. The id, alt text and file name stay; the live site keeps the old files until the next publish. Only raster images (JPEG, PNG, WebP, AVIF, GIF).",
+      input: z.strictObject({ siteId, mediaId }),
+      output: z.looseObject({ media: z.looseObject({ id: z.string(), kind: z.string() }) }),
+      annotations: annotations.update,
+    },
+    async ({ siteId: site, mediaId: id }) => {
+      const media = await reprocessMedia(deps, principal, site, id);
+      return {
+        summary: `Rebuilt image ${media.id} (${media.width}×${media.height}, ${media.mime}, ${media.byteSize} bytes) with ${media.variants.length} resized copies. The live site keeps the old files until you publish again.`,
+        data: { media: mediaSummary(media) },
+      };
     },
   );
 

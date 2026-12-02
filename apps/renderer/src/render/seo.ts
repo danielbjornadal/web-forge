@@ -45,44 +45,44 @@ function holdsWords(text: string, words: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu").test(text);
 }
 
-/** The best file of an image for link previews: a JPEG or PNG of at most 1600 pixels, else the original. */
+const jpegOrPng = (mime: string) => mime === "image/jpeg" || mime === "image/png";
+
+/**
+ * The best file of an image for link previews: a JPEG or PNG variant of at most 1600
+ * pixels, else a JPEG or PNG original, else a WebP variant of at most 1600 pixels,
+ * else the original. Link preview crawlers read JPEG and PNG everywhere, WebP mostly
+ * and AVIF hardly.
+ */
 function socialImage(urls: SiteUrls, media: MediaRef) {
-  const fallback = (media.variants ?? [])
-    .filter((v) => (v.format === "jpeg" || v.format === "png") && v.width <= 1600)
-    .sort((a, b) => b.width - a.width)[0];
+  const widest = (formats: MediaVariant["format"][]) =>
+    (media.variants ?? [])
+      .filter((v) => formats.includes(v.format) && v.width <= 1600)
+      .sort((a, b) => b.width - a.width)[0];
+  const variant = widest(["jpeg", "png"]) ?? (jpegOrPng(media.mime) ? undefined : widest(["webp"]));
   return {
-    url: `${urls.origin}${mediaPath(urls, media.id, fallback)}`,
-    width: fallback?.width ?? media.width,
-    height: fallback?.height ?? media.height,
+    url: `${urls.origin}${mediaPath(urls, media.id, variant)}`,
+    width: variant?.width ?? media.width,
+    height: variant?.height ?? media.height,
   };
 }
 
 /**
- * Icon links for the site's favicon: an SVG as it is, otherwise the smallest PNG
- * of at least 32 pixels (or the original), plus an `apple-touch-icon` when a PNG
- * or JPEG of at least 180 pixels exists.
+ * Icon links for the site's favicon, all to its original file: an SVG as it is, any
+ * other image with its type and size, and a PNG or JPEG of at least 180 pixels also
+ * as the `apple-touch-icon` for home screens.
  */
 function iconLinks(document: SiteDocument, urls: SiteUrls): string[] {
   const favicon = document.site.favicon;
   const media = favicon && document.media.find((m) => m.id === favicon.mediaId);
   if (media?.kind !== "image") return [];
-  const href = (variant?: MediaVariant) => escapeHtml(mediaPath(urls, media.id, variant));
-  if (media.mime === "image/svg+xml")
-    return [`<link rel="icon" type="image/svg+xml" href="${href()}">`];
-  const smallest = (formats: string[], minWidth: number) =>
-    (media.variants ?? [])
-      .filter((v) => formats.includes(v.format) && v.width >= minWidth)
-      .sort((a, b) => a.width - b.width)[0];
-  const icon = smallest(["png"], 32);
-  const touch = smallest(["png", "jpeg"], 180);
+  const href = escapeHtml(mediaPath(urls, media.id));
+  const type = escapeHtml(media.mime);
+  if (media.mime === "image/svg+xml") return [`<link rel="icon" type="${type}" href="${href}">`];
+  const sizes = media.width && media.height ? ` sizes="${media.width}x${media.height}"` : "";
   return [
-    icon
-      ? `<link rel="icon" type="image/png" sizes="${icon.width}x${icon.height}" href="${href(icon)}">`
-      : `<link rel="icon" type="${escapeHtml(media.mime)}" href="${href()}">`,
-    ...(touch
-      ? [
-          `<link rel="apple-touch-icon" sizes="${touch.width}x${touch.height}" href="${href(touch)}">`,
-        ]
+    `<link rel="icon" type="${type}"${sizes} href="${href}">`,
+    ...(jpegOrPng(media.mime) && (media.width ?? 0) >= 180
+      ? [`<link rel="apple-touch-icon"${sizes} href="${href}">`]
       : []),
   ];
 }

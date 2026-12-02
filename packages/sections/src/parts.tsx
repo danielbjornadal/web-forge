@@ -1,6 +1,6 @@
 import { field, Heading, Icon, type IconName, useRenderContext } from "@forge/kit";
 import type { BusinessDetails } from "@forge/schema";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, use } from "react";
 import { useMessages } from "./messages";
 import { cx, useTemplateStyle } from "./style";
 
@@ -9,6 +9,14 @@ export const itemKey = (index: number, label: string) => `${index}-${label}`;
 
 /** The id of a section's heading, for `aria-labelledby`. */
 export const headingId = (sectionId: string) => `${sectionId}-heading`;
+
+/** The id of the section whose heading is the page's `<h1>`, on a page without a hero. */
+export const MainHeadingContext = createContext<string | undefined>(undefined);
+
+/** The level of a section's heading: 1 for the section carrying the page's main heading, else 2. */
+export function useSectionHeadingLevel(sectionId: string): 1 | 2 {
+  return use(MainHeadingContext) === sectionId ? 1 : 2;
+}
 
 /** Eyebrow, heading and introduction at the top of a section, aligned by the template. */
 export function SectionIntro({
@@ -28,6 +36,7 @@ export function SectionIntro({
   className?: string;
 }) {
   const style = useTemplateStyle();
+  const level = useSectionHeadingLevel(sectionId);
   if (!heading && !intro && !eyebrow) return null;
   return (
     <div
@@ -44,7 +53,7 @@ export function SectionIntro({
       )}
       {heading && (
         <Heading
-          level={2}
+          level={level}
           id={headingId(sectionId)}
           className={style.heading}
           {...field("heading")}

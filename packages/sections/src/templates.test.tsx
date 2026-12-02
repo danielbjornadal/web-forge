@@ -3,6 +3,7 @@ import {
   type FieldDef,
   type Fields,
   type Section,
+  type SectionType,
   type SiteDocument,
   sectionTypeNames,
   sectionTypes,
@@ -81,7 +82,7 @@ function sampleProps(fields: Fields, mode: Mode): Record<string, unknown> {
   );
 }
 
-function documentWith(section: Section, mode: Mode): SiteDocument {
+function documentWith(sections: Section[], mode: Mode): SiteDocument {
   const rich = mode === "rich";
   const document = {
     site: {
@@ -103,7 +104,7 @@ function documentWith(section: Section, mode: Mode): SiteDocument {
         },
       }),
     },
-    pages: [{ id: "home", path: "/", title: "Hjem", sections: [section] }],
+    pages: [{ id: "home", path: "/", title: "Hjem", sections }],
     collections: [],
     items: [],
     media: [
@@ -174,7 +175,7 @@ it.each(cases)("%s renders %s (%s) with %s props", (templateId, type, variant, m
     variant,
     props: sampleProps(sectionTypes[type].fields, mode),
   } as Section;
-  const document = documentWith(section, mode);
+  const document = documentWith([section], mode);
   const page = document.pages[0];
   if (!page) throw new Error("No page");
   for (const renderMode of ["published", "preview"] as const)
@@ -185,4 +186,64 @@ it.each(cases)("%s renders %s (%s) with %s props", (templateId, type, variant, m
         </RenderContext>,
       ),
     ).not.toThrow();
+});
+
+function sectionOf(id: string, type: SectionType, props: Record<string, unknown> = {}): Section {
+  return { id, type, props: { ...sampleProps(sectionTypes[type].fields, "minimal"), ...props } };
+}
+
+/** The last column names a section whose heading is emptied after validation, as an invalid draft in preview. */
+it.each<[string, Section[], string, string?]>([
+  [
+    "a hero below a text section",
+    [
+      sectionOf("a", "text", { heading: "Om oss" }),
+      sectionOf("b", "hero", { heading: "Velkommen" }),
+    ],
+    "Velkommen",
+  ],
+  [
+    "a contact section first",
+    [
+      sectionOf("a", "contact", { heading: "Kontakt oss" }),
+      sectionOf("b", "faq", { heading: "Spørsmål" }),
+    ],
+    "Kontakt oss",
+  ],
+  [
+    "a text section first",
+    [
+      sectionOf("a", "text", { heading: "Historien vår" }),
+      sectionOf("b", "services", { heading: "Tjenester" }),
+    ],
+    "Historien vår",
+  ],
+  [
+    "a text section without a heading first",
+    [sectionOf("a", "text"), sectionOf("b", "services", { heading: "Tjenester" })],
+    "Tjenester",
+  ],
+  [
+    "a hero whose props are invalid",
+    [
+      sectionOf("a", "hero", { heading: "Velkommen" }),
+      sectionOf("b", "contact", { heading: "Kontakt oss" }),
+    ],
+    "Kontakt oss",
+    "a",
+  ],
+])("gives a page with %s exactly one h1", (_name, sections, expected, broken) => {
+  const document = documentWith(sections, "minimal");
+  const page = document.pages[0];
+  const invalid = page?.sections.find((section) => section.id === broken);
+  if (invalid) invalid.props = { ...invalid.props, heading: "" };
+  const template = templates.classic;
+  if (!page || !template) throw new Error("No page or template");
+  const html = renderToStaticMarkup(
+    <RenderContext value={context(document, "published")}>
+      <SitePage template={template} document={document} page={page} />
+    </RenderContext>,
+  );
+  const headings = [...html.matchAll(/<h1\b[^>]*>(.*?)<\/h1>/g)].map((match) => match[1]);
+  expect(headings).toEqual([expected]);
 });

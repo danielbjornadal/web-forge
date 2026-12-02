@@ -1,4 +1,5 @@
-import { createDb } from "@forge/db";
+import { randomUUID } from "node:crypto";
+import { createDb, eq, media as mediaTable, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import sharp from "sharp";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -14,8 +15,9 @@ import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import type { ServiceDeps } from "../deps";
 import { addSection, getPage } from "../pages";
-import { deleteMedia, uploadMediaBytes } from "./service";
-import { memoryMediaStorage } from "./storage";
+import { variantWidthsFor } from "./images";
+import { deleteMedia, reprocessMedia, uploadMediaBytes } from "./service";
+import { memoryMediaStorage, originalKey, variantKey } from "./storage";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 const storage = memoryMediaStorage();
@@ -26,7 +28,12 @@ let homeId: string;
 
 beforeAll(async () => {
   await truncateAll(db);
-  deps = testServices(db, { storage });
+  const base = testServices(db, { storage });
+  // Room for a photo PNG large enough that a 4 px edge is under 1 % of it.
+  deps = {
+    ...base,
+    media: { ...base.media, maxBytes: { ...base.media.maxBytes, image: 16 * 1024 * 1024 } },
+  };
   const workspaceId = await seedWorkspace(db, "media");
   ({ siteId, homeId } = await seedSite(db, workspaceId, "media"));
   principal = keyPrincipal(workspaceId, allScopes);
@@ -79,6 +86,8 @@ it("stores an image without metadata, with variants up to its width, once per si
     height: 600,
   });
   expect(first.media.variants.map((v) => `${v.width}.${v.format}`).sort()).toEqual([
+    "1000.avif",
+    "1000.webp",
     "480.avif",
     "480.webp",
     "960.avif",
@@ -92,22 +101,41 @@ it("stores an image without metadata, with variants up to its width, once per si
   expect(again).toMatchObject({ created: false, media: { id: first.media.id } });
 });
 
-const canvas = (noise?: { type: "gaussian"; mean: number; sigma: number }) =>
+it.each([
+  { width: 300, widths: [300] },
+  { width: 770, widths: [480, 770] },
+  { width: 1000, widths: [480, 960, 1000] },
+  { width: 3000, widths: [480, 960, 1600, 2400] },
+])("gives an image $width px wide variants at $widths", ({ width, widths }) => {
+  expect(variantWidthsFor(width)).toEqual(widths);
+});
+
+type Noise = { type: "gaussian"; mean: number; sigma: number };
+const canvas = (noise?: Noise, width = 400, height = 300) =>
   sharp({
-    create: {
-      width: 400,
-      height: 300,
-      channels: 3,
-      background: "#1d4e7a",
-      ...(noise && { noise }),
-    },
+    create: { width, height, channels: 3, background: "#1d4e7a", ...(noise && { noise }) },
   });
 const noise = { type: "gaussian", mean: 128, sigma: 40 } as const;
+/** Faint noise: still photo-sized as PNG, but quick to encode at full size. */
+const faintNoise = { type: "gaussian", mean: 128, sigma: 3 } as const;
+const transparentEdge = (px: number) => ({
+  top: px,
+  bottom: px,
+  left: px,
+  right: px,
+  background: { r: 0, g: 0, b: 0, alpha: 0 },
+});
 
 it.each([
   {
     name: "a noisy opaque PNG (a photo)",
     image: () => canvas(noise),
+    mime: "image/jpeg",
+    ext: "jpg",
+  },
+  {
+    name: "a noisy PNG photo with a 4 px transparent edge",
+    image: () => canvas(faintNoise, 1792, 1792).ensureAlpha().extend(transparentEdge(4)),
     mime: "image/jpeg",
     ext: "jpg",
   },
@@ -123,16 +151,66 @@ it.each([
     mime: "image/png",
     ext: "png",
   },
-])("stores $name as $mime", async ({ image, mime, ext }) => {
-  const bytes = await image().png().toBuffer();
-  const { media } = await uploadMediaBytes(deps, principal, siteId, {
-    bytes,
-    filename: "image.png",
+])(
+  "stores $name as $mime",
+  async ({ image, mime, ext }) => {
+    const bytes = await image().png().toBuffer();
+    const { media } = await uploadMediaBytes(deps, principal, siteId, {
+      bytes,
+      filename: "image.png",
+    });
+    expect(media.mime).toBe(mime);
+    expect(media.storageKey).toMatch(new RegExp(`/original\\.${ext}$`));
+    const original = storage.objects.get(media.storageKey);
+    expect((await sharp(original?.bytes).metadata()).format).toBe(ext === "jpg" ? "jpeg" : "png");
+  },
+  30_000,
+);
+
+it("rebuilds an image stored without its full-size variant, keeping its id and old files", async () => {
+  const id = randomUUID();
+  const png = await canvas(faintNoise, 770, 400).png().toBuffer();
+  const old = {
+    original: originalKey(siteId, id, "png"),
+    variant: variantKey(siteId, id, 480, "webp"),
+  };
+  await storage.put(old.original, png, { contentType: "image/png", contentLength: png.length });
+  await storage.put(old.variant, Buffer.from("w480"), {
+    contentType: "image/webp",
+    contentLength: 4,
   });
-  expect(media.mime).toBe(mime);
-  expect(media.storageKey).toMatch(new RegExp(`/original\\.${ext}$`));
-  const original = storage.objects.get(media.storageKey);
-  expect((await sharp(original?.bytes).metadata()).format).toBe(ext === "jpg" ? "jpeg" : "png");
+  await db.insert(mediaTable).values({
+    id,
+    siteId,
+    kind: "image",
+    sha256: "a".repeat(64),
+    storageKey: old.original,
+    mime: "image/png",
+    byteSize: png.length,
+    width: 770,
+    height: 400,
+    alt: "Salongen",
+    variants: [{ format: "webp", width: 480, height: 249, byteSize: 4, storageKey: old.variant }],
+  });
+  const revision = async () =>
+    (await db.select().from(sites).where(eq(sites.id, siteId)))[0]?.draftRevision ?? 0;
+  const before = await revision();
+
+  const rebuilt = await reprocessMedia(deps, principal, siteId, id);
+
+  expect(rebuilt).toMatchObject({ id, alt: "Salongen", mime: "image/jpeg", width: 770 });
+  expect(rebuilt.variants.map((v) => `${v.width}.${v.format}`).sort()).toEqual([
+    "480.avif",
+    "480.webp",
+    "770.avif",
+    "770.webp",
+  ]);
+  const keys = [rebuilt.storageKey, ...rebuilt.variants.map((v) => v.storageKey)];
+  expect(keys).not.toContain(old.original);
+  expect(keys).not.toContain(old.variant);
+  for (const key of [...keys, old.original, old.variant])
+    expect(storage.objects.has(key), key).toBe(true);
+  expect(await revision()).toBeGreaterThan(before);
 });
 
 it("refuses to delete media the draft uses, saying where", async () => {

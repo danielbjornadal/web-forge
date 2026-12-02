@@ -68,6 +68,8 @@ Paths are case-sensitive. A request path leads, in this order, to the page with 
 
 Each page is a complete HTML document: `<html lang>` from the site's locale, the title, the description, a canonical link, Open Graph and Twitter tags with the social image, the favicon links, `LocalBusiness` JSON-LD from the business details on the home page, preload links for the theme's fonts, and the theme's CSS variables and `@font-face` rules inline.
 
+The favicon links all point to the favicon's original file: an SVG is `rel="icon"` with its type, any other image `rel="icon"` with its type and, when its size is known, `sizes`, and a PNG or JPEG of 180 pixels or more is also the `apple-touch-icon` for home screens. The social image is the widest JPEG or PNG variant of at most 1600 pixels, else a JPEG or PNG original, else the widest WebP variant of at most 1600 pixels, else the original: link preview crawlers read JPEG and PNG everywhere, WebP mostly and AVIF hardly.
+
 The title is the page's title through the site's title template, `%s | <site name>` without one. A page title that already holds the site's name or the template's own text (`Nilsen Elektro` of `%s | Nilsen Elektro`) as whole words, ignoring case, is used as it is: `Nilsen Elektro – elektriker i Bergen` stays, while `Kontakt` becomes `Kontakt | Nilsen Elektro`.
 
 ### Custom sections
@@ -129,7 +131,7 @@ Map and video sections build their embed addresses from fixed hosts and validate
 
 At start-up the renderer compiles the Tailwind stylesheet from `siteStylesheet` in `@forge/kit`, with the class names found in the source of the kit, the sections and the renderer's `src/render/` and `src/client/`. It bundles `src/client/site.ts`, and `src/client/preview.ts` for draft previews only, with esbuild. All are served under names that hold a hash of their content.
 
-The script only enhances pages that work without it: it closes the mobile menu on Escape or a link, shows the carousel buttons, opens gallery photos in a lightbox, and sends contact forms in the background and shows the answer in the form.
+The script only enhances pages that work without it: it closes the mobile menu on Escape or a link, shows the carousel buttons, opens gallery photos in a lightbox (its `<img>` is in the page only while it is open, so tools that check a page's images find no image without a source), and sends contact forms in the background and shows the answer in the form.
 
 The renderer hosts the theme fonts itself; fonts are never loaded from a third-party host. At start-up it reads the WOFF2 files of the `latin` and `latin-ext` subsets of the ten theme families from their Fontsource packages (`src/assets.ts`): the variable font where one exists, else the static weights 400 to 800 (Poppins), in normal and, where the package has it, italic style. They are served under `/_forge/assets/` named by a hash of their content, such as `inter-latin-wght-normal.<hash>.woff2`. Each page gets `@font-face` rules for the theme's heading and body families only (`src/render/fonts.ts`), with `font-display: swap` and each subset's `unicode-range`, so browsers fetch only the files the page's text needs, and preload links for the `latin` files of the body text's regular weight and the headings' semibold. Until a file has loaded, text shows in a system font stack that fits the family.
 

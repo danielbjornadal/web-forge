@@ -352,8 +352,11 @@ export class PlaywrightShooter implements Shooter {
           width: rect.width,
           height: rect.height,
         },
+        // An <img> without any source, such as a script's placeholder, has nothing to load.
         pendingImages: [...document.images].filter(
-          (image) => !image.complete || image.naturalWidth === 0,
+          (image) =>
+            (image.getAttribute("src") || image.getAttribute("srcset") || image.currentSrc) &&
+            (!image.complete || image.naturalWidth === 0),
         ).length,
       };
     }, request.elementId);

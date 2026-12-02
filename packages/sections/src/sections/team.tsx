@@ -33,7 +33,9 @@ export function TeamSection({ id, variant, props }: SectionComponentProps<"team"
         <ul
           className={cx(
             "grid gap-gutter",
-            list ? "mx-auto max-w-4xl" : "sm:grid-cols-2 lg:grid-cols-3",
+            list
+              ? cx("max-w-4xl", style.align === "center" && "mx-auto")
+              : "sm:grid-cols-2 lg:grid-cols-3",
             !list && style.align === "center" && "text-center",
           )}
         >

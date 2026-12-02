@@ -79,6 +79,7 @@ const pages: Record<string, () => string> = {
     html(`
     <main></main>
     <img src="${externalOrigin}/pixel.png" alt="">
+    <img alt="">
     <iframe src="/_preview/other/frame"></iframe>
     <script>
       window.open("${externalOrigin}/popup");

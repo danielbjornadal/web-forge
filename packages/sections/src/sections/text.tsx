@@ -1,14 +1,15 @@
 import { Container, field, Heading, Image, RichText, Section } from "@forge/kit";
-import { headingId } from "../parts";
+import { headingId, useSectionHeadingLevel } from "../parts";
 import { cx, useTemplateStyle } from "../style";
 import type { SectionComponentProps } from "../types";
 
 export function TextSection({ id, variant, props }: SectionComponentProps<"text">) {
   const style = useTemplateStyle();
+  const level = useSectionHeadingLevel(id);
   const withImage = variant !== "standard" && props.image;
   const heading = props.heading && (
     <Heading
-      level={2}
+      level={level}
       id={headingId(id)}
       className={cx(style.heading, "mb-6")}
       {...field("heading")}

@@ -25,10 +25,11 @@ import { recordAudit } from "../audit";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { MediaKindLimits, ServiceDeps } from "../deps";
 import { touchDraft } from "../draft";
+import { SVG_MIME } from "./detect";
 import { discardBody, fetchPublicUrl, nodeFetchTransport } from "./fetch-url";
-import { processImage } from "./images";
+import { type ProcessedImage, processImage } from "./images";
 import { type IngestedFile, ingestStream } from "./ingest";
-import { originalKey, variantKey } from "./storage";
+import { type MediaStorage, originalKey, variantKey } from "./storage";
 
 export type MediaView = {
   id: string;
@@ -84,6 +85,42 @@ export function cleanFilename(name: string | undefined): string | undefined {
 
 export type MediaMeta = { filename?: string | undefined; alt?: string | undefined };
 
+/** Writes a local file to storage and adds its key to `written`. */
+async function putFile(
+  storage: MediaStorage,
+  written: string[],
+  key: string,
+  file: { path: string; mime: string; byteSize: number },
+): Promise<void> {
+  await storage.put(key, createReadStream(file.path), {
+    contentType: file.mime,
+    contentLength: file.byteSize,
+  });
+  written.push(key);
+}
+
+/** Writes a processed image's variants to storage, adding their keys to `written`. */
+async function putVariants(
+  storage: MediaStorage,
+  written: string[],
+  ids: { siteId: string; mediaId: string; build?: string },
+  image: ProcessedImage,
+): Promise<MediaVariant[]> {
+  const variants: MediaVariant[] = [];
+  for (const v of image.variants) {
+    const key = variantKey(ids.siteId, ids.mediaId, v.width, v.format, ids.build);
+    await putFile(storage, written, key, v);
+    variants.push({
+      format: v.format,
+      width: v.width,
+      height: v.height,
+      byteSize: v.byteSize,
+      storageKey: key,
+    });
+  }
+  return variants;
+}
+
 /** Stores an ingested file for the site, or returns the site's media with the same bytes. */
 async function storeMedia(
   deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media">,
@@ -106,17 +143,13 @@ async function storeMedia(
   const mediaId = randomUUID();
   const { type } = file;
   const stored: string[] = [];
-  const put = async (key: string, path: string, contentType: string, contentLength: number) => {
-    await deps.storage.put(key, createReadStream(path), { contentType, contentLength });
-    stored.push(key);
-  };
   try {
     let width: number | null = null;
     let height: number | null = null;
     let byteSize = file.byteSize;
     let mime = type.mime;
     let key = originalKey(site.id, mediaId, type.ext);
-    const variants: MediaVariant[] = [];
+    let variants: MediaVariant[] = [];
     if (type.raster) {
       const image = await processImage(file.path, type, file.dir, deps.media.maxImagePixels);
       width = image.original.width;
@@ -124,20 +157,10 @@ async function storeMedia(
       byteSize = image.original.byteSize;
       mime = image.stored.mime;
       key = originalKey(site.id, mediaId, image.stored.ext);
-      await put(key, image.original.path, mime, image.original.byteSize);
-      for (const v of image.variants) {
-        const vKey = variantKey(site.id, mediaId, v.width, v.format);
-        await put(vKey, v.path, v.mime, v.byteSize);
-        variants.push({
-          format: v.format,
-          width: v.width,
-          height: v.height,
-          byteSize: v.byteSize,
-          storageKey: vKey,
-        });
-      }
+      await putFile(deps.storage, stored, key, { ...image.original, mime });
+      variants = await putVariants(deps.storage, stored, { siteId: site.id, mediaId }, image);
     } else {
-      await put(key, file.path, type.mime, file.byteSize);
+      await putFile(deps.storage, stored, key, { path: file.path, mime, byteSize });
     }
 
     const row = await deps.db.transaction(async (tx) => {
@@ -372,6 +395,100 @@ export async function updateMedia(
     });
     return mediaView(row);
   });
+}
+
+/** The stored original is read whatever the upload caps are today; it passed them once. */
+const uncapped = {
+  image: Number.POSITIVE_INFINITY,
+  document: Number.POSITIVE_INFINITY,
+  audio: Number.POSITIVE_INFINITY,
+  video: Number.POSITIVE_INFINITY,
+};
+
+/**
+ * Rebuilds a raster image from its stored original with the current rules of
+ * `processImage`: variants at every width up to its own, and a photo PNG stored as JPEG.
+ * A JPEG, WebP or AVIF original is kept as it is, since encoding it again loses detail;
+ * only its variants are made again. The new files go under a folder of their own, and
+ * the row is updated in place, keeping its id, alt text and file name. The draft is
+ * touched, so the next publish refers to the new files.
+ *
+ * The old files stay in storage: published snapshots refer to them by key, and the live
+ * site serves them until the next publish.
+ */
+export async function reprocessMedia(
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media">,
+  principal: Principal,
+  siteId: string,
+  mediaId: string,
+): Promise<MediaView> {
+  const site = await authorizeSite(deps.db, principal, siteId, "media");
+  const row = await findMedia(deps.db, siteId, mediaId);
+  if (row.kind !== "image" || row.mime === SVG_MIME)
+    throw new AppError(
+      "validation_failed",
+      "Only raster images (JPEG, PNG, WebP, AVIF, GIF) can be reprocessed",
+      { kind: row.kind, mime: row.mime },
+    );
+  const object = await deps.storage.get(row.storageKey);
+  if (!object) throw new AppError("not_found", "The media file is missing");
+  const file = await ingestStream(object.body, uncapped);
+  const build = randomUUID();
+  const written: string[] = [];
+  try {
+    const image = await processImage(file.path, file.type, file.dir, deps.media.maxImagePixels, {
+      keepLossyOriginal: true,
+    });
+    const kept = image.original.path === file.path;
+    const key = kept ? row.storageKey : originalKey(site.id, row.id, image.stored.ext, build);
+    if (!kept) await putFile(deps.storage, written, key, { ...image.original, ...image.stored });
+    const variants = await putVariants(
+      deps.storage,
+      written,
+      { siteId: site.id, mediaId: row.id, build },
+      image,
+    );
+    const changes = {
+      storageKey: key,
+      mime: image.stored.mime,
+      byteSize: image.original.byteSize,
+      width: image.original.width,
+      height: image.original.height,
+      variants,
+    };
+    const updated = await deps.db.transaction(async (tx) => {
+      await touchDraft(tx, siteId);
+      const [updated] = await tx
+        .update(media)
+        .set(changes)
+        .where(and(eq(media.siteId, siteId), eq(media.id, row.id)))
+        .returning();
+      if (!updated) throw mediaNotFound();
+      await recordAudit(tx, {
+        actor: principal,
+        workspaceId: site.workspaceId,
+        siteId,
+        action: "media.reprocess",
+        details: {
+          mediaId: row.id,
+          mime: changes.mime,
+          byteSize: changes.byteSize,
+          variants: variants.length,
+          previousMime: row.mime,
+          previousByteSize: row.byteSize,
+        },
+      });
+      return updated;
+    });
+    return mediaView(updated);
+  } catch (error) {
+    await deps.storage.delete(written).catch((err: unknown) => {
+      deps.logger.warn({ err, mediaId }, "Could not remove the files of a failed reprocess");
+    });
+    throw error;
+  } finally {
+    await file.cleanup();
+  }
 }
 
 export type MediaUsage =
