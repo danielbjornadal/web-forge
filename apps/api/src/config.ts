@@ -129,6 +129,32 @@ const domainList = z
     return list;
   });
 
+const slugList = z
+  .string()
+  .default("")
+  .transform((value, ctx) => {
+    const list: string[] = [];
+    for (const part of value.split(",").map((s) => s.trim().toLowerCase())) {
+      if (part === "") continue;
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(part)) {
+        ctx.addIssue({ code: "custom", message: `Not a slug: ${part}` });
+        return z.NEVER;
+      }
+      list.push(part);
+    }
+    return list;
+  });
+
+/** The label right below `sitesHost` of each hostname under it: `forge` of `forge.bjornadal.no`. */
+function labelsUnder(sitesHost: string, hostnames: readonly (string | undefined)[]): string[] {
+  const suffix = `.${sitesHost}`;
+  return hostnames.flatMap((hostname) => {
+    if (!hostname?.endsWith(suffix)) return [];
+    const label = hostname.slice(0, -suffix.length).split(".").pop();
+    return label ? [label] : [];
+  });
+}
+
 const schema = z
   .object({
     LOG_LEVEL: env.logLevel(),
@@ -153,6 +179,7 @@ const schema = z
     MEDIA_FETCH_ALLOW_PRIVATE: env.boolean(false),
     STUDIO_URL: httpUrl().default("http://localhost:5173"),
     SITES_BASE_URL: httpUrl().default("http://localhost:3200"),
+    SITES_RESERVED_SLUGS: slugList,
     MCP_PUBLIC_URL: httpUrl().optional(),
     MCP_ALLOWED_HOSTS: hostList,
     SCREENSHOT_URL: httpUrl().default("http://localhost:3400"),
@@ -265,6 +292,19 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     },
     auth,
     sitesBaseUrl: trimSlashes(c.SITES_BASE_URL),
+    sites: {
+      reservedSlugs: [
+        ...new Set([
+          ...c.SITES_RESERVED_SLUGS,
+          ...labelsUnder(new URL(c.SITES_BASE_URL).hostname, [
+            new URL(studioUrl).hostname,
+            new URL(previewBaseUrl).hostname,
+            new URL(mcpPublicUrl).hostname,
+            c.CLOUDFLARE_CNAME_TARGET,
+          ]),
+        ]),
+      ],
+    },
     domains: {
       reservedDomains: [
         ...new Set([

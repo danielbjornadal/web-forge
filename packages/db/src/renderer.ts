@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import type { Database } from "./client";
 import { domains, sites, snapshots } from "./schema";
 
+export { previewHostLabel } from "./tokens";
+
 /**
  * Every query the renderer runs. The renderer's database role is granted
  * SELECT on exactly these tables and columns, and nothing else:
@@ -57,18 +59,6 @@ export async function findSiteBySlug(db: Database, slug: string): Promise<Render
 /** The site's current status and published snapshot, by id. */
 export async function findSiteById(db: Database, id: string): Promise<RendererSite | null> {
   const [row] = await db.select(siteColumns).from(sites).where(eq(sites.id, id)).limit(1);
-  return row ?? null;
-}
-
-export async function findSiteByPreviewToken(
-  db: Database,
-  token: string,
-): Promise<RendererSite | null> {
-  const [row] = await db
-    .select(siteColumns)
-    .from(sites)
-    .where(eq(sites.previewToken, token))
-    .limit(1);
   return row ?? null;
 }
 

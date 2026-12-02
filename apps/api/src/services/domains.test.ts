@@ -7,11 +7,11 @@ import {
   keyPrincipal,
   seedSite,
   seedWorkspace,
+  testApiConfig,
   testServices,
   userPrincipal,
 } from "../../test/support";
 import type { Principal } from "../auth/principal";
-import { loadApiConfig } from "../config";
 import { AppError } from "../errors";
 import type { CustomHostname, CustomHostnames } from "./cloudflare";
 import type { ServiceDeps } from "./deps";
@@ -88,18 +88,7 @@ const cloudflare = fakeCloudflare();
 /** TXT records by name, as the fake resolver answers them. */
 const txt = new Map<string, string[][]>();
 
-const { reservedDomains } = loadApiConfig({
-  DATABASE_URL: "postgres://forge:forge@localhost:5432/forge",
-  S3_ENDPOINT: "http://localhost:9000",
-  S3_ACCESS_KEY_ID: "key",
-  S3_SECRET_ACCESS_KEY: "secret",
-  S3_BUCKET: "bucket",
-  PREVIEW_SIGNING_SECRET: "p".repeat(32),
-  SESSION_SECRET: "s".repeat(32),
-  FORMS_INTERNAL_TOKEN: "f".repeat(32),
-  FORMS_IP_SALT: "i".repeat(32),
-  SMTP_URL: "smtp://localhost:25",
-  MAIL_FROM: "Web Forge <no-reply@example.com>",
+const { reservedDomains } = testApiConfig({
   SITES_BASE_URL: "https://sites.test",
   STUDIO_URL: "https://studio.webforge.test",
   DOMAINS_RESERVED: "reserved.test",

@@ -7,9 +7,11 @@ import {
   keyPrincipal,
   seedSite,
   seedWorkspace,
+  testApiConfig,
   testServices,
 } from "../../test/support";
 import type { Principal } from "../auth/principal";
+import { AppError } from "../errors";
 import type { ServiceDeps } from "./deps";
 import { addSection, listPages } from "./pages";
 import { createSite, getSite, updateSiteSettings } from "./sites";
@@ -64,4 +66,30 @@ it("stores the home page's title and description given when the site is created"
       description: "Klipp og farge i sentrum.",
     },
   ]);
+});
+
+it.each([
+  { name: "a built-in reserved slug", input: { name: "Post", slug: "mail" }, outcome: "conflict" },
+  {
+    name: "a slug of SITES_RESERVED_SLUGS",
+    input: { name: "K", slug: "kript" },
+    outcome: "conflict",
+  },
+  {
+    name: "the label of the preview host",
+    input: { name: "Forhåndsvisning", slug: "preview" },
+    outcome: "conflict",
+  },
+  { name: "a business named after a reserved slug", input: { name: "Mail" }, outcome: "mail-2" },
+])("creating a site with $name: $outcome", async ({ input, outcome }) => {
+  const { sites: siteSettings } = testApiConfig({
+    SITES_BASE_URL: "https://sites.test",
+    PREVIEW_BASE_URL: "https://preview.sites.test",
+    SITES_RESERVED_SLUGS: "kript",
+  });
+  const result = await createSite({ ...deps, sites: siteSettings }, principal, input).then(
+    (site) => site.slug,
+    (error: unknown) => (error instanceof AppError ? error.code : error),
+  );
+  expect(result).toBe(outcome);
 });

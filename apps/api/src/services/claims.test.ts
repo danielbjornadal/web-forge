@@ -15,6 +15,7 @@ import { AppError } from "../errors";
 import { createClaimLink, listClaimLinks, redeemClaim, revokeClaimLinks } from "./claims";
 import type { ServiceDeps } from "./deps";
 import { hashLinkToken } from "./ids";
+import { getSite } from "./sites";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let deps: ServiceDeps;
@@ -165,13 +166,16 @@ it.each<RedeemRow>([
 
   const [site] = await db.select().from(sites).where(eq(sites.id, siteId));
   const members = await db.select().from(siteMembers).where(eq(siteMembers.siteId, siteId));
+  const { hostLabel } = await getSite(deps, principal, siteId);
   if (outcome === "redeemed") {
     expect(site).toMatchObject({ status: "claimed", claimedAt: expect.any(Date) });
+    expect(hostLabel).toBe(site?.slug);
     expect(members.map((m) => m.role)).toEqual(["owner"]);
     const links = await listClaimLinks(deps, principal, siteId);
     expect(links.map((l) => l.status)).toEqual(["used"]);
   } else {
     expect(site?.status).toBe("draft");
+    expect(hostLabel).toBe(`${site?.slug}-${site?.previewToken}`);
     expect(members.filter((m) => m.role === "owner")).toEqual([]);
   }
 });

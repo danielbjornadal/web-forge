@@ -3,16 +3,14 @@ import {
   findPrimaryHostname,
   findSiteByHostname,
   findSiteById,
-  findSiteByPreviewToken,
   findSiteBySlug,
   loadSnapshotDocument,
+  previewHostLabel,
 } from "@forge/db/renderer";
 import type { SiteDocument } from "@forge/schema";
 import { SizedLruCache, TtlCache } from "../cache";
 import type { DocumentSource, HostResolver, ResolvedHost } from "../sources";
 
-/** A preview token: 32 characters of lowercase base32, as `newPreviewToken` makes them. */
-const previewTokenLabel = /^[a-z2-7]{32}$/;
 const slugLabel = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
@@ -27,7 +25,6 @@ type HostMapping = { siteId: string; via: Exclude<ResolvedHost["via"], "domain">
 export type HostQueries = {
   findSiteByHostname: typeof findSiteByHostname;
   findSiteById: typeof findSiteById;
-  findSiteByPreviewToken: typeof findSiteByPreviewToken;
   findSiteBySlug: typeof findSiteBySlug;
   findPrimaryHostname: typeof findPrimaryHostname;
 };
@@ -35,18 +32,18 @@ export type HostQueries = {
 const dbQueries: HostQueries = {
   findSiteByHostname,
   findSiteById,
-  findSiteByPreviewToken,
   findSiteBySlug,
   findPrimaryHostname,
 };
 
 /**
- * Resolves a hostname in order: an active domain, `<preview token>.<sitesDomain>`,
- * and, when `slugHosts` is set (development), `<slug>.<sitesDomain>`. A domain is
- * looked up on every request, so a domain removed or moved to another site stops
- * serving the old one at once; for the other hostnames only the site id is cached.
- * The site's status and published snapshot are read on every request, so a publish or
- * an archive shows on the next one.
+ * Resolves a hostname in order: an active domain, `<slug>-<preview token>.<sitesDomain>`,
+ * and `<slug>.<sitesDomain>` of a claimed site (of any site when `slugHosts` is set, in
+ * development). A slug with the wrong token answers as an unknown hostname does, so a
+ * site nobody has claimed cannot be found by its name. A domain is looked up on every request, so a domain removed or
+ * moved to another site stops serving the old one at once; for the other hostnames only
+ * the site id is cached. The site's status and published snapshot are read on every
+ * request, so a publish, a claim or an archive shows on the next one.
  */
 export function createDbHostResolver(
   db: Database,
@@ -56,27 +53,22 @@ export function createDbHostResolver(
   const hosts = new TtlCache<HostMapping | null>(HOST_TTL_MS, 10_000);
   const primaries = new TtlCache<string | null>(HOST_TTL_MS, 10_000);
   const suffix = `.${options.sitesDomain}`;
-  const {
-    findSiteByHostname,
-    findSiteById,
-    findSiteByPreviewToken,
-    findSiteBySlug,
-    findPrimaryHostname,
-  } = queries;
+  const { findSiteByHostname, findSiteById, findSiteBySlug, findPrimaryHostname } = queries;
+
+  const servesSlug = (site: ResolvedHost["site"]) => site.status === "claimed" || options.slugHosts;
 
   async function lookup(hostname: string): Promise<ResolvedHost | null> {
     const domain = await findSiteByHostname(db, hostname);
     if (domain) return { site: domain.site, via: "domain" };
     if (!hostname.endsWith(suffix)) return null;
     const label = hostname.slice(0, -suffix.length);
-    if (previewTokenLabel.test(label)) {
-      const site = await findSiteByPreviewToken(db, label);
-      if (site) return { site, via: "preview-token" };
-    }
-    if (options.slugHosts && slugLabel.test(label)) {
-      const site = await findSiteBySlug(db, label);
-      if (site) return { site, via: "slug" };
-    }
+    if (!slugLabel.test(label)) return null;
+    const cut = label.lastIndexOf("-");
+    const unclaimed = cut > 0 ? await findSiteBySlug(db, label.slice(0, cut)) : null;
+    if (unclaimed && previewHostLabel(unclaimed) === label)
+      return { site: unclaimed, via: "preview-token" };
+    const site = await findSiteBySlug(db, label);
+    if (site && servesSlug(site)) return { site, via: "slug" };
     return null;
   }
 
@@ -86,7 +78,7 @@ export function createDbHostResolver(
       if (cached === null) return null;
       if (cached) {
         const site = await findSiteById(db, cached.siteId);
-        if (site) return { site, via: cached.via };
+        if (site && (cached.via !== "slug" || servesSlug(site))) return { site, via: cached.via };
       }
       const resolved = await lookup(hostname);
       if (!resolved) hosts.set(hostname, null);

@@ -23,12 +23,12 @@ export function osloTime(iso: string): string {
   return `${parts.day}.${parts.month}.${parts.year} ${parts.hour}:${parts.minute} (Norwegian time)`;
 }
 
-/** Where an unclaimed site is served: `<preview token>.<host of SITES_BASE_URL>`. */
-export function siteAddress(site: Pick<SiteView, "previewToken">, sitesBaseUrl: string) {
+/** Where a site is served under the sites domain: `<host label>.<host of SITES_BASE_URL>`. */
+export function siteAddress(site: Pick<SiteView, "hostLabel">, sitesBaseUrl: string) {
   const base = new URL(sitesBaseUrl);
-  const hostname = `${site.previewToken}.${base.hostname}`;
+  const hostname = `${site.hostLabel}.${base.hostname}`;
   const port = base.port ? `:${base.port}` : "";
-  return { previewHostname: hostname, siteUrl: `${base.protocol}//${hostname}${port}/` };
+  return { hostname, siteUrl: `${base.protocol}//${hostname}${port}/` };
 }
 
 export function siteSummary(site: SiteView) {

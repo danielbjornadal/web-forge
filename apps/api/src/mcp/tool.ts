@@ -15,7 +15,7 @@ import type { ScreenshotSettings } from "./screenshot";
 export type McpOptions = {
   /** Hostnames the `Host` and `Origin` headers of an MCP request may name. */
   allowedHosts: string[];
-  /** The renderer's address for sites; an unclaimed site answers on `<preview token>.<host>`. */
+  /** The renderer's address for sites; a site without a domain of its own answers on `<host label>.<host>`. */
   sitesBaseUrl: string;
   /** The screenshot service; `forge_screenshot_page` exists only when it is configured. */
   screenshot: ScreenshotSettings | null;

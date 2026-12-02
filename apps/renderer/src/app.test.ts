@@ -56,7 +56,7 @@ const site = (id: string, status: RendererSite["status"]): RendererSite => ({
   id,
   slug: id,
   status,
-  previewToken: "abcdefghijklmnopqrstuvwxyz234567",
+  previewToken: "abcd2345",
   publishedSnapshotId: `${id}-snapshot`,
 });
 
@@ -70,21 +70,22 @@ const hostTable: Record<string, ResolvedHost> = {
     [...fontSites.keys()].map((id) => [`${id}.test`, { site: site(id, "claimed"), via: "domain" }]),
   ),
   "bakeri.no": { site: site("claimed", "claimed"), via: "domain" },
-  "abcdefghijklmnopqrstuvwxyz234567.sites.test": {
+  "draft-abcd2345.sites.test": {
     site: site("draft", "draft"),
     via: "preview-token",
   },
   "closed.no": { site: site("archived", "archived"), via: "domain" },
   "www.bakerietnordnes.no": { site: site("with-primary", "claimed"), via: "domain" },
   "bakerietnordnes.no": { site: site("with-primary", "claimed"), via: "domain" },
-  "claimedtokenaaaaaaaaaaaaaaaaaaaa.sites.test": {
+  "with-primary-abcd2345.sites.test": {
     site: site("with-primary", "claimed"),
     via: "preview-token",
   },
-  "drafttokenaaaaaaaaaaaaaaaaaaaaaa.sites.test": {
+  "draft-with-primary-abcd2345.sites.test": {
     site: site("draft-with-primary", "draft"),
     via: "preview-token",
   },
+  "nilsen-abcd2345.sites.test": { site: site("nilsen", "claimed"), via: "preview-token" },
 };
 
 const primaries: Record<string, string> = {
@@ -141,6 +142,7 @@ const app = createApp({
   },
   readiness: {},
   previewHost: "preview.test",
+  sitesDomain: "sites.test",
   studioOrigin: "http://studio.test",
   https: true,
   now: () => new Date("2026-11-26T12:00:00Z"),
@@ -178,7 +180,7 @@ it.each<[string, string, string, number, Check?]>([
   ],
   [
     "the published page of an unclaimed site on its preview hostname",
-    "abcdefghijklmnopqrstuvwxyz234567.sites.test",
+    "draft-abcd2345.sites.test",
     "/",
     200,
     (r) => expect(r.headers.get("x-robots-tag")).toContain("noindex"),
@@ -325,14 +327,21 @@ it.each<[string, string, string, number, Check?]>([
   ],
   [
     "the preview-token hostname of a claimed site with a primary domain",
-    "claimedtokenaaaaaaaaaaaaaaaaaaaa.sites.test",
+    "with-primary-abcd2345.sites.test",
     "/",
     301,
     (r) => expect(r.headers.get("location")).toBe("https://www.bakerietnordnes.no/"),
   ],
   [
+    "the preview-token hostname of a claimed site without a primary domain",
+    "nilsen-abcd2345.sites.test",
+    "/om-oss?ref=1",
+    301,
+    (r) => expect(r.headers.get("location")).toBe("https://nilsen.sites.test/om-oss?ref=1"),
+  ],
+  [
     "the preview-token hostname of an unclaimed site with a primary domain",
-    "drafttokenaaaaaaaaaaaaaaaaaaaaaa.sites.test",
+    "draft-with-primary-abcd2345.sites.test",
     "/",
     200,
     (r) => expect(r.headers.get("x-robots-tag")).toContain("noindex"),

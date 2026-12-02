@@ -29,6 +29,7 @@ const services: ServiceDeps = {
   logger,
   clock: systemClock,
   templates: knownTemplates,
+  sites: config.sites,
   preview: config.preview,
   studio: config.studio,
   media: config.media,

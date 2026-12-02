@@ -94,8 +94,8 @@ export const sites = pgTable(
     name: text("name").notNull(),
     settings: jsonb("settings").$type<SiteSettings>().notNull(),
     status: text("status", { enum: siteStatuses }).notNull().default("draft"),
-    /** Random, unguessable token in the preview hostname of an unclaimed site. */
-    previewToken: text("preview_token").notNull().unique(),
+    /** Random token in the hostname of an unclaimed site, `<slug>-<preview token>`. */
+    previewToken: text("preview_token").notNull(),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     /** One of the site's own snapshots. */
     publishedSnapshotId: uuid("published_snapshot_id"),

@@ -19,9 +19,14 @@ function base32(bytes: Uint8Array): string {
   return out;
 }
 
-/** A 160-bit random token for a site's preview hostname: 32 lowercase characters. */
+/** A 40-bit random token for the hostname of a site nobody has claimed: 8 lowercase characters. */
 export function newPreviewToken(): string {
-  return base32(randomBytes(20));
+  return base32(randomBytes(5));
+}
+
+/** The first label of the hostname a site nobody has claimed answers on: `<slug>-<preview token>`. */
+export function previewHostLabel(site: { slug: string; previewToken: string }): string {
+  return `${site.slug}-${site.previewToken}`;
 }
 
 /** A 160-bit random token a customer publishes in DNS to prove a domain is theirs: 32 lowercase characters. */

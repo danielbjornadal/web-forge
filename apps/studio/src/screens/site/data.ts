@@ -80,8 +80,8 @@ export function sectionTypeInfo(
 }
 
 /** The address of a live site, from `VITE_SITE_URL_TEMPLATE`; none when it is not set. */
-export function liveSiteUrl(site: Pick<SiteView, "previewToken" | "slug">): string | null {
+export function liveSiteUrl(site: Pick<SiteView, "hostLabel">): string | null {
   const template = import.meta.env.VITE_SITE_URL_TEMPLATE;
   if (!template) return null;
-  return template.replace("{previewToken}", site.previewToken).replace("{slug}", site.slug);
+  return template.replace("{hostLabel}", site.hostLabel);
 }

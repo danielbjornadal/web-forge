@@ -37,6 +37,8 @@ export type AppDeps = {
   readiness: Record<string, ReadinessCheck>;
   /** Hostname of draft previews: `/_preview/<token>/…`. */
   previewHost: string;
+  /** Domain of the hostnames of sites without a primary domain; a claimed site's own is `<slug>.<sitesDomain>`. */
+  sitesDomain: string;
   /** Origin allowed to frame previews. */
   studioOrigin: string;
   /** Canonical and social addresses use https instead of the request's scheme. */
@@ -248,13 +250,16 @@ export function createApp(deps: AppDeps) {
     if (site.status === "archived") return errorResponse(410);
 
     const primary = await deps.hosts.primaryHostname(site.id);
+    const canonical =
+      primary ??
+      (site.status === "claimed" && via !== "domain" ? `${site.slug}.${deps.sitesDomain}` : null);
     const scheme = deps.https ? "https:" : url.protocol;
     const port = deps.https ? "" : (/:\d{1,5}$/.exec(host.host)?.[0] ?? "");
-    const origin = primary ? `${scheme}//${primary}${port}` : `${scheme}//${host.host}`;
+    const origin = canonical ? `${scheme}//${canonical}${port}` : `${scheme}//${host.host}`;
     if (
       !formPost &&
-      primary &&
-      primary !== host.hostname &&
+      canonical &&
+      canonical !== host.hostname &&
       (via === "domain" || site.status === "claimed")
     )
       return new Response(null, {

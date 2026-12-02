@@ -3,11 +3,11 @@ import type { RendererSite } from "@forge/db/renderer";
 import { expect, it } from "vitest";
 import { createDbHostResolver, type HostQueries } from "./db";
 
-const site = (id: string): RendererSite => ({
+const site = (id: string, status: RendererSite["status"] = "claimed"): RendererSite => ({
   id,
   slug: id,
-  status: "claimed",
-  previewToken: `${id}-token`,
+  status,
+  previewToken: "k7m2xq4d",
   publishedSnapshotId: null,
 });
 
@@ -22,7 +22,6 @@ it.each<[string, string | null]>([
       return id ? { site: site(id), kind: "custom", isPrimary: false } : null;
     },
     findSiteById: async (_db, id) => site(id),
-    findSiteByPreviewToken: async () => null,
     findSiteBySlug: async () => null,
     findPrimaryHostname: async () => null,
   };
@@ -36,4 +35,35 @@ it.each<[string, string | null]>([
   if (after) active.set("www.bakeri.no", after);
   else active.delete("www.bakeri.no");
   expect((await hosts.resolve("www.bakeri.no"))?.site.id ?? null).toBe(after);
+});
+
+const bySlug = new Map(
+  [site("nilsen-elektro", "draft"), site("husfred", "claimed"), site("stengt", "archived")].map(
+    (s) => [s.slug, s],
+  ),
+);
+
+it.each<[string, string, string | null]>([
+  ["an unclaimed site with its token", "nilsen-elektro-k7m2xq4d", "nilsen-elektro:preview-token"],
+  ["an unclaimed site with another token", "nilsen-elektro-aaaaaaaa", null],
+  ["an unclaimed site by its slug alone", "nilsen-elektro", null],
+  ["a claimed site with its token", "husfred-k7m2xq4d", "husfred:preview-token"],
+  ["a claimed site by its slug", "husfred", "husfred:slug"],
+  ["an archived site by its slug", "stengt", null],
+  ["an unknown slug", "ukjent-k7m2xq4d", null],
+])("%s (%s) resolves to %s", async (_name, label, expected) => {
+  const queries: HostQueries = {
+    findSiteByHostname: async () => null,
+    findSiteById: async (_db, id) => bySlug.get(id) ?? null,
+    findSiteBySlug: async (_db, slug) => bySlug.get(slug) ?? null,
+    findPrimaryHostname: async () => null,
+  };
+  const hosts = createDbHostResolver(
+    {} as Database,
+    { sitesDomain: "sites.test", slugHosts: false },
+    queries,
+  );
+
+  const resolved = await hosts.resolve(`${label}.sites.test`);
+  expect(resolved ? `${resolved.site.id}:${resolved.via}` : null).toBe(expected);
 });

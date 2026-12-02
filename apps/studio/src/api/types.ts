@@ -27,7 +27,8 @@ export type SiteView = {
   settings: SiteSettings;
   draftRevision: number;
   publishedSnapshotId: string | null;
-  previewToken: string;
+  /** The first label of the site's hostname under the sites domain: the slug once claimed, `<slug>-<preview token>` before. */
+  hostLabel: string;
   claimedAt: string | null;
   createdAt: string;
   updatedAt: string;

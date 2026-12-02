@@ -22,9 +22,9 @@ A development build (`npm run dev`) shows a development sign-in form under the G
 
 ### Configuration
 
-| Variable                 | Default                                                      | Value                                                                                                                                                           |
-| ------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_SITE_URL_TEMPLATE` | `http://{previewToken}.localhost:3200` in `.env.development` | Address of a live site for the View site links; `{previewToken}` and `{slug}` are filled in from the site. Without it the Studio shows no link to the live site |
+| Variable                 | Default                                                   | Value                                                                                                                                                                                                        |
+| ------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `VITE_SITE_URL_TEMPLATE` | `http://{hostLabel}.localhost:3200` in `.env.development` | Address of a live site for the View site links; `{hostLabel}` is filled in from the site: `<slug>-<preview token>` until it is claimed, its slug after. Without it the Studio shows no link to the live site |
 
 Vite reads it at build time from `apps/studio/.env*` or the environment, so set it before `npm run build`.
 

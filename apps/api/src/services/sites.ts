@@ -6,6 +6,7 @@ import {
   newPreviewToken,
   or,
   pages,
+  previewHostLabel,
   type Site,
   siteMembers,
   sites,
@@ -32,7 +33,7 @@ import { pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 import { releaseSiteDomains } from "./domains";
 import { touchDraft } from "./draft";
-import { newSectionId, slugify } from "./ids";
+import { builtInReservedSlugs, newSectionId, slugify } from "./ids";
 
 export type SiteView = {
   id: string;
@@ -44,8 +45,11 @@ export type SiteView = {
   settings: SiteSettings;
   draftRevision: number;
   publishedSnapshotId: string | null;
-  /** The unguessable label of the site's preview hostname while nobody has claimed it. */
-  previewToken: string;
+  /**
+   * The first label of the site's hostname under the sites domain: the slug once the
+   * site is claimed, `<slug>-<preview token>` before.
+   */
+  hostLabel: string;
   claimedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -62,7 +66,7 @@ export function siteView(row: Site): SiteView {
     settings: row.settings,
     draftRevision: row.draftRevision,
     publishedSnapshotId: row.publishedSnapshotId,
-    previewToken: row.previewToken,
+    hostLabel: row.status === "claimed" ? row.slug : previewHostLabel(row),
     claimedAt: row.claimedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -75,10 +79,15 @@ const homeTitles: Record<SiteLocale, string> = {
   "en-GB": "Home",
 };
 
+/** 63 characters of a hostname label, less `-<preview token>`. */
+const SLUG_MAX_LENGTH = 54;
+/** Room for the suffix `freeSlug` may add: `-999`, or a hyphen and 6 random characters. */
+const GENERATED_SLUG_MAX_LENGTH = SLUG_MAX_LENGTH - 7;
+
 export const createSiteInputSchema = z.strictObject({
   name: z.string().min(1).max(120),
-  /** Generated from the name when absent. */
-  slug: slugSchema.optional(),
+  /** Generated from the name when absent; room is left for `-<preview token>` in a hostname label. */
+  slug: slugSchema.max(SLUG_MAX_LENGTH).optional(),
   templateId: slugSchema.default("classic"),
   locale: z.enum(siteLocales).default("nb-NO"),
   theme: themeTokensSchema.optional(),
@@ -124,13 +133,18 @@ async function checkSettings(
   return settings;
 }
 
-async function freeSlug(tx: Tx, base: string): Promise<string> {
+function isReserved(deps: Pick<ServiceDeps, "sites">, slug: string): boolean {
+  return builtInReservedSlugs.includes(slug) || deps.sites.reservedSlugs.includes(slug);
+}
+
+async function freeSlug(deps: Pick<ServiceDeps, "sites">, tx: Tx, base: string): Promise<string> {
   const stem = base || "site";
   const rows = await tx
     .select({ slug: sites.slug })
     .from(sites)
     .where(or(eq(sites.slug, stem), like(sites.slug, `${stem}-%`)));
   const taken = new Set(rows.map((r) => r.slug));
+  if (isReserved(deps, stem)) taken.add(stem);
   if (!taken.has(stem)) return stem;
   for (let n = 2; n < 1000; n++) if (!taken.has(`${stem}-${n}`)) return `${stem}-${n}`;
   return `${stem}-${newPreviewToken().slice(0, 6)}`;
@@ -138,11 +152,16 @@ async function freeSlug(tx: Tx, base: string): Promise<string> {
 
 /** Creates a site with a home page, in the key's workspace (platform admins name one). */
 export async function createSite(
-  deps: Pick<ServiceDeps, "db" | "templates">,
+  deps: Pick<ServiceDeps, "db" | "templates" | "sites">,
   principal: Principal,
   input: CreateSiteInput,
 ): Promise<SiteView> {
   const data = createSiteInputSchema.parse(input);
+  if (data.slug && isReserved(deps, data.slug))
+    throw new AppError("conflict", `The slug ${data.slug} is reserved`, {
+      field: "slug",
+      reason: "slug_reserved",
+    });
   let workspaceId: string;
   if (principal.kind === "api_key") {
     requireScope(principal, "sites:write");
@@ -164,7 +183,8 @@ export async function createSite(
         .from(workspaces)
         .where(eq(workspaces.id, workspaceId));
       if (!workspace) throw new AppError("not_found", "Workspace not found");
-      const slug = data.slug ?? (await freeSlug(tx, slugify(data.name)));
+      const slug =
+        data.slug ?? (await freeSlug(deps, tx, slugify(data.name, GENERATED_SLUG_MAX_LENGTH)));
       const siteId = crypto.randomUUID();
       const settings = await checkSettings(deps, tx, siteId, {
         ...data.settings,

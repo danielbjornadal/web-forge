@@ -39,6 +39,11 @@ export type DomainSettings = {
   resolveTxt: (hostname: string) => Promise<string[][]>;
 };
 
+export type SiteAddressSettings = {
+  /** Slugs no site may have besides the built-in ones: `SITES_RESERVED_SLUGS` and the labels of the forge's own hostnames under the sites domain. */
+  reservedSlugs: readonly string[];
+};
+
 /**
  * What the services need. Routes, MCP tools and the Studio build one of these
  * and pass it, with the principal, to every service call.
@@ -49,6 +54,7 @@ export type ServiceDeps = {
   logger: Logger;
   clock: Clock;
   templates: TemplateRegistry;
+  sites: SiteAddressSettings;
   preview: { signingSecret: string; baseUrl: string };
   /** The Studio, where claim links lead: `<url>/claim/<token>`. */
   studio: { url: string };

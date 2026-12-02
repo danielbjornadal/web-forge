@@ -50,6 +50,13 @@
       "when": 1795733653801,
       "tag": "0006_form_mail_status",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796225173986,
+      "tag": "0007_short_preview_tokens",
+      "breakpoints": true
     }
   ]
 }

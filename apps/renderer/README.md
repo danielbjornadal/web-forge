@@ -22,26 +22,27 @@ The seeded demo site then answers on <http://demo.localhost:3200>. Browsers reso
 For a request on any host other than `PREVIEW_HOST`, the renderer finds the site in this order:
 
 1. An active row in `domains` with the hostname (custom domains and preview hostnames the API created).
-2. `<preview token>.<SITES_DOMAIN>`: the site whose preview token is the first label. This is the unguessable address of a site nobody has claimed yet.
-3. `<slug>.<SITES_DOMAIN>`, only when `RENDERER_SLUG_HOSTS=true`. It is meant for development and refused at start-up when `NODE_ENV=production`.
+2. `<slug>-<preview token>.<SITES_DOMAIN>`, such as `nilsen-elektro-k7m2xq4d.<SITES_DOMAIN>`: the site with the slug, when the last 8 characters are its preview token. This is the address of a site nobody has claimed yet: the token keeps it from being found by the business's name.
+3. `<slug>.<SITES_DOMAIN>` of a claimed site. With `RENDERER_SLUG_HOSTS=true` every site answers on its slug; that is meant for development and refused at start-up when `NODE_ENV=production`.
 
-An unknown hostname gets a plain `404` page that tells nothing about any site. An archived site answers `410`, and a site without a published snapshot `404`.
+An unknown hostname, a slug with another site's or a wrong token, and the bare slug of a site nobody has claimed get the same plain `404` page that tells nothing about any site. An archived site answers `410` on its `<slug>-<preview token>` address and `404` on its slug, and a site without a published snapshot `404`.
 
 A hostname with an active domain is looked up on every request, so a domain that is removed or moves to another site stops serving the old one at once. For the other hostnames only the site id is cached, for five seconds, and a hostname without a site is remembered as such for as long, so a new domain is served at most five seconds after it becomes active. The site's status and published snapshot are read on every request, so a publish shows on the next request. Documents are cached in memory by snapshot id, since snapshots never change, in a least-recently-used cache of `RENDERER_DOCUMENT_CACHE_MB`.
 
 A site is indexable only when it is claimed and served on a row of `domains`. Every other answer carries `X-Robots-Tag: noindex, nofollow` and `<meta name="robots">`, and its `robots.txt` disallows everything, whatever domains the site has. Canonical and social addresses and the sitemap use the site's primary domain when it has one, and the request's host otherwise; with `NODE_ENV=production` they use `https`, otherwise the request's scheme and port.
 
-### Primary domain
+### Primary domain and the claimed site's address
 
-When a site has an active primary domain, a request on another of its hostnames answers `301` to the same path and query on the primary domain, with `Cache-Control: public, max-age=3600`:
+A site's canonical host is its active primary domain, and for a claimed site without one `<slug>.<SITES_DOMAIN>`. A request on another of its hostnames answers `301` to the same path and query on the canonical host, with `Cache-Control: public, max-age=3600`:
 
-| Request host                                  | Site has a primary domain                                    |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| The primary domain                            | Served                                                       |
-| Another active custom domain of the site      | `301` to the primary domain                                  |
-| `<preview token>.<SITES_DOMAIN>` or slug host | `301` once the site is claimed; served with `noindex` before |
+| Request host                             | Site has a primary domain                                    | Claimed site without a primary domain |
+| ---------------------------------------- | ------------------------------------------------------------ | ------------------------------------- |
+| The primary domain                       | Served                                                       | –                                     |
+| Another active custom domain of the site | `301` to the primary domain                                  | Served                                |
+| `<slug>-<preview token>.<SITES_DOMAIN>`  | `301` once the site is claimed; served with `noindex` before | `301` to `<slug>.<SITES_DOMAIN>`      |
+| `<slug>.<SITES_DOMAIN>`                  | `301` to the primary domain                                  | Served                                |
 
-Without a primary domain, each active domain serves the site under its own host. An archived site answers `410` on every host. Which domain is primary is cached for five seconds.
+Without a primary domain, each active domain serves the site under its own host. An archived site answers `410` on every host but its slug. Which domain is primary is cached for five seconds.
 
 ## Routes
 
@@ -139,30 +140,30 @@ The renderer hosts the theme fonts itself; fonts are never loaded from a third-p
 
 The renderer validates its variables at start-up and exits with a list of every one that is missing or invalid. An empty value counts as unset.
 
-| Variable                      | Default                                                                | Value                                                                                                               |
-| ----------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                    | `development`                                                          | `development`, `test` or `production`; production makes canonical addresses `https` and refuses slug hostnames      |
-| `LOG_LEVEL`                   | `info`                                                                 | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                      |
-| `RENDERER_HOST`               | `0.0.0.0`                                                              | Interface to listen on                                                                                              |
-| `RENDERER_PORT`               | `3200`                                                                 | Port to listen on                                                                                                   |
-| `DATABASE_URL`                | required                                                               | Postgres URL of the renderer's read-only role                                                                       |
-| `S3_ENDPOINT`                 | required                                                               | URL of the S3 API                                                                                                   |
-| `S3_REGION`                   | `us-east-1`                                                            | Region                                                                                                              |
-| `S3_ACCESS_KEY_ID`            | required                                                               | Access key                                                                                                          |
-| `S3_SECRET_ACCESS_KEY`        | required                                                               | Secret key                                                                                                          |
-| `S3_BUCKET`                   | required                                                               | The media bucket                                                                                                    |
-| `S3_FORCE_PATH_STYLE`         | `true`                                                                 | `true`, `false`, `1` or `0`                                                                                         |
-| `SITES_DOMAIN`                | `localhost`                                                            | Domain under which preview-token and slug hostnames live                                                            |
-| `PREVIEW_HOST`                | `preview.localhost`                                                    | Hostname of draft previews                                                                                          |
-| `RENDERER_SLUG_HOSTS`         | `false`                                                                | Serve `<slug>.<SITES_DOMAIN>`; development only                                                                     |
-| `API_INTERNAL_URL`            | `http://localhost:3100`                                                | Address of the content API for draft documents and contact form posts                                               |
-| `STUDIO_ORIGIN`               | `http://localhost:5173`                                                | Origin allowed to frame previews                                                                                    |
-| `RENDERER_DOCUMENT_CACHE_MB`  | `64`                                                                   | Size of the in-memory cache of published documents                                                                  |
-| `RENDERER_PREVIEW_TIMEOUT_MS` | `15000`                                                                | How long the renderer waits for a draft document, 1000–120000; longer than the API's 8 seconds of preview rendering |
-| `FORMS_SIGNING_SECRET`        | required                                                               | Signs the time stamp of every contact form, at least 32 characters; only the renderer holds it                      |
-| `FORMS_INTERNAL_TOKEN`        | required                                                               | Bearer token of the API's `/internal` routes, at least 32 characters; the same value as the API's                   |
-| `TURNSTILE_SITE_KEY`          | unset                                                                  | Cloudflare Turnstile site key; set, contact forms show the widget                                                   |
-| `RENDERER_TRUSTED_PROXIES`    | `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | Comma-separated CIDRs or addresses of the proxies whose `X-Real-IP` names the visitor of a contact form post        |
+| Variable                      | Default                                                                | Value                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                    | `development`                                                          | `development`, `test` or `production`; production makes canonical addresses `https` and refuses `RENDERER_SLUG_HOSTS` |
+| `LOG_LEVEL`                   | `info`                                                                 | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                        |
+| `RENDERER_HOST`               | `0.0.0.0`                                                              | Interface to listen on                                                                                                |
+| `RENDERER_PORT`               | `3200`                                                                 | Port to listen on                                                                                                     |
+| `DATABASE_URL`                | required                                                               | Postgres URL of the renderer's read-only role                                                                         |
+| `S3_ENDPOINT`                 | required                                                               | URL of the S3 API                                                                                                     |
+| `S3_REGION`                   | `us-east-1`                                                            | Region                                                                                                                |
+| `S3_ACCESS_KEY_ID`            | required                                                               | Access key                                                                                                            |
+| `S3_SECRET_ACCESS_KEY`        | required                                                               | Secret key                                                                                                            |
+| `S3_BUCKET`                   | required                                                               | The media bucket                                                                                                      |
+| `S3_FORCE_PATH_STYLE`         | `true`                                                                 | `true`, `false`, `1` or `0`                                                                                           |
+| `SITES_DOMAIN`                | `localhost`                                                            | Domain of the `<slug>-<preview token>` and `<slug>` hostnames of sites                                                |
+| `PREVIEW_HOST`                | `preview.localhost`                                                    | Hostname of draft previews                                                                                            |
+| `RENDERER_SLUG_HOSTS`         | `false`                                                                | Serve `<slug>.<SITES_DOMAIN>` of sites nobody has claimed too; development only                                       |
+| `API_INTERNAL_URL`            | `http://localhost:3100`                                                | Address of the content API for draft documents and contact form posts                                                 |
+| `STUDIO_ORIGIN`               | `http://localhost:5173`                                                | Origin allowed to frame previews                                                                                      |
+| `RENDERER_DOCUMENT_CACHE_MB`  | `64`                                                                   | Size of the in-memory cache of published documents                                                                    |
+| `RENDERER_PREVIEW_TIMEOUT_MS` | `15000`                                                                | How long the renderer waits for a draft document, 1000–120000; longer than the API's 8 seconds of preview rendering   |
+| `FORMS_SIGNING_SECRET`        | required                                                               | Signs the time stamp of every contact form, at least 32 characters; only the renderer holds it                        |
+| `FORMS_INTERNAL_TOKEN`        | required                                                               | Bearer token of the API's `/internal` routes, at least 32 characters; the same value as the API's                     |
+| `TURNSTILE_SITE_KEY`          | unset                                                                  | Cloudflare Turnstile site key; set, contact forms show the widget                                                     |
+| `RENDERER_TRUSTED_PROXIES`    | `127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | Comma-separated CIDRs or addresses of the proxies whose `X-Real-IP` names the visitor of a contact form post          |
 
 With `NODE_ENV=production`, `FORMS_SIGNING_SECRET` and `FORMS_INTERNAL_TOKEN` containing `change-me`, as the placeholders in `.env.example` do, are refused at start-up. Generate each with `openssl rand -hex 32`.
 

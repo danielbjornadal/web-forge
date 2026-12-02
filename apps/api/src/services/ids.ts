@@ -46,6 +46,51 @@ export function newSectionId(): string {
   return id;
 }
 
+/**
+ * Slugs no site may have: a claimed site answers on `<slug>.<sites domain>`, so these
+ * names of common services stay free for the domain's own hostnames.
+ */
+export const builtInReservedSlugs: readonly string[] = [
+  "admin",
+  "api",
+  "app",
+  "assets",
+  "auth",
+  "autoconfig",
+  "autodiscover",
+  "blog",
+  "cdn",
+  "customers",
+  "dashboard",
+  "dev",
+  "docs",
+  "fallback",
+  "forge",
+  "ftp",
+  "help",
+  "imap",
+  "login",
+  "mail",
+  "mcp",
+  "mx",
+  "ns1",
+  "ns2",
+  "pop",
+  "portal",
+  "preview",
+  "smtp",
+  "sso",
+  "staging",
+  "static",
+  "status",
+  "studio",
+  "support",
+  "test",
+  "vpn",
+  "webmail",
+  "www",
+];
+
 /** A slug from a name: Norwegian letters spelled out, accents dropped, other characters as hyphens. */
 export function slugify(name: string, maxLength = 50): string {
   const slug = name

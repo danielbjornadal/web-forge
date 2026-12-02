@@ -6,7 +6,7 @@ export type { RendererSite };
 /** How a request's hostname led to its site. */
 export type ResolvedHost = {
   site: RendererSite;
-  /** `domain`: an active row in `domains`; `preview-token`: `<token>.<sites domain>`; `slug`: `<slug>.<sites domain>`. */
+  /** `domain`: an active row in `domains`; `preview-token`: `<slug>-<token>.<sites domain>`; `slug`: `<slug>.<sites domain>`. */
   via: "domain" | "preview-token" | "slug";
 };
 

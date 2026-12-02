@@ -14,6 +14,7 @@ import { vi } from "vitest";
 import type { Principal, Scope } from "../src/auth/principal";
 import { createSession, SESSION_COOKIE } from "../src/auth/sessions";
 import type { AuthSettings } from "../src/auth/settings";
+import { loadApiConfig } from "../src/config";
 import { createRenderCache } from "../src/services/custom-render";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
 import { memoryMediaStorage } from "../src/services/media/storage";
@@ -43,6 +44,24 @@ export function apiTestDatabaseUrl(): string {
 export const testSigningSecret = "test-preview-signing-secret-0123456789abcdef";
 
 export const testStudioOrigin = "http://studio.localhost:5173";
+
+/** The API's settings from the variables it requires and `vars`, the way `main.ts` loads them. */
+export function testApiConfig(vars: Record<string, string> = {}) {
+  return loadApiConfig({
+    DATABASE_URL: "postgres://forge:forge@localhost:5432/forge",
+    S3_ENDPOINT: "http://localhost:9000",
+    S3_ACCESS_KEY_ID: "key",
+    S3_SECRET_ACCESS_KEY: "secret",
+    S3_BUCKET: "bucket",
+    PREVIEW_SIGNING_SECRET: "p".repeat(32),
+    SESSION_SECRET: "s".repeat(32),
+    FORMS_INTERNAL_TOKEN: "f".repeat(32),
+    FORMS_IP_SALT: "i".repeat(32),
+    SMTP_URL: "smtp://localhost:25",
+    MAIL_FROM: "Web Forge <no-reply@example.com>",
+    ...vars,
+  });
+}
 
 /** Sign-in settings for tests: sessions without Google, unless a test passes its own. */
 export function testAuth(overrides: Partial<AuthSettings> = {}): AuthSettings {
@@ -85,6 +104,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     logger: pino({ level: "silent" }),
     clock: { now: () => new Date() },
     templates: knownTemplates,
+    sites: { reservedSlugs: [] },
     preview: { signingSecret: testSigningSecret, baseUrl: "http://preview.localhost:3200" },
     studio: { url: testStudioOrigin },
     media: {

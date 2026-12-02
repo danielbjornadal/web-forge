@@ -52,6 +52,7 @@ const app = createApp({
     storage: (signal) => checkBucket(s3, config.s3.bucket, signal),
   },
   previewHost: config.previewHost,
+  sitesDomain: config.sitesDomain,
   studioOrigin: config.studioOrigin,
   https: config.nodeEnv === "production",
   forms: {

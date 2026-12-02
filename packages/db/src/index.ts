@@ -22,4 +22,4 @@ export { createDb, type Database, type DbHandle, pingDatabase } from "./client";
 export { loadDbConfig } from "./config";
 export { migrationsFolder, runMigrations } from "./migrate";
 export * from "./schema";
-export { newPreviewToken, newVerificationToken } from "./tokens";
+export { newPreviewToken, newVerificationToken, previewHostLabel } from "./tokens";
