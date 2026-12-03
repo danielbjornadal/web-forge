@@ -7,12 +7,12 @@ export type SiteListEntry = {
   name: string;
   slug: string;
   status: SiteStatus;
-  /** The person's role on the site; null for a platform admin who is not a member. */
-  role: SiteRole | null;
+  /** The person's roles on the site; null for a platform admin who is not a member. */
+  roles: SiteRole[] | null;
 };
 
 /**
- * The sites on the person's front page: every site for a platform admin, with their role
+ * The sites on the person's front page: every site for a platform admin, with their roles
  * where they are a member, and the sites they are a member of for everyone else.
  */
 export function useSiteList(me: Me | undefined) {
@@ -24,13 +24,13 @@ export function useSiteList(me: Me | undefined) {
   });
   if (!me) return { sites: [] as SiteListEntry[], isPending: true, isError: false };
   if (!isPlatformAdmin) return { sites: me.sites, isPending: false, isError: false };
-  const roles = new Map(me.sites.map((s) => [s.id, s.role]));
+  const roles = new Map(me.sites.map((s) => [s.id, s.roles]));
   const sites: SiteListEntry[] = (all.data ?? []).map((s) => ({
     id: s.id,
     name: s.name,
     slug: s.slug,
     status: s.status,
-    role: roles.get(s.id) ?? null,
+    roles: roles.get(s.id) ?? null,
   }));
   return { sites, isPending: all.isPending, isError: all.isError };
 }

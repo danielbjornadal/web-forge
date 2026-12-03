@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { type ComponentType, lazy, Suspense, useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { type ComponentType, lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
 import { isApiError } from "./api/client";
 import { RequireAuth } from "./auth/session";
 import { I18nProvider, useI18n } from "./i18n";
 import { ClaimScreen, InviteScreen, NotFoundScreen, SignInScreen } from "./screens/public";
-import { SiteLayout } from "./screens/site/site-layout";
+import { RequireAction, SiteLayout, SiteStart } from "./screens/site/site-layout";
+import { siteScreens } from "./screens/site/site-screens";
 import { SitesScreen } from "./screens/sites";
 import { Spinner } from "./ui/misc";
 import { ToastProvider } from "./ui/toast";
@@ -30,6 +31,13 @@ const DataSourcesScreen = screen(
   () => import("./screens/site/data-sources-screen"),
   "DataSourcesScreen",
 );
+
+/** The screen of `path` of `siteScreens`, for someone whose roles allow its action. */
+function guarded(path: string, element: ReactNode) {
+  const action = siteScreens.find((s) => s.path === path)?.action;
+  if (!action) throw new Error(`No site screen ${path}`);
+  return <RequireAction action={action}>{element}</RequireAction>;
+}
 
 function newQueryClient() {
   return new QueryClient({
@@ -70,19 +78,19 @@ function Shell() {
               </RequireAuth>
             }
           >
-            <Route index element={<Navigate to="edit" replace />} />
-            <Route path="edit" element={<EditorScreen />} />
-            <Route path="edit/:pageId" element={<EditorScreen />} />
-            <Route path="pages" element={<PagesScreen />} />
-            <Route path="media" element={<MediaScreen />} />
-            <Route path="collections" element={<CollectionsScreen />} />
-            <Route path="data-sources" element={<DataSourcesScreen />} />
-            <Route path="design" element={<DesignScreen />} />
-            <Route path="settings" element={<SettingsScreen />} />
-            <Route path="publish" element={<PublishScreen />} />
-            <Route path="inbox" element={<InboxScreen />} />
-            <Route path="members" element={<MembersScreen />} />
-            <Route path="domains" element={<DomainsScreen />} />
+            <Route index element={<SiteStart />} />
+            <Route path="edit" element={guarded("edit", <EditorScreen />)} />
+            <Route path="edit/:pageId" element={guarded("edit", <EditorScreen />)} />
+            <Route path="pages" element={guarded("pages", <PagesScreen />)} />
+            <Route path="media" element={guarded("media", <MediaScreen />)} />
+            <Route path="collections" element={guarded("collections", <CollectionsScreen />)} />
+            <Route path="data-sources" element={guarded("data-sources", <DataSourcesScreen />)} />
+            <Route path="design" element={guarded("design", <DesignScreen />)} />
+            <Route path="settings" element={guarded("settings", <SettingsScreen />)} />
+            <Route path="publish" element={guarded("publish", <PublishScreen />)} />
+            <Route path="inbox" element={guarded("inbox", <InboxScreen />)} />
+            <Route path="members" element={guarded("members", <MembersScreen />)} />
+            <Route path="domains" element={guarded("domains", <DomainsScreen />)} />
           </Route>
           <Route path="*" element={<NotFoundScreen />} />
         </Routes>

@@ -17,6 +17,7 @@ import type {
   PageSummary,
   PageView,
   PreviewLink,
+  SiteDetails,
   SiteRole,
   SiteView,
   SnapshotSummary,
@@ -42,7 +43,7 @@ export const api = {
     request<{ siteId: string }>(`/v1/invites/${enc(token)}/accept`, { method: "POST", body: {} }),
 
   listSites: () => request<{ sites: SiteView[] }>("/v1/sites").then((r) => r.sites),
-  getSite: (siteId: string) => request<{ site: SiteView }>(site(siteId)).then((r) => r.site),
+  getSite: (siteId: string) => request<{ site: SiteDetails }>(site(siteId)).then((r) => r.site),
   updateSettings: (siteId: string, draftRevision: number, settings: Record<string, unknown>) =>
     request<{ site: SiteView }>(`${site(siteId)}/settings`, {
       method: "PATCH",
@@ -251,15 +252,18 @@ export const api = {
 
   listMembers: (siteId: string) =>
     request<{ members: Member[]; invites: Invite[] }>(`${site(siteId)}/members`),
-  invite: (siteId: string, email: string, role: SiteRole) =>
+  invite: (siteId: string, email: string, roles: SiteRole[]) =>
     request<{ url: string; expiresAt: string }>(`${site(siteId)}/invites`, {
       method: "POST",
-      body: { email, role },
+      body: { email, roles },
     }),
   revokeInvite: (siteId: string, inviteId: string) =>
     request<void>(`${site(siteId)}/invites/${enc(inviteId)}`, { method: "DELETE" }),
-  changeRole: (siteId: string, userId: string, role: SiteRole) =>
-    request<unknown>(`${site(siteId)}/members/${enc(userId)}`, { method: "PATCH", body: { role } }),
+  changeRoles: (siteId: string, userId: string, roles: SiteRole[]) =>
+    request<unknown>(`${site(siteId)}/members/${enc(userId)}`, {
+      method: "PATCH",
+      body: { roles },
+    }),
   removeMember: (siteId: string, userId: string) =>
     request<void>(`${site(siteId)}/members/${enc(userId)}`, { method: "DELETE" }),
 

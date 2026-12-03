@@ -5,6 +5,7 @@ export const scopes = [
   "publish",
   "content:read",
   "workspace:admin",
+  "bookings",
 ] as const;
 
 export type Scope = (typeof scopes)[number];
@@ -14,8 +15,23 @@ export type Principal =
   | { kind: "api_key"; keyId: string; workspaceId: string; scopes: Scope[]; siteId: string | null }
   | { kind: "user"; userId: string; email: string; isPlatformAdmin: boolean };
 
-/** What a principal wants to do with a site. */
-export type SiteAction = "read" | "write" | "media" | "publish" | "manage_members";
+/**
+ * What a principal wants to do with a site: `inbox` is marking and deleting contact form
+ * messages, `bookings` is handling bookings and customers, `bookings_setup` is changing
+ * services, employees and booking rules.
+ */
+export const siteActions = [
+  "read",
+  "write",
+  "media",
+  "publish",
+  "manage_members",
+  "inbox",
+  "bookings",
+  "bookings_setup",
+] as const;
+
+export type SiteAction = (typeof siteActions)[number];
 
 /** The scope an API key needs for each site action. */
 export const scopeForAction: Record<SiteAction, Scope> = {
@@ -24,6 +40,9 @@ export const scopeForAction: Record<SiteAction, Scope> = {
   media: "media:write",
   publish: "publish",
   manage_members: "workspace:admin",
+  inbox: "sites:write",
+  bookings: "bookings",
+  bookings_setup: "sites:write",
 };
 
 /** Whom the audit log and snapshots name for an action: a principal, or the system (CLI, jobs). */

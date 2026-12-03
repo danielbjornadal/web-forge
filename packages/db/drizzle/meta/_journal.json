@@ -64,6 +64,13 @@
       "when": 1796310195105,
       "tag": "0008_data_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796331885417,
+      "tag": "0009_member_roles",
+      "breakpoints": true
     }
   ]
 }

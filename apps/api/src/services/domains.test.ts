@@ -129,8 +129,8 @@ async function seedClaimedSite(claimed = true) {
   const ownerId = await seedPerson();
   const editorId = await seedPerson();
   await db.insert(siteMembers).values([
-    { siteId, userId: ownerId, role: "owner" },
-    { siteId, userId: editorId, role: "editor" },
+    { siteId, userId: ownerId, roles: ["owner"] },
+    { siteId, userId: editorId, roles: ["editor"] },
   ]);
   return {
     siteId,

@@ -1,39 +1,26 @@
 import type { ReactNode } from "react";
-import { NavLink, Outlet, useParams } from "react-router";
-import { useMe } from "../../auth/session";
+import { Navigate, NavLink, Outlet, useParams } from "react-router";
+import type { SiteAction } from "../../api/types";
 import { UserMenu } from "../../auth/user-menu";
 import { useI18n } from "../../i18n";
 import { cx } from "../../ui/cx";
 import { Icon, Notice, Spinner } from "../../ui/misc";
 import { liveSiteUrl, useSite } from "./data";
 import { useUnreadCount } from "./inbox-data";
+import { allowedScreens, startScreen } from "./site-screens";
 
 export function SiteLayout() {
   const { siteId = "" } = useParams();
   const { t } = useI18n();
   const site = useSite(siteId);
   const unread = useUnreadCount(siteId).data ?? 0;
-  const me = useMe();
-  const role = me.data?.sites.find((s) => s.id === siteId)?.role;
-  const canManage = role === "owner" || me.data?.isPlatformAdmin;
   const base = `/sites/${encodeURIComponent(siteId)}`;
-  const links: { to: string; label: string; badge?: number }[] = [
-    { to: `${base}/edit`, label: t.nav.editor },
-    { to: `${base}/pages`, label: t.nav.pages },
-    { to: `${base}/media`, label: t.nav.media },
-    { to: `${base}/collections`, label: t.nav.collections },
-    { to: `${base}/data-sources`, label: t.nav.dataSources },
-    { to: `${base}/design`, label: t.nav.design },
-    { to: `${base}/settings`, label: t.nav.settings },
-    { to: `${base}/publish`, label: t.nav.publish },
-    { to: `${base}/inbox`, label: t.nav.inbox, badge: unread },
-    ...(canManage
-      ? [
-          { to: `${base}/members`, label: t.nav.members },
-          { to: `${base}/domains`, label: t.nav.domains },
-        ]
-      : []),
-  ];
+  const badges: Record<string, number> = { inbox: unread };
+  const links = allowedScreens(site.data?.actions ?? []).map((screen) => ({
+    to: `${base}/${screen.path}`,
+    label: screen.label(t),
+    badge: badges[screen.path],
+  }));
   const url = site.data ? liveSiteUrl(site.data) : null;
   return (
     <div className="flex h-full flex-col">
@@ -104,6 +91,34 @@ export function SiteLayout() {
       </div>
     </div>
   );
+}
+
+/** Opens the first screen of the site the signed-in person may use. */
+export function SiteStart() {
+  const { siteId = "" } = useParams();
+  const { t } = useI18n();
+  const path = startScreen(useSite(siteId).data?.actions ?? []);
+  if (!path)
+    return (
+      <Notice tone="warn" className="m-6">
+        {t.site.notAllowed}
+      </Notice>
+    );
+  return <Navigate to={path} replace />;
+}
+
+/** Shows `children` only to someone whose roles allow `action` on the site. */
+export function RequireAction({ action, children }: { action: SiteAction; children: ReactNode }) {
+  const { siteId = "" } = useParams();
+  const { t } = useI18n();
+  const actions = useSite(siteId).data?.actions ?? [];
+  if (!actions.includes(action))
+    return (
+      <Notice tone="warn" className="m-6">
+        {t.site.notAllowed}
+      </Notice>
+    );
+  return children;
 }
 
 /** A screen of a site with the usual width and spacing. */

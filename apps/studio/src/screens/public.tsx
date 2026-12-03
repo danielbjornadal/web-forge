@@ -124,7 +124,7 @@ export function ClaimScreen() {
     onSuccess: async ({ siteId }) => {
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       await queryClient.invalidateQueries({ queryKey: ["sites"] });
-      navigate(`/sites/${encodeURIComponent(siteId)}/edit`);
+      navigate(`/sites/${encodeURIComponent(siteId)}`);
     },
   });
   const here = `/claim/${encodeURIComponent(token)}`;
@@ -186,7 +186,7 @@ export function InviteScreen() {
     onSuccess: async ({ siteId }) => {
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       await queryClient.invalidateQueries({ queryKey: ["sites"] });
-      navigate(`/sites/${encodeURIComponent(siteId)}/edit`);
+      navigate(`/sites/${encodeURIComponent(siteId)}`);
     },
   });
   const here = `/invite/${encodeURIComponent(token)}`;
@@ -206,7 +206,10 @@ export function InviteScreen() {
         ) : (
           <div className="space-y-4">
             <p>
-              {t.handover.inviteIntro(invite.data.site.name, t.members.roles[invite.data.role])}
+              {t.handover.inviteIntro(
+                invite.data.site.name,
+                t.members.roleList(invite.data.roles.map((r) => t.members.roles[r])),
+              )}
             </p>
             <p className="text-sm text-ink-soft">
               {t.handover.validUntil(formatDateTime(invite.data.expiresAt, locale))}

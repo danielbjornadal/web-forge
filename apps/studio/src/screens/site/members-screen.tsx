@@ -8,12 +8,51 @@ import { useI18n } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
-import { FieldShell, Input, Select, useFieldId } from "../../ui/field";
+import { Checkbox, FieldShell, Input, useFieldId } from "../../ui/field";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
 import { SiteScreen } from "./site-layout";
 
-const roles: SiteRole[] = ["owner", "editor"];
+const roles: SiteRole[] = ["owner", "editor", "staff"];
+
+/** `value` with `role` added or taken out, in the order of `roles`. */
+function toggled(value: SiteRole[], role: SiteRole, on: boolean): SiteRole[] {
+  return roles.filter((r) => (r === role ? on : value.includes(r)));
+}
+
+/** A checkbox per role; the last role left cannot be unticked. */
+function RolePicker({
+  value,
+  onChange,
+  name,
+  withHelp,
+}: {
+  value: SiteRole[];
+  onChange: (roles: SiteRole[]) => void;
+  name?: string;
+  withHelp?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className={withHelp ? "space-y-2" : "flex flex-wrap gap-x-4 gap-y-1"}>
+      {roles.map((role) => {
+        const checked = value.includes(role);
+        return (
+          <div key={role}>
+            <Checkbox
+              label={t.members.roles[role]}
+              aria-label={name ? t.members.roleOf(t.members.roles[role], name) : undefined}
+              checked={checked}
+              disabled={checked && value.length === 1}
+              onChange={(e) => onChange(toggled(value, role, e.target.checked))}
+            />
+            {withHelp && <p className="ml-6 text-xs text-ink-soft">{t.members.roleHelp[role]}</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function InviteDialog({
   siteId,
@@ -27,9 +66,8 @@ function InviteDialog({
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const emailId = useFieldId();
-  const roleId = useFieldId();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<SiteRole>("editor");
+  const [chosen, setChosen] = useState<SiteRole[]>(["editor"]);
   const [result, setResult] = useState<{ url: string; expiresAt: string } | null>(null);
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -43,7 +81,7 @@ function InviteDialog({
   const send = async () => {
     setError(undefined);
     try {
-      setResult(await api.invite(siteId, email.trim(), role));
+      setResult(await api.invite(siteId, email.trim(), chosen));
       await queryClient.invalidateQueries({ queryKey: ["members", siteId] });
     } catch (e) {
       setError(isApiError(e, "validation_failed") ? t.errors.email : t.common.somethingWrong);
@@ -110,15 +148,10 @@ function InviteDialog({
               onChange={(e) => setEmail(e.target.value)}
             />
           </FieldShell>
-          <FieldShell id={roleId} label={t.members.role} help={t.members.roleHelp[role]}>
-            <Select id={roleId} value={role} onChange={(e) => setRole(e.target.value as SiteRole)}>
-              {roles.map((r) => (
-                <option key={r} value={r}>
-                  {t.members.roles[r]}
-                </option>
-              ))}
-            </Select>
-          </FieldShell>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">{t.members.rolesLabel}</legend>
+            <RolePicker value={chosen} onChange={setChosen} withHelp />
+          </fieldset>
         </form>
       )}
     </Dialog>
@@ -140,9 +173,9 @@ export function MembersScreen() {
   const navigate = useNavigate();
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["members", siteId] });
 
-  const changeRole = async (member: Member, role: SiteRole) => {
+  const changeRoles = async (member: Member, next: SiteRole[]) => {
     try {
-      await api.changeRole(siteId, member.userId, role);
+      await api.changeRoles(siteId, member.userId, next);
       await refresh();
     } catch (error) {
       toast.show({
@@ -213,18 +246,11 @@ export function MembersScreen() {
                       </p>
                       <p className="truncate text-xs text-ink-soft">{member.email}</p>
                     </div>
-                    <Select
-                      aria-label={t.members.roleOf(member.name || member.email)}
-                      value={member.role}
-                      className="h-9 w-36"
-                      onChange={(e) => void changeRole(member, e.target.value as SiteRole)}
-                    >
-                      {roles.map((r) => (
-                        <option key={r} value={r}>
-                          {t.members.roles[r]}
-                        </option>
-                      ))}
-                    </Select>
+                    <RolePicker
+                      value={member.roles}
+                      name={member.name || member.email}
+                      onChange={(next) => void changeRoles(member, next)}
+                    />
                     <IconButton
                       label={t.members.remove(member.name || member.email)}
                       onClick={() => setRemoving(member)}
@@ -245,7 +271,7 @@ export function MembersScreen() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm">{invite.email}</p>
                       <p className="text-xs text-ink-soft">
-                        {t.members.roles[invite.role]} ·{" "}
+                        {t.members.roleList(invite.roles.map((r) => t.members.roles[r]))} ·{" "}
                         {t.members.expires(formatDateTime(invite.expiresAt, locale))}
                       </p>
                     </div>

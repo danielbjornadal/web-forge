@@ -149,7 +149,7 @@ it.each<RedeemRow>([
   {
     name: "a link to a site where the person is an editor",
     arrange: async (siteId) => {
-      await db.insert(siteMembers).values({ siteId, userId: personId, role: "editor" });
+      await db.insert(siteMembers).values({ siteId, userId: personId, roles: ["editor"] });
       return newLink(siteId);
     },
     outcome: "redeemed",
@@ -170,13 +170,13 @@ it.each<RedeemRow>([
   if (outcome === "redeemed") {
     expect(site).toMatchObject({ status: "claimed", claimedAt: expect.any(Date) });
     expect(hostLabel).toBe(site?.slug);
-    expect(members.map((m) => m.role)).toEqual(["owner"]);
+    expect(members.map((m) => m.roles[0])).toEqual(["owner"]);
     const links = await listClaimLinks(deps, principal, siteId);
     expect(links.map((l) => l.status)).toEqual(["used"]);
   } else {
     expect(site?.status).toBe("draft");
     expect(hostLabel).toBe(`${site?.slug}-${site?.previewToken}`);
-    expect(members.filter((m) => m.role === "owner")).toEqual([]);
+    expect(members.filter((m) => m.roles.includes("owner"))).toEqual([]);
   }
 });
 

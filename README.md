@@ -106,6 +106,7 @@ Every `/v1` route takes `Authorization: Bearer <key>` or a Studio session (see [
 | `publish`         | Publishing and rolling back                                                                       |
 | `content:read`    | The read API only: published content, no drafts                                                   |
 | `workspace:admin` | Archiving a site, creating claim links, managing custom domains                                   |
+| `bookings`        | Handling bookings and customers                                                                   |
 
 A key without the scope an action needs answers `403 forbidden` with `details.reason` `missing_scope` and `details.scope`. A key created with `--site <siteId>` is limited to that site: it lists and reaches only that site and cannot create sites. An archived site allows reading only; every other action answers `403 forbidden` with `details.reason` `site_archived`.
 
@@ -216,7 +217,7 @@ The [renderer](apps/renderer/README.md#contact-forms) receives the posts on the 
 5. **Stores the submission** with status `new`: the values, the page path and section id, an HMAC-SHA256 of the visitor's address with `FORMS_IP_SALT` (32 hex digits) and the user agent (300 characters at most).
 6. **E-mails it**, once the site is claimed, through `SMTP_URL` from `MAIL_FROM` to the form's recipient, as plain text and HTML, with the submitter's e-mail as `Reply-To` and the time in Norwegian time (`26.11.2026 kl. 14:30`). The subject is `Ny melding fra nettsiden: <site name>`, or `New message from your website: <site name>` for an `en-GB` site. A failed e-mail keeps the submission, with `mailStatus` `failed`. A site nobody has claimed yet, or a form without a recipient, gives `skipped`: the owner reads those messages in the inbox after [claiming the site](#claim-links-and-invitations).
 
-**Inbox.** The routes under `/v1/sites/:siteId/form-submissions` take a session or a key like the rest of `/v1`: reading needs `sites:read` (any member), changing the status and deleting `sites:write` (owners and editors). A submission is `{ id, createdAt, pagePath, sectionId, status, data, mailStatus }`, with `data` holding `name`, `email`, `phone`, `message` and `consent` as filled in; a `skipped` submission adds `mailSkippedReason` (`site_unclaimed` or `no_recipient`); platform admins also get `ipHash` and `userAgent` from `GET …/:submissionId`. The list answers `{ items, total }` newest first, `GET` and `PATCH` (body `{ status }`, one of `new`, `read` and `spam`) answer `{ submission }`, and `DELETE` answers `204`. The audit log records status changes and deletions with the submission's id only.
+**Inbox.** The routes under `/v1/sites/:siteId/form-submissions` take a session or a key like the rest of `/v1`: reading needs `sites:read` (any member), changing the status and deleting `sites:write` for keys and the role `owner`, `editor` or `staff` for people. A submission is `{ id, createdAt, pagePath, sectionId, status, data, mailStatus }`, with `data` holding `name`, `email`, `phone`, `message` and `consent` as filled in; a `skipped` submission adds `mailSkippedReason` (`site_unclaimed` or `no_recipient`); platform admins also get `ipHash` and `userAgent` from `GET …/:submissionId`. The list answers `{ items, total }` newest first, `GET` and `PATCH` (body `{ status }`, one of `new`, `read` and `spam`) answer `{ submission }`, and `DELETE` answers `204`. The audit log records status changes and deletions with the submission's id only.
 
 **Retention and privacy.** Submissions older than `FORMS_RETENTION_DAYS` are deleted once a day by the API, one process at a time across replicas, and by [`purge-form-submissions`](#the-forge-cli). Logs carry the ids of submissions and sites, never what was sent, an e-mail address or a visitor's address.
 
@@ -334,34 +335,37 @@ The [Studio](apps/studio/README.md) is where people edit the sites they are memb
 
 ### Roles
 
+A member of a site holds one or more roles and may do what any of them allows:
+
 | Who            | May                                                                                                                   |
 | -------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `editor`       | Read and edit the site, upload and change media, publish and roll back                                                |
-| `owner`        | What an editor may, and manage members, invitations and custom domains, and archive the site                          |
+| `editor`       | Read and edit the site, upload and change media, publish and roll back, handle the inbox and set up booking           |
+| `staff`        | Read the site, handle the inbox, and handle bookings and customers                                                    |
+| `owner`        | Everything an editor and staff may, and manage members, invitations and custom domains, and archive the site          |
 | Platform admin | Everything on every site, list every site, and create sites in a workspace named by `workspaceId` in `POST /v1/sites` |
 
-Platform admins are the people whose sign-in address is in `PLATFORM_ADMIN_EMAILS` (any case), checked on every request, so it applies to existing sessions too. To anyone else, a site they are not a member of answers `404 not_found`, and an action their role does not allow `403 forbidden` with `details.reason` `role`. A site always keeps at least one owner. Keys reach the member routes with `workspace:admin`; the routes for the signed-in person (`/v1/me`, `/v1/claims/*`, `/v1/invites/*`) refuse keys with `403 forbidden` and `details.reason` `people_only`.
+Platform admins are the people whose sign-in address is in `PLATFORM_ADMIN_EMAILS` (any case), checked on every request, so it applies to existing sessions too. To anyone else, a site they are not a member of answers `404 not_found`, and an action their roles do not allow `403 forbidden` with `details.reason` `role` and `details.roles`. `GET /v1/sites/:siteId` answers the site with `actions`, the actions the caller's roles or a key's scopes allow: `read`, `write`, `media`, `publish`, `manage_members`, `inbox`, `bookings` and `bookings_setup`. An archived site allows reading only, whatever `actions` holds. A site always keeps at least one owner. Keys reach the member routes with `workspace:admin`; the routes for the signed-in person (`/v1/me`, `/v1/claims/*`, `/v1/invites/*`) refuse keys with `403 forbidden` and `details.reason` `people_only`.
 
 ### Claim links and invitations
 
 **Claim links** hand a site an agent built to the business owner. An agent creates one with the MCP tool `forge_create_claim_link` (with `workspace:admin`), an operator with [`create-claim-link`](#the-forge-cli). The link is `<STUDIO_URL>/claim/<token>`; it works once, expires after `ttlDays` (1–30, default 14), and with an `email` only for the person signed in with that address. Creating a link stops the site's older unused links. Redeeming it makes the signed-in person an owner, marks a draft site as claimed and stops the site's other unused links.
 
-**Invitations** add members. An owner invites an address as `owner` or `editor`; the invitation is `<STUDIO_URL>/invite/<token>`, works once, for 14 days, and only for the person signed in with that address. Inviting the address again revokes its open invitation. Accepting gives the invited role; an owner stays an owner.
+**Invitations** add members. An owner invites an address with one or more of the roles `owner`, `editor` and `staff`; the invitation is `<STUDIO_URL>/invite/<token>`, works once, for 14 days, and only for the person signed in with that address. Inviting the address again revokes its open invitation. Accepting adds the invited roles to the ones the person holds.
 
 ### Studio routes
 
-| Route                                        | Answers                                                                                                        |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, role, status }] }`         |
-| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                               |
-| `POST /v1/claims/:token/redeem`              | `{ siteId }`                                                                                                   |
-| `GET /v1/invites/:token`                     | `{ site: { id, name }, role, expiresAt, emailMatches }`                                                        |
-| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                   |
-| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, role, isYou }], invites: [{ id, email, role, expiresAt }] }`, owners first |
-| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ role }`; answers `{ member }`                                                                          |
-| `DELETE /v1/sites/:siteId/members/:userId`   | `204`                                                                                                          |
-| `POST /v1/sites/:siteId/invites`             | Body `{ email, role }`; answers `201` with `{ url, expiresAt }`                                                |
-| `DELETE /v1/sites/:siteId/invites/:inviteId` | `204`                                                                                                          |
+| Route                                        | Answers                                                                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, roles, status }] }`          |
+| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                 |
+| `POST /v1/claims/:token/redeem`              | `{ siteId }`                                                                                                     |
+| `GET /v1/invites/:token`                     | `{ site: { id, name }, roles, expiresAt, emailMatches }`                                                         |
+| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                     |
+| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, roles, isYou }], invites: [{ id, email, roles, expiresAt }] }`, owners first |
+| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ roles }`, which replaces the member's roles; answers `{ member }`                                        |
+| `DELETE /v1/sites/:siteId/members/:userId`   | `204`                                                                                                            |
+| `POST /v1/sites/:siteId/invites`             | Body `{ email, roles }`; answers `201` with `{ url, expiresAt }`                                                 |
+| `DELETE /v1/sites/:siteId/invites/:inviteId` | `204`                                                                                                            |
 
 The errors of these routes, besides `401 unauthorized` without a valid session:
 

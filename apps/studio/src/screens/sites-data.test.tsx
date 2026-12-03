@@ -8,7 +8,13 @@ import { useSiteList } from "./sites-data";
 
 vi.mock("../api/endpoints", () => ({ api: { listSites: vi.fn() } }));
 
-const member = { id: "site-a", name: "Bakeri", slug: "bakeri", role: "owner", status: "claimed" };
+const member = {
+  id: "site-a",
+  name: "Bakeri",
+  slug: "bakeri",
+  roles: ["owner"],
+  status: "claimed",
+};
 const everySite = [
   { id: "site-a", name: "Bakeri", slug: "bakeri", status: "claimed" },
   { id: "site-b", name: "Frisør", slug: "frisor", status: "draft" },
@@ -19,15 +25,15 @@ it.each([
     who: "a platform admin",
     isPlatformAdmin: true,
     expected: [
-      { id: "site-a", role: "owner" },
-      { id: "site-b", role: null },
+      { id: "site-a", roles: ["owner"] },
+      { id: "site-b", roles: null },
     ],
     listCalls: 1,
   },
   {
     who: "a member",
     isPlatformAdmin: false,
-    expected: [{ id: "site-a", role: "owner" }],
+    expected: [{ id: "site-a", roles: ["owner"] }],
     listCalls: 0,
   },
 ])("lists the sites $who may edit", async ({ isPlatformAdmin, expected, listCalls }) => {
@@ -40,6 +46,6 @@ it.each([
   const { result } = renderHook(() => useSiteList(me), { wrapper });
 
   await waitFor(() => expect(result.current.isPending).toBe(false));
-  expect(result.current.sites.map(({ id, role }) => ({ id, role }))).toEqual(expected);
+  expect(result.current.sites.map(({ id, roles }) => ({ id, roles }))).toEqual(expected);
   expect(api.listSites).toHaveBeenCalledTimes(listCalls);
 });

@@ -45,7 +45,7 @@ When the API serves the Studio, `STUDIO_URL` on the API and `STUDIO_ORIGIN` on t
 | `/sign-in`                    | Sign in with Google, and the development sign-in form in development builds                                                                                                                                                              |
 | `/claim/<token>`              | Takes over a site from a claim link                                                                                                                                                                                                      |
 | `/invite/<token>`             | Accepts an invitation to a site                                                                                                                                                                                                          |
-| `/`                           | The signed-in person's sites, with their status and last publish; platform administrators see every site, with their role where they are a member                                                                                        |
+| `/`                           | The signed-in person's sites, with their status and last publish; platform administrators see every site, with their roles where they are a member                                                                                       |
 | `/sites/<id>/edit[/<pageId>]` | The editor: a page's sections, the header and footer, and the preview at desktop or mobile width                                                                                                                                         |
 | `/sites/<id>/pages`           | Adds, renames, reorders and deletes pages; address, search description and `noindex` per page                                                                                                                                            |
 | `/sites/<id>/media`           | The media library: upload, fetch from an address, descriptions, file names, deletion of files nothing uses                                                                                                                               |
@@ -55,10 +55,10 @@ When the API serves the Studio, `STUDIO_URL` on the API and `STUDIO_ORIGIN` on t
 | `/sites/<id>/settings`        | Site name and language, business details, social profiles, opening hours with exceptions, search and sharing, redirects                                                                                                                  |
 | `/sites/<id>/publish`         | Publish, and the published versions with a rollback to any of them                                                                                                                                                                       |
 | `/sites/<id>/inbox`           | Messages from the site's contact forms, newest first, 25 at a time: read, mark unread or spam, delete. Opening a new message marks it read; the navigation shows how many are new, and warns in a message that was not e-mailed, and why |
-| `/sites/<id>/members`         | People: members, their roles and invitations; owners and platform administrators only                                                                                                                                                    |
+| `/sites/<id>/members`         | People: members with a checkbox per role, and invitations with the roles they give; owners and platform administrators only                                                                                                              |
 | `/sites/<id>/domains`         | The site's address and its own domains: adding one, the DNS records to create with a short guide, status, check now, the primary domain, removal; owners and platform administrators only                                                |
 
-Roles are `owner` and `editor`. An archived site shows a notice and takes no changes. A visitor who is not signed in, on a claim or invitation link too, is sent to sign in first and comes back to the page afterwards. The editor opens a field from `?section=<sectionId|header|footer>&field=<path>`, which the lists of things to fix link to.
+A member holds one or more of the roles `owner`, `editor` and `staff` (see [Roles](../../README.md#roles)). `GET /v1/sites/:siteId` answers the actions they allow, and the navigation shows only the screens whose action is among them: building screens need `write` (Media `media`, Publish `publish`), Messages `inbox`, People and Domains `manage_members`. A site opens on the first screen shown, and a screen opened by address that the roles do not allow shows a notice. An archived site shows a notice and takes no changes. A visitor who is not signed in, on a claim or invitation link too, is sent to sign in first and comes back to the page afterwards. The editor opens a field from `?section=<sectionId|header|footer>&field=<path>`, which the lists of things to fix link to.
 
 ## How editing works
 
@@ -101,22 +101,22 @@ It uses these [content routes](../../README.md#content-api) under `/v1/sites/:si
 
 Besides them, the Studio calls:
 
-| Request                                      | Answer                                                                                                           |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, role, status }] }`, or `401` |
-| `GET /v1/sites`                              | `{ sites: [site] }`, newest first: every site, for platform administrators only                                  |
-| `GET /auth/google/start?returnTo=<path>`     | Full-page navigation; the API signs in with Google and redirects back to `returnTo` with a session cookie        |
-| `GET /auth/dev-login?email=&name=&returnTo=` | Development only: the same, without Google                                                                       |
-| `POST /auth/logout`                          | `204`                                                                                                            |
-| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                 |
-| `POST /v1/claims/:token/redeem`              | `{ siteId }`; errors `claim_expired`, `claim_used`, `claim_email_mismatch`, `not_found`                          |
-| `GET /v1/invites/:token`                     | `{ site: { id, name }, role, expiresAt, emailMatches }`                                                          |
-| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                     |
-| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, role, isYou }], invites: [{ id, email, role, expiresAt }] }` (owners only)   |
-| `POST /v1/sites/:siteId/invites`             | Body `{ email, role }`; answers `{ url, expiresAt }`                                                             |
-| `DELETE /v1/sites/:siteId/invites/:id`       | Withdraws an invitation                                                                                          |
-| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ role }`                                                                                                  |
-| `DELETE /v1/sites/:siteId/members/:userId`   | Removes a member; `409 last_owner` for the last owner                                                            |
+| Request                                      | Answer                                                                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, roles, status }] }`, or `401` |
+| `GET /v1/sites`                              | `{ sites: [site] }`, newest first: every site, for platform administrators only                                   |
+| `GET /auth/google/start?returnTo=<path>`     | Full-page navigation; the API signs in with Google and redirects back to `returnTo` with a session cookie         |
+| `GET /auth/dev-login?email=&name=&returnTo=` | Development only: the same, without Google                                                                        |
+| `POST /auth/logout`                          | `204`                                                                                                             |
+| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                  |
+| `POST /v1/claims/:token/redeem`              | `{ siteId }`; errors `claim_expired`, `claim_used`, `claim_email_mismatch`, `not_found`                           |
+| `GET /v1/invites/:token`                     | `{ site: { id, name }, roles, expiresAt, emailMatches }`                                                          |
+| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                      |
+| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, roles, isYou }], invites: [{ id, email, roles, expiresAt }] }` (owners only)  |
+| `POST /v1/sites/:siteId/invites`             | Body `{ email, roles }`; answers `{ url, expiresAt }`                                                             |
+| `DELETE /v1/sites/:siteId/invites/:id`       | Withdraws an invitation                                                                                           |
+| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ roles }`                                                                                                  |
+| `DELETE /v1/sites/:siteId/members/:userId`   | Removes a member; `409 last_owner` for the last owner                                                             |
 
 ## Structure
 
@@ -137,4 +137,4 @@ Besides them, the Studio calls:
 npx vitest run --project studio
 ```
 
-runs in jsdom: the generated forms for each field kind, rich text conversion, the conflict handling of page sessions and of the header and footer store, preview message origins, the theme contrast check, the count of new messages after one is marked read, and the messages shown for the API's refusals of a new domain.
+runs in jsdom: the generated forms for each field kind, rich text conversion, the conflict handling of page sessions and of the header and footer store, preview message origins, the theme contrast check, the count of new messages after one is marked read, the screens each set of actions shows, and the messages shown for the API's refusals of a new domain.

@@ -238,7 +238,7 @@ export async function redeemClaim(
       .update(claimLinks)
       .set({ usedAt: now, usedBy: person.userId })
       .where(eq(claimLinks.id, link.id));
-    const previousRole = await grantMembership(tx, site.id, person.userId, "owner");
+    const previousRoles = await grantMembership(tx, site.id, person.userId, ["owner"]);
     const claimed = await tx
       .update(sites)
       .set({ status: "claimed", claimedAt: now })
@@ -252,7 +252,7 @@ export async function redeemClaim(
       action: "claim_link.redeem",
       details: {
         claimLinkId: link.id,
-        previousRole,
+        previousRoles,
         siteClaimed: claimed.length > 0,
         revoked,
       },

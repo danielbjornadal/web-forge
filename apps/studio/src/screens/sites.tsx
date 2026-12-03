@@ -31,7 +31,9 @@ function SiteCard({ site }: { site: SiteListEntry }) {
         <div className="min-w-0">
           <h2 className="truncate text-lg font-semibold">{site.name}</h2>
           <p className="text-sm text-ink-soft">
-            {site.role ? t.members.roles[site.role] : t.sites.adminAccess}
+            {site.roles
+              ? t.members.roleList(site.roles.map((r) => t.members.roles[r]))
+              : t.sites.adminAccess}
           </p>
         </div>
         <Badge tone={statusTone[site.status]}>{t.sites.status[site.status]}</Badge>
@@ -45,10 +47,10 @@ function SiteCard({ site }: { site: SiteListEntry }) {
       </p>
       <div className="mt-auto flex flex-wrap gap-2 pt-2">
         <Link
-          to={`/sites/${encodeURIComponent(site.id)}/edit`}
+          to={`/sites/${encodeURIComponent(site.id)}`}
           className="inline-flex h-10 items-center rounded-md bg-brand px-4 text-sm font-medium text-white hover:bg-brand-strong"
         >
-          {t.sites.edit}
+          {t.sites.open}
         </Link>
         {url && (
           <a

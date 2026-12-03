@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../../api/endpoints";
 import type { DomainRecord, DomainStatus, DomainView } from "../../api/types";
-import { useMe } from "../../auth/session";
 import { useI18n } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
@@ -232,9 +231,7 @@ export function DomainsScreen() {
   const queryClient = useQueryClient();
   const site = useSite(siteId);
   const domains = useDomains(siteId);
-  const me = useMe();
-  const role = me.data?.sites.find((s) => s.id === siteId)?.role;
-  const canManage = role === "owner" || me.data?.isPlatformAdmin === true;
+  const canManage = site.data?.actions.includes("manage_members") === true;
   const [removing, setRemoving] = useState<DomainView | null>(null);
   const address = site.data ? liveSiteUrl(site.data) : null;
 

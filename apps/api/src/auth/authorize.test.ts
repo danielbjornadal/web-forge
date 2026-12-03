@@ -10,7 +10,7 @@ import {
 } from "../../test/support";
 import { AppError } from "../errors";
 import { authorizeContentRead, authorizeSite } from "./authorize";
-import { type Principal, type SiteAction, scopeForAction, scopes } from "./principal";
+import { type Principal, type SiteAction, scopeForAction, scopes, siteActions } from "./principal";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 
@@ -23,6 +23,8 @@ const ids = {
   siteB: "",
   owner: "",
   editor: "",
+  staff: "",
+  editorStaff: "",
   outsider: "",
 };
 
@@ -38,7 +40,7 @@ beforeAll(async () => {
   const people = await db
     .insert(users)
     .values(
-      ["owner", "editor", "outsider"].map((name) => ({
+      ["owner", "editor", "staff", "editorStaff", "outsider"].map((name) => ({
         googleSub: name,
         email: `${name}@example.com`,
       })),
@@ -47,11 +49,15 @@ beforeAll(async () => {
   const userId = (sub: string) => people.find((u) => u.googleSub === sub)?.id ?? "";
   ids.owner = userId("owner");
   ids.editor = userId("editor");
+  ids.staff = userId("staff");
+  ids.editorStaff = userId("editorStaff");
   ids.outsider = userId("outsider");
   await db.insert(siteMembers).values([
-    { siteId: ids.siteA, userId: ids.owner, role: "owner" },
-    { siteId: ids.siteA, userId: ids.editor, role: "editor" },
-    { siteId: ids.archived, userId: ids.owner, role: "owner" },
+    { siteId: ids.siteA, userId: ids.owner, roles: ["owner"] },
+    { siteId: ids.siteA, userId: ids.editor, roles: ["editor"] },
+    { siteId: ids.siteA, userId: ids.staff, roles: ["staff"] },
+    { siteId: ids.siteA, userId: ids.editorStaff, roles: ["editor", "staff"] },
+    { siteId: ids.archived, userId: ids.owner, roles: ["owner"] },
   ]);
 });
 afterAll(() => close());
@@ -72,11 +78,17 @@ type Row = {
   expected: "allowed" | "forbidden" | "not_found";
 };
 
-const actions: SiteAction[] = ["read", "write", "media", "publish", "manage_members"];
+/** What each kind of member may do on their site; every other action is forbidden. */
+const memberMatrix: Record<"owner" | "editor" | "staff" | "editorStaff", SiteAction[]> = {
+  owner: [...siteActions],
+  editor: ["read", "write", "media", "publish", "inbox", "bookings_setup"],
+  staff: ["read", "inbox", "bookings"],
+  editorStaff: ["read", "write", "media", "publish", "inbox", "bookings", "bookings_setup"],
+};
 const fullKey = () => keyPrincipal(ids.own, allScopes);
 
 const rows: Row[] = [
-  ...actions.map(
+  ...siteActions.map(
     (action): Row => ({
       who: "full key",
       principal: fullKey,
@@ -85,7 +97,7 @@ const rows: Row[] = [
       expected: "allowed",
     }),
   ),
-  ...actions.map(
+  ...siteActions.map(
     (action): Row => ({
       who: "full key, other workspace",
       principal: fullKey,
@@ -149,31 +161,17 @@ const rows: Row[] = [
     action: "write",
     expected: "forbidden",
   },
-  ...actions.map(
-    (action): Row => ({
-      who: "owner",
-      principal: () => user("owner"),
-      site: "siteA",
-      action,
-      expected: "allowed",
-    }),
+  ...Object.entries(memberMatrix).flatMap(([who, allowed]) =>
+    siteActions.map(
+      (action): Row => ({
+        who,
+        principal: () => user(who as keyof typeof memberMatrix),
+        site: "siteA",
+        action,
+        expected: allowed.includes(action) ? "allowed" : "forbidden",
+      }),
+    ),
   ),
-  ...(["read", "write", "media", "publish"] as const).map(
-    (action): Row => ({
-      who: "editor",
-      principal: () => user("editor"),
-      site: "siteA",
-      action,
-      expected: "allowed",
-    }),
-  ),
-  {
-    who: "editor",
-    principal: () => user("editor"),
-    site: "siteA",
-    action: "manage_members",
-    expected: "forbidden",
-  },
   {
     who: "editor of another site",
     principal: () => user("editor"),

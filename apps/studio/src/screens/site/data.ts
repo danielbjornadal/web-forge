@@ -8,7 +8,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api } from "../../api/endpoints";
-import type { SiteView } from "../../api/types";
+import type { SiteDetails, SiteView } from "../../api/types";
 
 export function useSite(siteId: string) {
   return useQuery({ queryKey: ["site", siteId], queryFn: () => api.getSite(siteId) });
@@ -34,7 +34,7 @@ export function useSetSite() {
   const queryClient = useQueryClient();
   return useCallback(
     (site: SiteView) => {
-      queryClient.setQueryData(["site", site.id], site);
+      queryClient.setQueryData<SiteDetails>(["site", site.id], (old) => old && { ...old, ...site });
       void queryClient.invalidateQueries({ queryKey: ["draft", site.id] });
     },
     [queryClient],

@@ -37,7 +37,7 @@ beforeAll(async () => {
   const owner = await seedSession(db, "owner@example.com");
   await db
     .insert(siteMembers)
-    .values({ siteId: credentials.siteId, userId: owner.userId, role: "owner" });
+    .values({ siteId: credentials.siteId, userId: owner.userId, roles: ["owner"] });
   credentials.session = owner.cookie;
   credentials.expired = (
     await seedSession(db, "gone@example.com", new Date(Date.now() - 1000))
@@ -118,6 +118,6 @@ it.each([
     expect(await response.json()).toMatchObject({
       user: { email: "owner@example.com" },
       isPlatformAdmin: false,
-      sites: [{ id: credentials.siteId, role: "owner", status: "draft" }],
+      sites: [{ id: credentials.siteId, roles: ["owner"], status: "draft" }],
     });
 });

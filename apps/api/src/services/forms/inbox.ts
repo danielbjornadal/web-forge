@@ -136,7 +136,7 @@ export async function updateSubmission(
   input: UpdateSubmissionInput,
 ): Promise<SubmissionView> {
   const { status } = updateSubmissionInputSchema.parse(input);
-  const site = await authorizeSite(deps.db, principal, siteId, "write");
+  const site = await authorizeSite(deps.db, principal, siteId, "inbox");
   if (!isUuid(submissionId)) throw notFound();
   return deps.db.transaction(async (tx) => {
     const [before] = await tx
@@ -169,7 +169,7 @@ export async function deleteSubmission(
   siteId: string,
   submissionId: string,
 ): Promise<void> {
-  const site = await authorizeSite(deps.db, principal, siteId, "write");
+  const site = await authorizeSite(deps.db, principal, siteId, "inbox");
   if (!isUuid(submissionId)) throw notFound();
   await deps.db.transaction(async (tx) => {
     const [row] = await tx

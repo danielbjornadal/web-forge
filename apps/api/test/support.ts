@@ -249,4 +249,5 @@ export const allScopes: Scope[] = [
   "media:write",
   "publish",
   "workspace:admin",
+  "bookings",
 ];

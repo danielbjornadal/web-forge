@@ -21,11 +21,18 @@ import type { ServiceDeps } from "./deps";
 import { hashLinkToken, newLinkToken } from "./ids";
 
 /**
- * Who may edit a site: its members, as owners or editors, and the invitations that make
- * more people members. A site always keeps at least one owner.
+ * Who works on a site: its members, each with one or more roles, and the invitations that
+ * make more people members. A site always keeps at least one owner.
  */
 
 export type MemberRole = (typeof memberRoles)[number];
+
+/** Roles in the order of `memberRoles`, each once. */
+export function normalizeRoles(roles: readonly MemberRole[]): MemberRole[] {
+  return memberRoles.filter((role) => roles.includes(role));
+}
+
+const rolesSchema = z.array(z.enum(memberRoles)).min(1).max(10).transform(normalizeRoles);
 
 const INVITE_TTL_MS = 14 * 86_400_000;
 
@@ -33,40 +40,43 @@ export type MemberView = {
   userId: string;
   email: string;
   name: string;
-  role: MemberRole;
+  roles: MemberRole[];
   isYou: boolean;
 };
 
-export type InviteView = { id: string; email: string; role: MemberRole; expiresAt: string };
+export type InviteView = { id: string; email: string; roles: MemberRole[]; expiresAt: string };
+
+const isOwner = sql<boolean>`'owner' = any(${siteMembers.roles})`;
 
 /**
- * Gives the user `role` on the site, or keeps a higher role they have: an owner stays an
- * owner. Returns the role they had before, if any.
+ * Adds `roles` to the user's roles on the site, making them a member when they are not.
+ * Returns the roles they had before, if any.
  */
 export async function grantMembership(
   tx: DbOrTx,
   siteId: string,
   userId: string,
-  role: MemberRole,
-): Promise<MemberRole | null> {
+  roles: MemberRole[],
+): Promise<MemberRole[] | null> {
   const inserted = await tx
     .insert(siteMembers)
-    .values({ siteId, userId, role })
+    .values({ siteId, userId, roles: normalizeRoles(roles) })
     .onConflictDoNothing()
-    .returning({ role: siteMembers.role });
+    .returning({ roles: siteMembers.roles });
   if (inserted.length > 0) return null;
   const [existing] = await tx
-    .select({ role: siteMembers.role })
+    .select({ roles: siteMembers.roles })
     .from(siteMembers)
     .where(and(eq(siteMembers.siteId, siteId), eq(siteMembers.userId, userId)))
     .for("update");
   if (!existing) throw new Error("The membership vanished while granting it");
-  if (existing.role !== "owner" && existing.role !== role)
+  const merged = normalizeRoles([...existing.roles, ...roles]);
+  if (merged.length !== existing.roles.length)
     await tx
       .update(siteMembers)
-      .set({ role })
+      .set({ roles: merged })
       .where(and(eq(siteMembers.siteId, siteId), eq(siteMembers.userId, userId)));
-  return existing.role;
+  return existing.roles;
 }
 
 /** The signed-in person and the sites they are a member of. */
@@ -80,7 +90,7 @@ export async function getMe(
     id: string;
     name: string;
     slug: string;
-    role: MemberRole;
+    roles: MemberRole[];
     status: "draft" | "claimed" | "archived";
   }[];
 }> {
@@ -92,7 +102,7 @@ export async function getMe(
       id: sites.id,
       name: sites.name,
       slug: sites.slug,
-      role: siteMembers.role,
+      roles: siteMembers.roles,
       status: sites.status,
     })
     .from(siteMembers)
@@ -124,17 +134,17 @@ export async function listMembers(
       userId: users.id,
       email: users.email,
       name: users.name,
-      role: siteMembers.role,
+      roles: siteMembers.roles,
     })
     .from(siteMembers)
     .innerJoin(users, eq(users.id, siteMembers.userId))
     .where(eq(siteMembers.siteId, site.id))
-    .orderBy(sql`${siteMembers.role} = 'owner' desc`, asc(users.email));
+    .orderBy(sql`${isOwner} desc`, asc(users.email));
   const invites = await deps.db
     .select({
       id: siteInvites.id,
       email: siteInvites.email,
-      role: siteInvites.role,
+      roles: siteInvites.roles,
       expiresAt: siteInvites.expiresAt,
     })
     .from(siteInvites)
@@ -152,7 +162,7 @@ export async function listMembers(
       userId: m.userId,
       email: m.email,
       name: m.name ?? m.email,
-      role: m.role,
+      roles: m.roles,
       isYou: m.userId === youId,
     })),
     invites: invites.map((i) => ({ ...i, expiresAt: i.expiresAt.toISOString() })),
@@ -161,7 +171,7 @@ export async function listMembers(
 
 export const createInviteInputSchema = z.strictObject({
   email: z.email().max(254),
-  role: z.enum(memberRoles),
+  roles: rolesSchema,
 });
 
 export type CreateInviteInput = z.input<typeof createInviteInputSchema>;
@@ -212,7 +222,7 @@ export async function createInvite(
         .values({
           siteId: site.id,
           email,
-          role: data.role,
+          roles: data.roles,
           tokenHash,
           expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
           createdBy: actorLabel(principal),
@@ -224,7 +234,7 @@ export async function createInvite(
         workspaceId: site.workspaceId,
         siteId: site.id,
         action: "invite.create",
-        details: { inviteId: row.id, role: row.role, revoked: revoked.length },
+        details: { inviteId: row.id, roles: row.roles, revoked: revoked.length },
       });
       return { url: `${deps.studio.url}/invite/${token}`, expiresAt: row.expiresAt.toISOString() };
     });
@@ -278,10 +288,10 @@ async function lockMember(tx: DbOrTx, siteId: string, userId: string) {
   const owners = await tx
     .select({ userId: siteMembers.userId })
     .from(siteMembers)
-    .where(and(eq(siteMembers.siteId, siteId), eq(siteMembers.role, "owner")))
+    .where(and(eq(siteMembers.siteId, siteId), isOwner))
     .for("update");
   const [member] = await tx
-    .select({ userId: users.id, email: users.email, name: users.name, role: siteMembers.role })
+    .select({ userId: users.id, email: users.email, name: users.name, roles: siteMembers.roles })
     .from(siteMembers)
     .innerJoin(users, eq(users.id, siteMembers.userId))
     .where(and(eq(siteMembers.siteId, siteId), eq(siteMembers.userId, userId)))
@@ -293,41 +303,43 @@ async function lockMember(tx: DbOrTx, siteId: string, userId: string) {
 const lastOwner = () =>
   new AppError("last_owner", "A site needs at least one owner; make someone else owner first");
 
-export const updateMemberInputSchema = z.strictObject({ role: z.enum(memberRoles) });
+export const updateMemberInputSchema = z.strictObject({ roles: rolesSchema });
 
 export type UpdateMemberInput = z.input<typeof updateMemberInputSchema>;
 
-export async function updateMemberRole(
+/** Replaces the member's roles. */
+export async function updateMemberRoles(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
   siteId: string,
   userId: string,
   input: UpdateMemberInput,
 ): Promise<MemberView> {
-  const { role } = updateMemberInputSchema.parse(input);
+  const { roles } = updateMemberInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
   if (!isUuid(userId)) throw new AppError("not_found", "Member not found");
   return deps.db.transaction(async (tx) => {
     const { member, owners } = await lockMember(tx, site.id, userId);
-    if (member.role === "owner" && role !== "owner" && owners <= 1) throw lastOwner();
-    if (member.role !== role) {
+    if (member.roles.includes("owner") && !roles.includes("owner") && owners <= 1)
+      throw lastOwner();
+    if (member.roles.join() !== roles.join()) {
       await tx
         .update(siteMembers)
-        .set({ role })
+        .set({ roles })
         .where(and(eq(siteMembers.siteId, site.id), eq(siteMembers.userId, userId)));
       await recordAudit(tx, {
         actor: principal,
         workspaceId: site.workspaceId,
         siteId: site.id,
-        action: "member.update_role",
-        details: { userId, from: member.role, to: role },
+        action: "member.update_roles",
+        details: { userId, from: member.roles, to: roles },
       });
     }
     return {
       userId: member.userId,
       email: member.email,
       name: member.name ?? member.email,
-      role,
+      roles,
       isYou: principal.kind === "user" && principal.userId === member.userId,
     };
   });
@@ -343,7 +355,7 @@ export async function removeMember(
   if (!isUuid(userId)) throw new AppError("not_found", "Member not found");
   await deps.db.transaction(async (tx) => {
     const { member, owners } = await lockMember(tx, site.id, userId);
-    if (member.role === "owner" && owners <= 1) throw lastOwner();
+    if (member.roles.includes("owner") && owners <= 1) throw lastOwner();
     await tx
       .delete(siteMembers)
       .where(and(eq(siteMembers.siteId, site.id), eq(siteMembers.userId, userId)));
@@ -352,7 +364,7 @@ export async function removeMember(
       workspaceId: site.workspaceId,
       siteId: site.id,
       action: "member.remove",
-      details: { userId, role: member.role },
+      details: { userId, roles: member.roles },
     });
   });
 }
@@ -385,7 +397,7 @@ export async function getInvite(
   token: string,
 ): Promise<{
   site: { id: string; name: string };
-  role: MemberRole;
+  roles: MemberRole[];
   expiresAt: string;
   emailMatches: boolean;
 }> {
@@ -393,7 +405,7 @@ export async function getInvite(
   const { invite, site } = await usableInvite(deps.db, token, deps.clock.now(), false);
   return {
     site: { id: site.id, name: site.name },
-    role: invite.role,
+    roles: invite.roles,
     expiresAt: invite.expiresAt.toISOString(),
     emailMatches: invite.email === person.email,
   };
@@ -418,13 +430,13 @@ export async function acceptInvite(
       .update(siteInvites)
       .set({ acceptedAt: now, acceptedBy: person.userId })
       .where(eq(siteInvites.id, invite.id));
-    const previousRole = await grantMembership(tx, site.id, person.userId, invite.role);
+    const previousRoles = await grantMembership(tx, site.id, person.userId, invite.roles);
     await recordAudit(tx, {
       actor: person,
       workspaceId: site.workspaceId,
       siteId: site.id,
       action: "invite.accept",
-      details: { inviteId: invite.id, role: invite.role, previousRole },
+      details: { inviteId: invite.id, roles: invite.roles, previousRoles },
     });
     return { siteId: site.id };
   });

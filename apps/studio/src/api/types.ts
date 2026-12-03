@@ -9,13 +9,24 @@ import type {
   SiteSettings,
 } from "@forge/schema";
 
-export type SiteRole = "owner" | "editor";
+export type SiteRole = "owner" | "editor" | "staff";
 export type SiteStatus = "draft" | "claimed" | "archived";
+
+/** What a principal may do with a site; `GET /v1/sites/:siteId` answers the ones allowed. */
+export type SiteAction =
+  | "read"
+  | "write"
+  | "media"
+  | "publish"
+  | "manage_members"
+  | "inbox"
+  | "bookings"
+  | "bookings_setup";
 
 export type Me = {
   user: { id: string; email: string; name: string; avatarUrl: string | null };
   isPlatformAdmin: boolean;
-  sites: { id: string; name: string; slug: string; role: SiteRole; status: SiteStatus }[];
+  sites: { id: string; name: string; slug: string; roles: SiteRole[]; status: SiteStatus }[];
 };
 
 export type SiteView = {
@@ -34,6 +45,9 @@ export type SiteView = {
   createdAt: string;
   updatedAt: string;
 };
+
+/** A site as `GET /v1/sites/:siteId` answers it: with what the signed-in person may do. */
+export type SiteDetails = SiteView & { actions: SiteAction[] };
 
 export type PageView = {
   id: string;
@@ -114,10 +128,10 @@ export type Member = {
   userId: string;
   email: string;
   name: string;
-  role: SiteRole;
+  roles: SiteRole[];
   isYou: boolean;
 };
-export type Invite = { id: string; email: string; role: SiteRole; expiresAt: string };
+export type Invite = { id: string; email: string; roles: SiteRole[]; expiresAt: string };
 
 export type Claim = {
   site: { id: string; name: string };
@@ -128,7 +142,7 @@ export type Claim = {
 
 export type InviteDetails = {
   site: { id: string; name: string };
-  role: SiteRole;
+  roles: SiteRole[];
   expiresAt: string;
   emailMatches: boolean;
 };

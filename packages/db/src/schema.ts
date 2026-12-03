@@ -37,16 +37,29 @@ const siteId = () =>
     .notNull()
     .references((): AnyPgColumn => sites.id, { onDelete: "cascade" });
 
+const quoted = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
 /** A check constraint limiting a text column to fixed values. */
 const oneOf = (
   name: string,
   column: AnyPgColumn,
   values: readonly string[],
+): ReturnType<typeof check> => check(name, sql`${column} in (${quoted(values)})`);
+
+/** A check constraint limiting a text array column to a non-empty set of fixed values. */
+const someOf = (
+  name: string,
+  column: AnyPgColumn,
+  values: readonly string[],
 ): ReturnType<typeof check> =>
-  check(name, sql`${column} in (${sql.raw(values.map((v) => `'${v}'`).join(", "))})`);
+  check(name, sql`cardinality(${column}) > 0 and ${column} <@ array[${quoted(values)}]::text[]`);
 
 export const siteStatuses = ["draft", "claimed", "archived"] as const;
-export const memberRoles = ["owner", "editor"] as const;
+/**
+ * What a member does on a site; a member holds one or more. An owner may do everything, an
+ * editor builds the website, and staff handle bookings and customers.
+ */
+export const memberRoles = ["owner", "editor", "staff"] as const;
 export const actorKinds = ["user", "api_key", "system"] as const;
 export const customSectionStatuses = ["pending", "ready", "failed"] as const;
 export const domainKinds = ["preview", "custom"] as const;
@@ -127,14 +140,17 @@ export const siteMembers = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    role: text("role", { enum: memberRoles }).notNull(),
+    /** In the order of `memberRoles`, each once. */
+    roles: text("roles", { enum: memberRoles }).array().notNull(),
+    /** Read only by API versions that predate `roles`, during their rollout; nothing sets it. */
+    role: text("role"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     primaryKey({ columns: [t.siteId, t.userId] }),
     index("site_members_user_idx").on(t.userId),
-    oneOf("site_members_role_check", t.role, memberRoles),
+    someOf("site_members_roles_check", t.roles, memberRoles),
   ],
 );
 
@@ -418,7 +434,10 @@ export const siteInvites = pgTable(
     siteId: siteId(),
     /** Lowercase. */
     email: text("email").notNull(),
-    role: text("role", { enum: memberRoles }).notNull(),
+    /** The roles accepting gives, in the order of `memberRoles`, each once. */
+    roles: text("roles", { enum: memberRoles }).array().notNull(),
+    /** Read only by API versions that predate `roles`, during their rollout; nothing sets it. */
+    role: text("role"),
     /** Hex SHA-256 of the token in the link. */
     tokenHash: text("token_hash").notNull().unique(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -434,7 +453,7 @@ export const siteInvites = pgTable(
     uniqueIndex("site_invites_open_unique")
       .on(t.siteId, t.email)
       .where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
-    oneOf("site_invites_role_check", t.role, memberRoles),
+    someOf("site_invites_roles_check", t.roles, memberRoles),
     check("site_invites_email_lowercase", sql`${t.email} = lower(${t.email})`),
   ],
 );

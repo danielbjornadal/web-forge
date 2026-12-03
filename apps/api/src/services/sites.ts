@@ -24,8 +24,8 @@ import {
   themeTokensSchema,
 } from "@forge/schema";
 import { z } from "zod";
-import { authorizeSite, requireScope } from "../auth/authorize";
-import type { Principal } from "../auth/principal";
+import { authorizeSite, requireScope, siteActionsOf } from "../auth/authorize";
+import type { Principal, SiteAction } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
 import { sectionIssues, throwIfIssues } from "./content-rules";
@@ -238,12 +238,14 @@ export async function createSite(
   }
 }
 
+/** The site, with the actions the principal's roles or scopes allow on it. */
 export async function getSite(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
   siteId: string,
-): Promise<SiteView> {
-  return siteView(await authorizeSite(deps.db, principal, siteId, "read"));
+): Promise<SiteView & { actions: SiteAction[] }> {
+  const site = await authorizeSite(deps.db, principal, siteId, "read");
+  return { ...siteView(site), actions: await siteActionsOf(deps.db, principal, site) };
 }
 
 /** The sites the principal may read: a key's workspace (or its one site), a person's memberships. */

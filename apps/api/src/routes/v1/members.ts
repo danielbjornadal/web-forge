@@ -12,7 +12,7 @@ import {
   removeMember,
   revokeInvite,
   type UpdateMemberInput,
-  updateMemberRole,
+  updateMemberRoles,
 } from "../../services/members";
 import { readJson } from "./http";
 
@@ -36,7 +36,7 @@ export function memberRoutes(deps: ServiceDeps) {
       c.json(await listMembers(deps, c.get("principal"), c.req.param("siteId"))),
     )
     .patch("/sites/:siteId/members/:userId", async (c) => {
-      const member = await updateMemberRole(
+      const member = await updateMemberRoles(
         deps,
         c.get("principal"),
         c.req.param("siteId"),

@@ -10,7 +10,7 @@ import {
 } from "../../test/support";
 import { AppError } from "../errors";
 import type { ServiceDeps } from "./deps";
-import { acceptInvite, createInvite, removeMember, updateMemberRole } from "./members";
+import { acceptInvite, createInvite, removeMember, updateMemberRoles } from "./members";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 3 });
 let deps: ServiceDeps;
@@ -41,7 +41,7 @@ async function seedTeam(owners: number, editors: number) {
     for (let i = 0; i < count; i++) {
       const person = await seedUser();
       if (person.kind !== "user") throw new Error("Not a user");
-      await db.insert(siteMembers).values({ siteId, userId: person.userId, role });
+      await db.insert(siteMembers).values({ siteId, userId: person.userId, roles: [role] });
       people[role === "owner" ? "owners" : "editors"].push(person.userId);
     }
   return { siteId, ...people };
@@ -65,14 +65,14 @@ it.each([
   const actor = userPrincipal(actorId, "actor@example.com");
   const result = await outcomeOf(
     change === "demote"
-      ? updateMemberRole(deps, actor, team.siteId, targetId, { role: "editor" })
+      ? updateMemberRoles(deps, actor, team.siteId, targetId, { roles: ["editor", "staff"] })
       : removeMember(deps, actor, team.siteId, targetId),
   );
   expect(result).toBe(outcome);
   const remainingOwners = await db
     .select()
     .from(siteMembers)
-    .where(and(eq(siteMembers.siteId, team.siteId), eq(siteMembers.role, "owner")));
+    .where(and(eq(siteMembers.siteId, team.siteId), sql`'owner' = any(${siteMembers.roles})`));
   expect(remainingOwners).toHaveLength(outcome === "ok" ? owners - 1 : owners);
 });
 
@@ -89,7 +89,7 @@ it("an invitation racing another to the same address leaves one open", async () 
     await tx.insert(siteInvites).values({
       siteId: team.siteId,
       email,
-      role: "owner",
+      roles: ["owner"],
       tokenHash: "e".repeat(64),
       expiresAt: new Date(Date.now() + 86_400_000),
       createdBy: "test",
@@ -100,7 +100,7 @@ it("an invitation racing another to the same address leaves one open", async () 
     });
   });
   await insertedSignal;
-  const creating = createInvite(deps, owner, team.siteId, { email, role: "editor" });
+  const creating = createInvite(deps, owner, team.siteId, { email, roles: ["editor"] });
   for (let i = 0; i < 100; i++) {
     const [waiting] = await db.execute<{ n: number }>(
       sql`select count(*)::int as n from pg_locks l join pg_stat_activity a on a.pid = l.pid
@@ -138,7 +138,7 @@ it.each([
   if (guest.kind !== "user") throw new Error("Not a user");
   const { url } = await createInvite(deps, owner, team.siteId, {
     email: invited(guest.email),
-    role: "editor",
+    roles: ["editor"],
   });
   const token = url.split("/invite/")[1] ?? "";
   expect(await outcomeOf(acceptInvite(deps, guest, token))).toBe(outcome);
@@ -146,4 +146,24 @@ it.each([
   expect(members).toHaveLength(outcome === "ok" ? 2 : 1);
   if (outcome === "ok")
     expect(await outcomeOf(acceptInvite(deps, guest, token))).toBe("invite_used");
+});
+
+it("accepting an invitation as staff after becoming an editor keeps both roles", async () => {
+  const team = await seedTeam(1, 0);
+  const owner = userPrincipal(team.owners[0] ?? "", "owner@example.com");
+  const guest = await seedUser();
+  if (guest.kind !== "user") throw new Error("Not a user");
+  const { url } = await createInvite(deps, owner, team.siteId, {
+    email: guest.email,
+    roles: ["staff"],
+  });
+  await db
+    .insert(siteMembers)
+    .values({ siteId: team.siteId, userId: guest.userId, roles: ["editor"] });
+  await acceptInvite(deps, guest, url.split("/invite/")[1] ?? "");
+  const [member] = await db
+    .select({ roles: siteMembers.roles })
+    .from(siteMembers)
+    .where(and(eq(siteMembers.siteId, team.siteId), eq(siteMembers.userId, guest.userId)));
+  expect(member?.roles).toEqual(["editor", "staff"]);
 });

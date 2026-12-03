@@ -1,17 +1,63 @@
-import { and, eq, type Site, siteMembers, sites } from "@forge/db";
+import { and, eq, type memberRoles, type Site, siteMembers, sites } from "@forge/db";
 import { AppError } from "../errors";
 import { type DbOrTx, isUuid } from "../services/db";
-import { type Principal, type Scope, type SiteAction, scopeForAction } from "./principal";
+import {
+  type Principal,
+  type Scope,
+  type SiteAction,
+  scopeForAction,
+  siteActions,
+} from "./principal";
 
 export type SiteRow = Site;
 
-/** What each member role may do. Owners may do everything. */
-const roleActions: Record<"owner" | "editor", ReadonlySet<SiteAction>> = {
-  owner: new Set<SiteAction>(["read", "write", "media", "publish", "manage_members"]),
-  editor: new Set<SiteAction>(["read", "write", "media", "publish"]),
+/** What each member role may do; a member may do what any of their roles allows. */
+const roleActions: Record<(typeof memberRoles)[number], ReadonlySet<SiteAction>> = {
+  owner: new Set(siteActions),
+  editor: new Set<SiteAction>(["read", "write", "media", "publish", "inbox", "bookings_setup"]),
+  staff: new Set<SiteAction>(["read", "inbox", "bookings"]),
 };
 
 const notFound = () => new AppError("not_found", "Site not found");
+
+type Allowed = { actions: SiteAction[]; roles: (typeof memberRoles)[number][] | null };
+
+/** What the principal may do with the site, or null when it may not see it. */
+async function allowedActions(
+  db: DbOrTx,
+  principal: Principal,
+  site: SiteRow,
+): Promise<Allowed | null> {
+  if (principal.kind === "api_key") {
+    if (site.workspaceId !== principal.workspaceId) return null;
+    if (principal.siteId !== null && principal.siteId !== site.id) return null;
+    const actions = siteActions.filter((a) => principal.scopes.includes(scopeForAction[a]));
+    return { actions, roles: null };
+  }
+  if (principal.isPlatformAdmin) return { actions: [...siteActions], roles: null };
+  const [member] = await db
+    .select({ roles: siteMembers.roles })
+    .from(siteMembers)
+    .where(and(eq(siteMembers.siteId, site.id), eq(siteMembers.userId, principal.userId)))
+    .limit(1);
+  if (!member) return null;
+  const actions = siteActions.filter((a) => member.roles.some((r) => roleActions[r].has(a)));
+  return { actions, roles: member.roles };
+}
+
+/**
+ * The site actions the principal's roles or scopes allow. Throws `not_found` like
+ * `authorizeSite` when it may not see the site.
+ */
+export async function siteActionsOf(
+  db: DbOrTx,
+  principal: Principal,
+  site: SiteRow,
+): Promise<SiteAction[]> {
+  const allowed = await allowedActions(db, principal, site);
+  if (!allowed) throw notFound();
+  return allowed.actions;
+}
 
 /**
  * The site, when the principal may do `action` with it.
@@ -32,27 +78,20 @@ export async function authorizeSite(
   const [site] = await db.select().from(sites).where(eq(sites.id, siteId)).limit(1);
   if (!site) throw notFound();
 
-  if (principal.kind === "api_key") {
-    if (site.workspaceId !== principal.workspaceId) throw notFound();
-    if (principal.siteId !== null && principal.siteId !== site.id) throw notFound();
-    const scope = scopeForAction[action];
-    if (!principal.scopes.includes(scope))
+  const allowed = await allowedActions(db, principal, site);
+  if (!allowed) throw notFound();
+  if (!allowed.actions.includes(action)) {
+    if (allowed.roles === null) {
+      const scope = scopeForAction[action];
       throw new AppError("forbidden", `The API key lacks the scope ${scope}`, {
         reason: "missing_scope",
         scope,
       });
-  } else if (!principal.isPlatformAdmin) {
-    const [member] = await db
-      .select({ role: siteMembers.role })
-      .from(siteMembers)
-      .where(and(eq(siteMembers.siteId, site.id), eq(siteMembers.userId, principal.userId)))
-      .limit(1);
-    if (!member) throw notFound();
-    if (!roleActions[member.role].has(action))
-      throw new AppError("forbidden", `A site ${member.role} may not ${action}`, {
-        reason: "role",
-        role: member.role,
-      });
+    }
+    throw new AppError("forbidden", `The member's roles do not allow ${action}`, {
+      reason: "role",
+      roles: allowed.roles,
+    });
   }
 
   if (site.status === "archived" && action !== "read" && !options.allowArchived)

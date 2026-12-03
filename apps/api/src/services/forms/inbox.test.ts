@@ -52,9 +52,9 @@ beforeAll(async () => {
   ids.editor = userId("editor");
   ids.ownerB = userId("owner-b");
   await db.insert(siteMembers).values([
-    { siteId: ids.siteA, userId: ids.owner, role: "owner" },
-    { siteId: ids.siteA, userId: ids.editor, role: "editor" },
-    { siteId: ids.siteB, userId: ids.ownerB, role: "owner" },
+    { siteId: ids.siteA, userId: ids.owner, roles: ["owner"] },
+    { siteId: ids.siteA, userId: ids.editor, roles: ["editor"] },
+    { siteId: ids.siteB, userId: ids.ownerB, roles: ["owner"] },
   ]);
 });
 afterAll(() => close());
