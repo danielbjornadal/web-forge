@@ -36,6 +36,8 @@ import type {
   SnapshotSummary,
   Submission,
   SubmissionStatus,
+  TranslationChanges,
+  TranslationsView,
 } from "./types";
 
 const site = (siteId: string) => `/v1/sites/${encodeURIComponent(siteId)}`;
@@ -237,6 +239,10 @@ export const api = {
       `${site(siteId)}/collections/${enc(collectionId)}/items/reorder`,
       { method: "POST", body: { itemIds } },
     ).then((r) => r.items),
+
+  getTranslations: (siteId: string) => request<TranslationsView>(`${site(siteId)}/translations`),
+  updateTranslations: (siteId: string, changes: TranslationChanges) =>
+    request<TranslationsView>(`${site(siteId)}/translations`, { method: "PATCH", body: changes }),
 
   listDataSources: (siteId: string) =>
     request<{ dataSources: DataSourceView[] }>(`${site(siteId)}/data-sources`).then(

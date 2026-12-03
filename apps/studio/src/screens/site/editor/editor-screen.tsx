@@ -1,6 +1,6 @@
 import type { Section } from "@forge/schema";
 import { sectionTypes } from "@forge/schema";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
@@ -30,7 +30,15 @@ import { Dialog } from "../../../ui/dialog";
 import { Select, useFieldId } from "../../../ui/field";
 import { Icon, Notice, Spinner } from "../../../ui/misc";
 import { useToast } from "../../../ui/toast";
-import { sectionTypeInfo, useCollections, useDraft, usePages, useSetSite, useSite } from "../data";
+import {
+  sectionTypeInfo,
+  useCollections,
+  useDraft,
+  usePages,
+  usePreviewBase,
+  useSetSite,
+  useSite,
+} from "../data";
 import { IssuesList } from "../issues-list";
 import { PublishDialog } from "../publish-dialog";
 import { PreviewFrame, type Viewport } from "./preview-frame";
@@ -111,17 +119,6 @@ function useSessionState(session: PageSession | null): SessionState {
     session?.subscribe ?? noop,
     session ? session.getState : () => emptyState,
   );
-}
-
-function usePreviewBase(siteId: string): string | null {
-  const link = useQuery({
-    queryKey: ["preview-link", siteId],
-    queryFn: () => api.createPreviewLink(siteId, 3600),
-    staleTime: 50 * 60 * 1000,
-    refetchInterval: 50 * 60 * 1000,
-    refetchOnWindowFocus: false,
-  });
-  return link.data ? link.data.url.replace(/\/$/, "") : null;
 }
 
 /** Edits of the header and footer, kept in the site's chrome store and saved after a pause. */

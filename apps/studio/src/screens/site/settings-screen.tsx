@@ -9,10 +9,8 @@ import {
   redirectSchema,
   type Section,
   type SiteFile,
-  type SiteLocale,
   sectionTypes,
   siteFileSchema,
-  siteLocales,
   siteSettingsSchema,
   socialNetworks,
 } from "@forge/schema";
@@ -141,31 +139,15 @@ function GeneralCard({ site }: { site: SiteView }) {
   const { t } = useI18n();
   const save = useSettingsSaver(site);
   const [name, setName] = useState(site.settings.name);
-  const [locale, setLocale] = useState<SiteLocale>(site.settings.locale);
-  const localeId = useFieldId();
   const nameError = name.trim() ? undefined : t.errors.required;
   return (
     <SettingsCard
       title={t.settings.general}
-      dirty={name !== site.settings.name || locale !== site.settings.locale}
+      dirty={name !== site.settings.name}
       invalid={Boolean(nameError)}
-      onSave={() => save({ name: name.trim(), locale })}
+      onSave={() => save({ name: name.trim() })}
     >
       <TextInput label={t.settings.siteName} value={name} onChange={setName} error={nameError} />
-      <FieldShell id={localeId} label={t.settings.locale}>
-        <Select
-          id={localeId}
-          value={locale}
-          onChange={(e) => setLocale(e.target.value as SiteLocale)}
-          className="w-60"
-        >
-          {siteLocales.map((l) => (
-            <option key={l} value={l}>
-              {t.settings.locales[l]}
-            </option>
-          ))}
-        </Select>
-      </FieldShell>
     </SettingsCard>
   );
 }

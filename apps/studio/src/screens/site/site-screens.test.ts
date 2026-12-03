@@ -17,6 +17,7 @@ it.each([
       "data-sources",
       "design",
       "settings",
+      "languages",
       "publish",
       "booking-setup",
       "inbox",

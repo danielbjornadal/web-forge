@@ -7,8 +7,37 @@ import type {
   OpeningHours,
   Section,
   SiteDocument,
+  SiteLanguage,
+  SiteLocale,
   SiteSettings,
+  TextEntry,
+  TranslatableText,
 } from "@forge/schema";
+
+type ByLocale<T> = Partial<Record<SiteLocale, T>>;
+
+/** A text of the draft with its translation into each further language. */
+export type TranslationText = TextEntry & {
+  translations: ByLocale<TranslatableText>;
+  /** The translation of the text that was in its place before it was edited, for a text without one. */
+  suggestions: ByLocale<TranslatableText>;
+};
+
+/** What `GET /translations` answers. */
+export type TranslationsView = {
+  siteId: string;
+  draftRevision: number;
+  locale: SiteLocale;
+  languages: (SiteLanguage & { translated: number; total: number })[];
+  texts: TranslationText[];
+  pages: { id: string; path: string; title: string; paths: ByLocale<string> }[];
+};
+
+/** What `PATCH /translations` takes: translations by text key and page addresses; `null` removes one. */
+export type TranslationChanges = {
+  texts: { key: string; locale: SiteLocale; value: TranslatableText | null }[];
+  paths: { pageId: string; locale: SiteLocale; path: string | null }[];
+};
 
 export type SiteRole = "owner" | "editor" | "staff";
 export type SiteStatus = "draft" | "claimed" | "archived";

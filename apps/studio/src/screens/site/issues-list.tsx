@@ -5,6 +5,7 @@ import { issueText } from "../../editor/validation";
 import { useI18n } from "../../i18n";
 import { Button } from "../../ui/button";
 import { sectionTypeInfo } from "./data";
+import { languageName } from "./languages-data";
 
 /** The Studio address where an issue is fixed. */
 export function issueHref(siteId: string, target: IssueTarget): string | null {
@@ -29,6 +30,10 @@ export function issueHref(siteId: string, target: IssueTarget): string | null {
       return `${base}/collections`;
     case "dataSources":
       return `${base}/data-sources`;
+    case "languages":
+      return target.locale
+        ? `${base}/languages?${new URLSearchParams({ locale: target.locale })}`
+        : `${base}/languages`;
     default:
       return null;
   }
@@ -45,7 +50,7 @@ export function IssuesList({
   document: SiteDocument | undefined;
   onNavigate?: () => void;
 }) {
-  const { t, schemaText } = useI18n();
+  const { t, schemaText, locale } = useI18n();
   const navigate = useNavigate();
   const where = (target: IssueTarget): string => {
     switch (target.kind) {
@@ -69,6 +74,10 @@ export function IssuesList({
         return t.nav.collections;
       case "dataSources":
         return t.nav.dataSources;
+      case "languages":
+        return target.locale
+          ? `${t.nav.languages} › ${languageName(target.locale, locale)}`
+          : t.nav.languages;
       default:
         return t.issues.elsewhere;
     }

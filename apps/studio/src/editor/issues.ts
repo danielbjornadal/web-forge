@@ -1,4 +1,4 @@
-import type { Issue, SiteDocument } from "@forge/schema";
+import type { Issue, SiteDocument, SiteLocale } from "@forge/schema";
 
 /** Where in the Studio an issue of the draft is fixed. */
 export type IssueTarget =
@@ -8,6 +8,8 @@ export type IssueTarget =
   | { kind: "settings" }
   | { kind: "collections" }
   | { kind: "dataSources" }
+  /** A translation, or the site's languages: fixed on the Languages screen. */
+  | { kind: "languages"; locale: SiteLocale | null }
   | { kind: "other" };
 
 const fieldOf = (rest: Issue["path"]) =>
@@ -15,6 +17,8 @@ const fieldOf = (rest: Issue["path"]) =>
 
 export function locateIssue(issue: Issue, document: SiteDocument | undefined): IssueTarget {
   const [area, index, kind, sectionIndex, ...rest] = issue.path;
+  if (issue.locale) return { kind: "languages", locale: issue.locale };
+  if (area === "site" && index === "languages") return { kind: "languages", locale: null };
   if (area === "pages" && typeof index === "number") {
     const page = document?.pages[index];
     if (!page) return { kind: "other" };

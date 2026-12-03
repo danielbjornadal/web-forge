@@ -16,6 +16,7 @@ export const siteScreens: readonly SiteScreenEntry[] = [
   { path: "data-sources", action: "write", label: (t) => t.nav.dataSources },
   { path: "design", action: "write", label: (t) => t.nav.design },
   { path: "settings", action: "write", label: (t) => t.nav.settings },
+  { path: "languages", action: "write", label: (t) => t.nav.languages },
   { path: "publish", action: "publish", label: (t) => t.nav.publish },
   { path: "bookings", action: "bookings", label: (t) => t.nav.bookings },
   { path: "customers", action: "bookings", label: (t) => t.nav.customers },

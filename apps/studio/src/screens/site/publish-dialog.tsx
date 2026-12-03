@@ -1,4 +1,4 @@
-import type { Issue } from "@forge/schema";
+import { type Issue, siteLanguages, translationProgress } from "@forge/schema";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -13,6 +13,7 @@ import { Notice, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
 import { liveSiteUrl } from "./data";
 import { IssuesList } from "./issues-list";
+import { languageName } from "./languages-data";
 
 /**
  * Confirms a publish with a short summary of the draft. `beforeOpen` saves what is
@@ -30,7 +31,7 @@ export function PublishDialog({
   onClose: () => void;
   beforeOpen?: () => Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<DraftResult | null>(null);
@@ -143,6 +144,24 @@ export function PublishDialog({
       ) : (
         <div className="space-y-3 text-sm">
           <p>{t.publish.summary(draft.document.pages.length)}</p>
+          {siteLanguages(draft.document, "published").map((language) => {
+            const { translated, total } = translationProgress(draft.document, language);
+            if (translated >= total) return null;
+            return (
+              <Notice key={language} tone="warn" className="space-y-1">
+                <p>
+                  {t.languages.untranslated(languageName(language, locale), total - translated)}
+                </p>
+                <Link
+                  to={`/sites/${encodeURIComponent(site.id)}/languages?${new URLSearchParams({ locale: language })}`}
+                  onClick={onClose}
+                  className="font-medium underline"
+                >
+                  {t.languages.translate}
+                </Link>
+              </Notice>
+            );
+          })}
           {url && (
             <p className="text-ink-soft">
               {t.publish.goesTo}{" "}

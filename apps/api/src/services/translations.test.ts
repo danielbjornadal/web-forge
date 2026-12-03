@@ -51,7 +51,11 @@ async function multilingualSite(slug: string) {
     .update(pages)
     .set({ doc: { sections: [hero("Ferskt brød")] } })
     .where(eq(pages.id, homeId));
-  return { siteId, homeId };
+  const [about] = await db
+    .insert(pages)
+    .values({ siteId, path: "/om-oss", title: "Om oss", doc: { sections: [] }, position: 1 })
+    .returning({ id: pages.id });
+  return { siteId, homeId, aboutId: about?.id ?? "" };
 }
 
 async function keyOf(siteId: string, source: string) {
@@ -71,14 +75,17 @@ it("keeps the translations sent one by one", async () => {
   expect(view.texts.map((text) => [text.source, text.translations["en-GB"]])).toEqual([
     ["Hjem", "Home"],
     ["Ferskt brød", "Fresh bread"],
+    ["Om oss", undefined],
   ]);
-  expect(view.languages[0]).toMatchObject({ locale: "en-GB", translated: 2, total: 2 });
+  expect(view.languages[0]).toMatchObject({ locale: "en-GB", translated: 2, total: 3 });
 });
 
-it.each<[string, (key: string) => Parameters<typeof updateTranslations>[3], unknown[]]>([
+type Refused = (ids: { key: string; aboutId: string }) => Parameters<typeof updateTranslations>[3];
+
+it.each<[string, Refused, unknown[]]>([
   [
     "a translation longer than its field takes",
-    (key) => ({ texts: [{ key, locale: "en-GB", value: "Fresh ".repeat(30) }] }),
+    ({ key }) => ({ texts: [{ key, locale: "en-GB", value: "Fresh ".repeat(30) }] }),
     ["texts", 0, "value"],
   ],
   [
@@ -88,13 +95,20 @@ it.each<[string, (key: string) => Parameters<typeof updateTranslations>[3], unkn
   ],
   [
     "a language the site does not have",
-    (key) => ({ texts: [{ key, locale: "nb-NO", value: "Brød" }] }),
+    ({ key }) => ({ texts: [{ key, locale: "nb-NO", value: "Brød" }] }),
     ["texts", 0, "locale"],
   ],
+  [
+    "an address that starts with the language's own prefix",
+    ({ aboutId }) => ({ paths: [{ pageId: aboutId, locale: "en-GB", path: "/en/about-us" }] }),
+    ["paths", 0, "path"],
+  ],
 ])("refuses %s", async (_name, input, path) => {
-  const { siteId } = await multilingualSite(`refuse-${path.join("-")}`);
+  const { siteId, aboutId } = await multilingualSite(`refuse-${path.join("-")}`);
   const key = await keyOf(siteId, "Ferskt brød");
-  const error = await updateTranslations(deps, principal, siteId, input(key)).catch((e) => e);
+  const error = await updateTranslations(deps, principal, siteId, input({ key, aboutId })).catch(
+    (e) => e,
+  );
   expect(error).toBeInstanceOf(AppError);
   expect((error as AppError).details).toContainEqual(expect.objectContaining({ path }));
 });

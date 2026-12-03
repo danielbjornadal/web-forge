@@ -33,6 +33,7 @@ const BookingSetupScreen = screen(
   () => import("./screens/site/booking-setup-screen"),
   "BookingSetupScreen",
 );
+const LanguagesScreen = screen(() => import("./screens/site/languages-screen"), "LanguagesScreen");
 const DataSourcesScreen = screen(
   () => import("./screens/site/data-sources-screen"),
   "DataSourcesScreen",
@@ -93,6 +94,7 @@ function Shell() {
             <Route path="data-sources" element={guarded("data-sources", <DataSourcesScreen />)} />
             <Route path="design" element={guarded("design", <DesignScreen />)} />
             <Route path="settings" element={guarded("settings", <SettingsScreen />)} />
+            <Route path="languages" element={guarded("languages", <LanguagesScreen />)} />
             <Route path="publish" element={guarded("publish", <PublishScreen />)} />
             <Route path="bookings" element={guarded("bookings", <BookingsScreen />)} />
             <Route path="customers" element={guarded("customers", <CustomersScreen />)} />

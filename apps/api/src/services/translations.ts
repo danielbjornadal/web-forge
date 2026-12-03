@@ -8,6 +8,7 @@ import {
 } from "@forge/db";
 import {
   collectTexts,
+  localeInfo,
   pagePathSchema,
   richTextSchema,
   type SiteDocument,
@@ -266,6 +267,14 @@ export async function updateTranslations(
         problems.push({
           path: ["paths", index, "path"],
           message: "The home page keeps the address / in every language",
+        });
+        continue;
+      }
+      const prefix = localeInfo[locale].prefix;
+      if (path?.split("/")[1] === prefix) {
+        problems.push({
+          path: ["paths", index, "path"],
+          message: `Leave out /${prefix}: it is added to every address in ${locale}`,
         });
         continue;
       }

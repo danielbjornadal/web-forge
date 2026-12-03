@@ -29,6 +29,18 @@ export function useCollections(siteId: string) {
   });
 }
 
+/** The address of the draft preview without a trailing slash, renewed before its link expires. */
+export function usePreviewBase(siteId: string): string | null {
+  const link = useQuery({
+    queryKey: ["preview-link", siteId],
+    queryFn: () => api.createPreviewLink(siteId, 3600),
+    staleTime: 50 * 60 * 1000,
+    refetchInterval: 50 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  return link.data ? link.data.url.replace(/\/$/, "") : null;
+}
+
 /** Stores a site the API answered, so every screen shows it without reading it again. */
 export function useSetSite() {
   const queryClient = useQueryClient();
