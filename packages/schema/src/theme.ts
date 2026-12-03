@@ -90,10 +90,43 @@ const themeSelectorSchema = z
     'Expected a simple CSS selector such as :root or [data-theme="dark"]',
   );
 
+function channel(value: number): number {
+  const s = value / 255;
+  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
+/** WCAG 2 relative luminance of a hex colour (`#rgb` or `#rrggbb`), 0 to 1; null for anything else. */
+function luminance(hex: string): number | null {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match?.[1]) return null;
+  const digits = match[1].length === 3 ? [...match[1]].map((d) => d + d).join("") : match[1];
+  const [r, g, b] = [0, 2, 4].map((i) => channel(Number.parseInt(digits.slice(i, i + 2), 16))) as [
+    number,
+    number,
+    number,
+  ];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG 2 contrast ratio of two hex colours, from 1 to 21; null when one is not a hex colour. */
+export function contrastRatio(a: string, b: string): number | null {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === null || lb === null) return null;
+  const [light, dark] = la > lb ? [la, lb] : [lb, la];
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** Whether a background is dark: white text on it contrasts more than black. */
+function isDark(background: string): boolean {
+  return (contrastRatio(background, "#ffffff") ?? 0) > (contrastRatio(background, "#000000") ?? 0);
+}
+
 /**
  * CSS custom properties for the tokens, in a rule for `selector`:
  * `--color-<token>`, `--font-heading`, `--font-body`, `--radius`,
- * `--space-section` (vertical padding of a section) and `--space-gap`.
+ * `--space-section` (vertical padding of a section) and `--space-gap`, and
+ * `color-scheme: dark` on a dark background, so native controls and scrollbars follow.
  * The tokens and the selector are validated first, so neither can break out of the rule.
  */
 export function themeToCss(tokens: ThemeTokens, selector = ":root"): string {
@@ -107,6 +140,7 @@ export function themeToCss(tokens: ThemeTokens, selector = ":root"): string {
     `--radius: ${radiusValues[t.radius]};`,
     `--space-section: ${spacingValues[t.spacing].section};`,
     `--space-gap: ${spacingValues[t.spacing].gap};`,
+    ...(isDark(t.colours.background) ? ["color-scheme: dark;"] : []),
   ];
   return `${selector} {\n${declarations.map((d) => `  ${d}`).join("\n")}\n}\n`;
 }

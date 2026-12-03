@@ -174,8 +174,12 @@ function osloOffset(ms: number): number {
   return ms >= summerStart && ms < summerEnd ? 2 * HOUR_MS : HOUR_MS;
 }
 
+/** Numbers below this are read as seconds since the epoch: as milliseconds they would be before 1973. */
+const SECONDS_BELOW = 100_000_000_000;
+
 /**
- * An instant (`2026-10-30T13:30:00Z`, or milliseconds since the epoch) in Norwegian time:
+ * An instant (`2026-10-30T13:30:00Z`, or a number of milliseconds or, below 100 000 000 000,
+ * seconds since the epoch, as APIs send Unix time) in Norwegian time:
  * `30.10.2026 kl. 14:30` in Norwegian, `30.10.2026 14:30` in English, with the date in
  * `style` as `formatDate` has it. `time: false` leaves the time out. Returns a string
  * input unchanged when it is no instant.
@@ -185,7 +189,12 @@ export function formatDateTime(
   locale: SiteLocale,
   options: { style?: DateStyle; time?: boolean } = {},
 ): string {
-  const ms = typeof instant === "number" ? instant : Date.parse(instant);
+  const ms =
+    typeof instant !== "number"
+      ? Date.parse(instant)
+      : Math.abs(instant) < SECONDS_BELOW
+        ? instant * 1000
+        : instant;
   if (!Number.isFinite(ms)) return String(instant);
   const local = new Date(ms + osloOffset(ms));
   const isoDate = `${local.getUTCFullYear()}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())}`;

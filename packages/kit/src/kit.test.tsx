@@ -193,6 +193,7 @@ it.each([
     () => formatDateTime("2026-10-25T01:00:00Z", "nb-NO"),
     "25.10.2026 kl. 02:00",
   ],
+  ["an instant in Unix seconds", () => formatDateTime(1796507091, "en-GB"), "05.12.2026 22:44"],
   [
     "the Norwegian date of an instant",
     () => formatDateTime("2026-12-02T23:30:00Z", "nb-NO", { style: "long", time: false }),

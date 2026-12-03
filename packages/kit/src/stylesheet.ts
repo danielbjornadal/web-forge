@@ -45,6 +45,7 @@ export const siteStylesheet = `@import "tailwindcss";
     color: var(--color-text);
     font-family: var(--font-body);
     line-height: 1.6;
+    overflow-wrap: break-word;
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
   }

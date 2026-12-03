@@ -42,7 +42,7 @@ Further kinds of input (a slider, a choice) each add a component here and a row 
 
 ## Formatters
 
-`formatTime`, `formatTimeRange`, `formatDate`, `formatDateTime`, `formatWeekday`, `formatWeekdayRange`, `formatNumber`, `formatPrice` and `formatFileSize` format for `nb-NO`, `nn-NO` and `en-GB`. Dates put the day first (`30.10.2026`, `30. oktober 2026`, `30 October 2026`), times use the 24-hour clock (`08:00–16:00`), and Norwegian weekday and month names are lower case. `formatDateTime` shows an instant in Norwegian time, CET or CEST by the date: `30.10.2026 kl. 14:30` in Norwegian, `30.10.2026 14:30` in English.
+`formatTime`, `formatTimeRange`, `formatDate`, `formatDateTime`, `formatWeekday`, `formatWeekdayRange`, `formatNumber`, `formatPrice` and `formatFileSize` format for `nb-NO`, `nn-NO` and `en-GB`. Dates put the day first (`30.10.2026`, `30. oktober 2026`, `30 October 2026`), times use the 24-hour clock (`08:00–16:00`), and Norwegian weekday and month names are lower case. `formatDateTime` shows an instant (an RFC 3339 string, or milliseconds or Unix seconds since the epoch) in Norwegian time, CET or CEST by the date: `30.10.2026 kl. 14:30` in Norwegian, `30.10.2026 14:30` in English.
 
 ## Styling
 

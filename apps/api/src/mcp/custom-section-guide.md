@@ -15,6 +15,7 @@ Changing the fields keeps the sections already placed; those whose props no long
 
 - One file with a default-exported function component. It receives `Props`, a type generated from the fields and available without an import: a field is present when it is required or has a default, optional otherwise. `RichTextDocument`, `ImageValue`, `FileValue` and `LinkValue` are available the same way. The save answers the generated type as `propsType`.
 - Imports: `react` and `@forge/kit` only. No other module, no dynamic `import()`, `require`, `import.meta` or top-level `await`.
+- No clock: a render is cached and repeated only when its props, its data or the date change, so `Date.now()` and `new Date()` give a stale time. Take "now" from a data source's `fetchedAt`, and today's date from `useRenderContext().today`.
 - Pure and synchronous: render from props, data sources and the render context only. No `useEffect`, `useState` updates, `fetch`, timers, promises, `Suspense`, `console`, `process` or DOM. `Intl`, `toLocaleString`, `toLocaleDateString`, `localeCompare` and the other locale methods throw: format with the kit.
 - The sandbox wraps your output in the kit's `Section` (the section's `id`, `py-section` spacing and the Studio's markers). Do not render `Section` yourself; start with `Container` or your own element.
 - TypeScript is strict: handle optional fields (`items ?? []`, `price != null`).
@@ -54,7 +55,7 @@ A section shows values of the site's data sources (`forge_list_data_sources`) in
 - **The whole value.** List the slugs in `dataSources` when saving, and read them with `useData("pool")`. Use it for lists and tables, such as upcoming dates.
 - **One value an editor picks.** A `dataRef` field holds `{ source, path }`; read it with `useDataRef(props.figure)`. Its sources need not be in `dataSources`.
 
-Values are JSON as the address sent them: check their type before use, and render a fallback when `useData` or `useDataRef` gives `undefined` (the source has no value yet) or the value has another shape. Large amounts often come as strings: `Number(value)`. Show instants with `formatDateTime`, which converts them to Norwegian time. The save's test render runs with the sources' current values.
+Values are JSON as the address sent them: check their type before use, and render a fallback when `useData` or `useDataRef` gives `undefined` (the source has no value yet) or the value has another shape. Large amounts often come as strings: `Number(value)`. Show instants with `formatDateTime`, which converts them to Norwegian time and takes RFC 3339 strings, milliseconds and Unix seconds. The save's test render runs with the sources' current values.
 
 ```tsx
 import { Container, formatDateTime, useData, useRenderContext } from "@forge/kit";
@@ -123,6 +124,7 @@ export default function Estimate({ hourlyRate, callOut }: Props) {
 - Links through `Link` or `Button`; their text says where they lead. External addresses are `https:`, `http:`, `mailto:` or `tel:`.
 - No scripts, iframes, forms or event handlers, and no inputs besides the number inputs of a calculator: the sanitizer removes them, and the save lists what it removed in `warnings`. Interactive disclosure works with `<details>` and `<summary>`; numbers a visitor enters work with the kit's calculator.
 - Lists as `ul`/`ol`, tables with `th` and `scope`, decorative icons without `title`.
+- Charts are inline SVG with `svg`, `g`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon` and `title`, coloured with theme classes (`fill-primary`, `stroke-muted`); no `use`, `image`, `text`, gradients or animation. Put the figures in text or a table as well, and give the `svg` `role="img"` and an `aria-label`.
 - Ids are prefixed with the section's id; `href="#id"` and `aria-labelledby` follow.
 
 ## Limits

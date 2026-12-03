@@ -37,7 +37,7 @@ You rebuild the website of a small business as a better site in Web Forge. A sit
 - **Map.** The map section is the way to show the address; use it on the contact page or the home page.
 - **Price lists.** `price` is optional per item, so a menu or a list of treatments without prices uses the price list too.
 - **Team.** Photos are optional; leave them out rather than use a placeholder. A member can have a `link`, such as the person's own booking page.
-- **Key figures.** A few values from data sources with a label each. `format` is `number` (with `decimals` and `divideBy`, such as `1000000` for lovelace to ADA; numbers sent as strings work), `text`, `date`, `dateTime` (shown in Norwegian time) or `count` (the length of a list); `prefix` and `suffix` add units. Lists and tables of a source need a custom section.
+- **Key figures.** A few values from data sources with a label each. `format` is `number` (with `decimals` and `divideBy`, such as `1000000` for lovelace to ADA; numbers sent as strings work), `text`, `date`, `dateTime` (shown in Norwegian time, from RFC 3339 strings, milliseconds or Unix seconds) or `count` (the length of a list); `prefix` and `suffix` add units. Lists and tables of a source need a custom section.
 
 ## Content rules
 

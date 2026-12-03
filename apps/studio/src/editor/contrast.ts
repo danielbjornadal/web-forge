@@ -1,36 +1,4 @@
-import type { ColourToken, ThemeTokens } from "@forge/schema";
-
-function channel(value: number): number {
-  const s = value / 255;
-  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-}
-
-function rgb(hex: string): [number, number, number] | null {
-  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!match?.[1]) return null;
-  const digits = match[1].length === 3 ? [...match[1]].map((d) => d + d).join("") : match[1];
-  return [0, 2, 4].map((i) => Number.parseInt(digits.slice(i, i + 2), 16)) as [
-    number,
-    number,
-    number,
-  ];
-}
-
-function luminance(hex: string): number | null {
-  const value = rgb(hex);
-  if (!value) return null;
-  const [r, g, b] = value.map(channel) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** WCAG 2 contrast ratio of two hex colours, from 1 to 21; null when one is not a hex colour. */
-export function contrastRatio(a: string, b: string): number | null {
-  const la = luminance(a);
-  const lb = luminance(b);
-  if (la === null || lb === null) return null;
-  const [light, dark] = la > lb ? [la, lb] : [lb, la];
-  return (light + 0.05) / (dark + 0.05);
-}
+import { type ColourToken, contrastRatio, type ThemeTokens } from "@forge/schema";
 
 /** WCAG AA for normal text. */
 export const AA_TEXT = 4.5;
