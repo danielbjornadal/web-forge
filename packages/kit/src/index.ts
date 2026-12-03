@@ -4,6 +4,22 @@
  * markup for the same input.
  */
 export {
+  CALC_EMPTY,
+  type CalcOutputSpec,
+  type CalcTerms,
+  type CalcValues,
+  calcOutputText,
+  computeCalc,
+} from "./calc";
+export {
+  CalcInput,
+  type CalcInputProps,
+  CalcOutput,
+  type CalcOutputProps,
+  Calculator,
+  type CalculatorProps,
+} from "./calculator";
+export {
   RenderContext,
   type RenderContextValue,
   type ResolvedMedia,

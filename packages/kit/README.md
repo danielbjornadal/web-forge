@@ -34,6 +34,12 @@
 | `useDataRef(ref)` | `{ value, fetchedAt }` of the value a `dataRef` field points to, or `undefined`                          |
 | `readDataPath`    | The value at a path of keys and array indexes (`blocks.0.slotTime`) in a JSON value; own properties only |
 
+## Calculators
+
+`Calculator`, `CalcInput` and `CalcOutput` give a section number inputs and results that follow them. A result is `base` plus the sum of its terms, each a factor times one input or times several (`{ "length*width": 450 }`); the section computes the factors while rendering. The page is served with the results of the calculator's `defaults`, as `<output>` elements whose terms travel in `data-calc-*` attributes, and the renderer's site script computes them again as a visitor changes an input. Both use `@forge/kit/calc`, which holds the arithmetic and the number format, so the server and the browser show the same result. An output with an empty input shows `–`.
+
+Further kinds of input (a slider, a choice) each add a component here and a row in the sanitizer's allow-list; a result that is not a sum of products adds a kind beside `terms` in `@forge/kit/calc`.
+
 ## Formatters
 
 `formatTime`, `formatTimeRange`, `formatDate`, `formatDateTime`, `formatWeekday`, `formatWeekdayRange`, `formatNumber`, `formatPrice` and `formatFileSize` format for `nb-NO`, `nn-NO` and `en-GB`. Dates put the day first (`30.10.2026`, `30. oktober 2026`, `30 October 2026`), times use the 24-hour clock (`08:00–16:00`), and Norwegian weekday and month names are lower case. `formatDateTime` shows an instant in Norwegian time, CET or CEST by the date: `30.10.2026 kl. 14:30` in Norwegian, `30.10.2026 14:30` in English.

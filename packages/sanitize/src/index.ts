@@ -58,6 +58,9 @@ const htmlTags = [
   "picture",
   "source",
   "button",
+  "label",
+  "input",
+  "output",
 ];
 
 const svgTags = [
@@ -142,6 +145,10 @@ const tagAttributes: Record<string, readonly string[]> = {
   td: ["colspan", "rowspan"],
   details: ["open"],
   button: ["type"],
+  // The calculators of @forge/kit, which the site script enhances.
+  div: ["data-calc", "data-calc-locale"],
+  input: ["type", "name", "value", "min", "max", "step", "inputmode", "data-calc-input"],
+  output: ["data-calc-terms", "data-calc-base", "data-calc-decimals"],
   ...Object.fromEntries(
     svgTags.filter((tag) => tag !== "title").map((tag) => [tag, svgAttributes]),
   ),
@@ -195,6 +202,14 @@ function srcsetAllowed(value: string): boolean {
   });
 }
 
+/** Calculator attributes hold numbers, a locale or terms as JSON; the site script parses them again. */
+const calcValues: Record<string, RegExp> = {
+  "data-calc-locale": /^[a-z]{2}-[A-Z]{2}$/,
+  "data-calc-base": /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i,
+  "data-calc-decimals": /^\d$/,
+  "data-calc-terms": /^\{[^<>]{0,4000}\}$/,
+};
+
 /** SVG presentation values may not reference a resource or script. */
 const unsafeSvgValue = /url\s*\(|javascript\s*:|data\s*:/i;
 
@@ -202,6 +217,7 @@ function valueAllowed(tag: string, name: string, value: string): boolean {
   if (name === "href") return hrefAllowed(value);
   if (name === "src") return mediaUrlAllowed(value);
   if (name === "srcset") return srcsetAllowed(value);
+  if (Object.hasOwn(calcValues, name)) return calcValues[name]?.test(value) ?? false;
   if (svgTagSet.has(tag)) return !unsafeSvgValue.test(value);
   return true;
 }
@@ -226,8 +242,9 @@ export type SanitizeReport = {
  * above. `href` takes `https:`, `http:`, `mailto:`, `tel:`, root-relative paths
  * and fragments; `src` and `srcset` only the site's media (`/_media/...`);
  * `target` only `_blank`, which forces `rel="noopener noreferrer"`; a `button`
- * is always `type="button"`. `data-section-id` is removed: only the section's
- * own wrapper, added after sanitizing, carries it. Ids are namespaced with
+ * is always `type="button"`, and an `input` always `type="number"` (there are no
+ * forms to submit it). `data-section-id` is removed: only the section's own
+ * wrapper, added after sanitizing, carries it. Ids are namespaced with
  * `options.sectionId`. Sanitizing the output again returns it unchanged.
  */
 export function sanitizeSectionHtmlWithReport(
@@ -249,7 +266,7 @@ export function sanitizeSectionHtmlWithReport(
     allowedSchemes: ["http", "https", "mailto", "tel"],
     allowedSchemesAppliedToAttributes: ["href", "src"],
     allowProtocolRelative: false,
-    selfClosing: ["img", "br", "hr", "source"],
+    selfClosing: ["img", "br", "hr", "source", "input"],
     nonTextTags,
     disallowedTagsMode: "discard",
     parseStyleAttributes: false,
@@ -286,6 +303,7 @@ export function sanitizeSectionHtmlWithReport(
           }
         }
         if (tagName === "button") kept.type = "button";
+        if (tagName === "input") kept.type = "number";
         return { tagName, attribs: kept };
       },
     },

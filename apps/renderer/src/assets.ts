@@ -74,17 +74,27 @@ export async function buildStylesheet(): Promise<Asset> {
   return asset("site", "css", "text/css; charset=utf-8", css);
 }
 
-/** Bundles a script of `src/client/` (`site` or `preview`) with esbuild. */
+/**
+ * Bundles a script of `src/client/` (`site` or `preview`) with esbuild, with the modules it
+ * imports, such as `@forge/kit/calc`. `tsconfigRaw` keeps esbuild from reading the packages'
+ * tsconfig files, whose base config the renderer's image does not hold.
+ */
 export async function buildScript(name: "site" | "preview" = "site"): Promise<Asset> {
-  const { transform } = await import("esbuild");
+  const { build } = await import("esbuild");
   const file = join(dirname(fileURLToPath(import.meta.url)), "client", `${name}.ts`);
-  const result = await transform(await readFile(file, "utf8"), {
-    loader: "ts",
+  const result = await build({
+    entryPoints: [file],
+    bundle: true,
+    write: false,
     format: "iife",
     target: "es2020",
     minify: true,
+    tsconfigRaw: {},
+    logLevel: "silent",
   });
-  return asset(name, "js", "text/javascript; charset=utf-8", result.code);
+  const output = result.outputFiles[0];
+  if (!output) throw new Error(`Bundling ${name}.ts gave no output`);
+  return asset(name, "js", "text/javascript; charset=utf-8", output.text);
 }
 
 /**

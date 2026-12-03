@@ -43,6 +43,7 @@ Changing the fields keeps the sections already placed; those whose props no long
 | `formatWeekday`, `formatWeekdayRange`, `weekdayOf` | `formatWeekday("monday", locale, style?)`: `mandag`; `weekdayOf(isoDate)`                                                                                                               |
 | `formatFileSize`                                   | `formatFileSize(bytes, locale)`: `2,4 MB`                                                                                                                                               |
 | `resolveLink`                                      | `resolveLink(useRenderContext(), link)`: `{ href, target?, rel?, current }` or undefined                                                                                                |
+| `Calculator`, `CalcInput`, `CalcOutput`            | Number inputs a visitor changes and results that follow them; see [Calculators](#calculators)                                                                                           |
 
 Take the locale from `useRenderContext().locale`, not a literal, so the section follows the site's language.
 
@@ -81,6 +82,33 @@ export default function Blocks({ heading }: Props) {
 }
 ```
 
+## Calculators
+
+A calculator lets visitors enter numbers and see results change, such as a price estimate or the rewards of an amount. The page is served with the results of `defaults`, and the site's script computes them again as an input changes; none of your code reaches the browser.
+
+- `<Calculator defaults={{ name: value }}>` holds the inputs and results; `className` lays them out.
+- `<CalcInput name label min? max? step? />` is a number input inside its label.
+- `<CalcOutput terms base? decimals? />` is a result: `base` plus each factor in `terms` times its input, or times several inputs joined by `*` (`{ "length*width": 450 }`). It shows `–` while an input it uses is empty. Add units as text around it.
+
+Compute the factors while rendering, from props and data sources: a result is a sum of products of the visitor's inputs, so a rate or a price that changes the result goes into the factor. For a table of results, place one `CalcOutput` per cell.
+
+```tsx
+import { CalcInput, CalcOutput, Calculator, Container } from "@forge/kit";
+
+export default function Estimate({ hourlyRate, callOut }: Props) {
+  return (
+    <Container width="narrow">
+      <Calculator defaults={{ hours: 2 }} className="grid gap-4 rounded-box bg-surface p-gutter">
+        <CalcInput name="hours" label="Timer" min={0} step={0.5} />
+        <p className="text-2xl font-semibold">
+          kr <CalcOutput terms={{ hours: hourlyRate }} base={callOut} />
+        </p>
+      </Calculator>
+    </Container>
+  );
+}
+```
+
 ## Styling
 
 - Tailwind utility classes in `className`, with Tailwind's default scale and breakpoints (`md:grid-cols-2`, `gap-6`, `text-3xl`).
@@ -93,7 +121,7 @@ export default function Blocks({ heading }: Props) {
 - No `h1`: the page has one. Start at `h2` and do not skip levels.
 - Pictures only through `Image` with media ids from `forge_import_media`; `alt` from the image value, `""` only for decoration.
 - Links through `Link` or `Button`; their text says where they lead. External addresses are `https:`, `http:`, `mailto:` or `tel:`.
-- No scripts, iframes, forms, inputs or event handlers: the sanitizer removes them, and the save lists what it removed in `warnings`. Interactive disclosure works with `<details>` and `<summary>`.
+- No scripts, iframes, forms or event handlers, and no inputs besides the number inputs of a calculator: the sanitizer removes them, and the save lists what it removed in `warnings`. Interactive disclosure works with `<details>` and `<summary>`; numbers a visitor enters work with the kit's calculator.
 - Lists as `ul`/`ol`, tables with `th` and `scope`, decorative icons without `title`.
 - Ids are prefixed with the section's id; `href="#id"` and `aria-labelledby` follow.
 

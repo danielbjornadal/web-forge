@@ -45,7 +45,21 @@ const cases: Array<[string, string, string]> = [
     '<p style="background:url(x)">k</p><style>p{}</style>',
     "<p>k</p>",
   ],
-  ["drops h1, form and input", "<h1>l</h1><form><input name=q /></form>", "l"],
+  [
+    "drops h1, form and select, and makes every input a number input",
+    '<h1>l</h1><form><input type="password" name="q" /></form><select><option>o</option></select>',
+    'l<input type="number" name="q" />',
+  ],
+  [
+    "drops calculator attributes that do not hold their kind of value",
+    '<div data-calc data-calc-locale="x"><output data-calc-terms="[1]" data-calc-base="1px" data-calc-decimals="12">o</output></div>',
+    "<div data-calc><output>o</output></div>",
+  ],
+  [
+    "keeps the kit's calculator",
+    '<div data-calc="" data-calc-locale="en-GB"><label class="block">ADA<input type="number" name="ada" value="1000" step="any" inputMode="decimal" data-calc-input=""/></label><output data-calc-terms="{&quot;ada&quot;:1.5}" data-calc-base="0" data-calc-decimals="0" aria-live="polite">1,500</output></div>',
+    '<div data-calc data-calc-locale="en-GB"><label class="block">ADA<input type="number" name="ada" value="1000" step="any" inputmode="decimal" data-calc-input /></label><output data-calc-terms="{&quot;ada&quot;:1.5}" data-calc-base="0" data-calc-decimals="0" aria-live="polite">1,500</output></div>',
+  ],
   [
     "drops svg use, foreignObject and xlink:href",
     '<svg viewBox="0 0 1 1"><use xlink:href="#x"></use><foreignObject><p>m</p></foreignObject><path d="M0 0" fill="url(#g)"></path></svg>',

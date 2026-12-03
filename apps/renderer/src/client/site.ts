@@ -1,7 +1,14 @@
 /*
  * The one script of every site. Each page works without it; it only enhances:
- * the mobile menu, carousels, the gallery lightbox and contact forms.
+ * the mobile menu, carousels, the gallery lightbox, contact forms and calculators.
  */
+
+import {
+  type CalcOutputSpec,
+  calcOutputText,
+  readCalcLocale,
+  readCalcOutput,
+} from "@forge/kit/calc";
 
 const english = document.documentElement.lang.startsWith("en");
 const labels = english
@@ -159,7 +166,36 @@ function setUpForms() {
   }
 }
 
+function setUpCalculators() {
+  for (const calculator of document.querySelectorAll<HTMLElement>("[data-calc]")) {
+    const own = <T extends Element>(selector: string) =>
+      [...calculator.querySelectorAll<T>(selector)].filter(
+        (element) => element.closest("[data-calc]") === calculator,
+      );
+    const locale = readCalcLocale(calculator.dataset.calcLocale);
+    const inputs = own<HTMLInputElement>("input[data-calc-input]");
+    const outputs: Array<[HTMLOutputElement, CalcOutputSpec]> = [];
+    for (const output of own<HTMLOutputElement>("output[data-calc-terms]")) {
+      const spec = readCalcOutput({
+        terms: output.dataset.calcTerms,
+        base: output.dataset.calcBase,
+        decimals: output.dataset.calcDecimals,
+      });
+      if (spec) outputs.push([output, spec]);
+    }
+    if (inputs.length === 0 || outputs.length === 0) continue;
+    calculator.addEventListener("input", () => {
+      const values: Record<string, number> = {};
+      for (const input of inputs)
+        if (input.name && input.value.trim() !== "") values[input.name] = Number(input.value);
+      for (const [output, spec] of outputs)
+        output.textContent = calcOutputText(spec, values, locale);
+    });
+  }
+}
+
 setUpMenus();
 setUpCarousels();
 setUpLightbox();
 setUpForms();
+setUpCalculators();

@@ -2,6 +2,15 @@ import { defaultThemeTokens, type MediaRef, type RichTextDocument } from "@forge
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import {
+  type CalcTerms,
+  type CalcValues,
+  calcOutputText,
+  computeCalc,
+  parseCalcTerms,
+  readCalcOutput,
+} from "./calc";
+import { CalcInput, CalcOutput, Calculator } from "./calculator";
 import { RenderContext, type RenderContextValue } from "./context";
 import { readDataPath } from "./data";
 import {
@@ -199,4 +208,53 @@ it("reads data paths through own properties only", () => {
   expect(readDataPath(value, "pool.toString")).toBeUndefined();
   expect(readDataPath(value, "pool.blocks.length")).toBeUndefined();
   expect(readDataPath(value, "pool.constructor.name")).toBeUndefined();
+});
+
+describe("calculators", () => {
+  it.each<[string, CalcTerms, CalcValues, number, number | undefined]>([
+    ["single terms", { hours: 950, visits: 450 }, { hours: 2, visits: 1 }, 0, 2350],
+    ["a product of inputs on a base", { "length*width": 450 }, { length: 2, width: 3 }, 100, 2800],
+    ["with an input missing", { hours: 950, visits: 450 }, { hours: 2 }, 0, undefined],
+    ["with an input that is no number", { hours: 950 }, { hours: Number.NaN }, 0, undefined],
+  ])("computes %s", (_name, terms, values, base, expected) => {
+    expect(computeCalc(terms, values, base)).toBe(expected);
+  });
+
+  it.each<[string, unknown]>([
+    ["an array", [1]],
+    ["a key that is no input name", { "constructor()": 1 }],
+    ["a factor that is no number", { hours: "950" }],
+    ["more than 50", Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`x${i}`, 1]))],
+  ])("refuses terms that are %s", (_name, terms) => {
+    expect(parseCalcTerms(terms)).toBeUndefined();
+  });
+
+  it("fails the render for terms the site script would refuse", () => {
+    expect(() =>
+      render(
+        <Calculator>
+          <CalcOutput terms={{ "hours + 1": 950 }} />
+        </Calculator>,
+      ),
+    ).toThrow(/CalcOutput/);
+  });
+
+  it("serves the result of its defaults, and the site script reads the same spec back", () => {
+    const html = render(
+      <Calculator defaults={{ ada: 1000 }}>
+        <CalcInput name="ada" label="ADA" />
+        <CalcOutput terms={{ ada: 1.5 }} base={2} decimals={1} />
+      </Calculator>,
+    );
+    expect(html).toContain('value="1000"');
+    expect(html).toContain(">1\u00a0502,0</output>");
+    const attribute = (name: string) =>
+      new RegExp(`${name}="([^"]*)"`).exec(html)?.[1]?.replaceAll("&quot;", '"');
+    const spec = readCalcOutput({
+      terms: attribute("data-calc-terms"),
+      base: attribute("data-calc-base"),
+      decimals: attribute("data-calc-decimals"),
+    });
+    expect(spec && calcOutputText(spec, { ada: 1000 }, "nb-NO")).toBe("1\u00a0502,0");
+  });
 });
