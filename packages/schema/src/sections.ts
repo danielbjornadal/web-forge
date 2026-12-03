@@ -267,8 +267,8 @@ export const sectionTypes = {
             role: f.text({ label: "Role", maxLength: 80 }),
             bio: f.text({ label: "Bio", multiline: true, maxLength: 600 }),
             image: f.image({ label: "Photo" }),
-            email: f.text({ label: "E-mail", maxLength: 120 }),
-            phone: f.text({ label: "Phone", maxLength: 40 }),
+            email: f.text({ label: "E-mail", maxLength: 120, translate: false }),
+            phone: f.text({ label: "Phone", maxLength: 40, translate: false }),
             link: f.link({ label: "Link", help: "Such as the person's own booking page." }),
           },
         }),
@@ -367,16 +367,19 @@ export const sectionTypes = {
         label: "Address",
         multiline: true,
         maxLength: 300,
+        translate: false,
         help: "Leave empty to use the address from the business details.",
       }),
       phone: f.text({
         label: "Phone",
         maxLength: 40,
+        translate: false,
         help: "Leave empty to use the business phone.",
       }),
       email: f.text({
         label: "E-mail",
         maxLength: 120,
+        translate: false,
         help: "Leave empty to use the business e-mail.",
       }),
       showOpeningHours: f.boolean({ label: "Show opening hours", default: false }),
@@ -403,6 +406,7 @@ export const sectionTypes = {
       recipient: f.text({
         label: "Send messages to",
         maxLength: 254,
+        translate: false,
         help: "An e-mail address. Leave empty to use the business e-mail.",
       }),
       successMessage: f.text({
@@ -426,6 +430,7 @@ export const sectionTypes = {
       address: f.text({
         label: "Address",
         maxLength: 300,
+        translate: false,
         help: "Leave empty to use the address from the business details.",
       }),
       zoom: f.number({ label: "Zoom", min: 3, max: 20, integer: true, default: 15 }),
@@ -443,6 +448,7 @@ export const sectionTypes = {
       heading,
       url: f.text({
         label: "Video address",
+        translate: false,
         required: true,
         maxLength: 500,
         help: "A YouTube or Vimeo address.",

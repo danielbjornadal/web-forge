@@ -6,6 +6,7 @@ import {
   type PageDoc,
   type SiteDocument,
   type SiteSettings,
+  type TranslatableText,
 } from "@forge/schema";
 import { sql } from "drizzle-orm";
 import {
@@ -354,6 +355,31 @@ export const dataSources = pgTable(
   ],
 );
 
+/** A translation of an original text, with the places (`TextUse.slot`) the text had when it was translated. */
+export type StoredTranslation = {
+  source: TranslatableText;
+  value: TranslatableText;
+  slots: string[];
+};
+
+/**
+ * A site's translations into one of its languages, by original text, and its page paths in
+ * that language by page id. The row stays when the language is removed from the site.
+ */
+export const siteTranslations = pgTable(
+  "site_translations",
+  {
+    id: id(),
+    siteId: siteId(),
+    locale: text("locale").notNull(),
+    texts: jsonb("texts").$type<StoredTranslation[]>().notNull().default([]),
+    paths: jsonb("paths").$type<Record<string, string>>().notNull().default({}),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [unique("site_translations_site_locale_unique").on(t.siteId, t.locale)],
+);
+
 export const domains = pgTable(
   "domains",
   {
@@ -671,6 +697,7 @@ export type ApiKey = typeof apiKeys.$inferSelect;
 export type AuditEntry = typeof auditLog.$inferSelect;
 export type CustomSection = typeof customSections.$inferSelect;
 export type DataSource = typeof dataSources.$inferSelect;
+export type SiteTranslationRow = typeof siteTranslations.$inferSelect;
 export type Domain = typeof domains.$inferSelect;
 export type FormSubmission = typeof formSubmissions.$inferSelect;
 export type Session = typeof sessions.$inferSelect;

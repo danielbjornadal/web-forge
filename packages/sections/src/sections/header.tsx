@@ -1,6 +1,6 @@
 import { Button, Container, field, Icon, Image, Link, useRenderContext } from "@forge/kit";
 import { useMessages } from "../messages";
-import { itemKey } from "../parts";
+import { itemKey, LanguageMenu } from "../parts";
 import { cx, useTemplateStyle } from "../style";
 import type { SectionComponentProps } from "../types";
 
@@ -60,6 +60,7 @@ export function HeaderSection({ id, variant, props }: SectionComponentProps<"hea
         )}
       >
         {brand}
+        <LanguageMenu className={cx(centered && "md:order-last")} />
         {navigation.length === 0 ? (
           action
         ) : (

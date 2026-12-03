@@ -10,7 +10,7 @@
 
 ## Render context
 
-`RenderContext` is a React context the renderer provides around every page; `useRenderContext()` reads it. It holds the site's locale and settings, the theme, the mode (`published` or `preview`), the page being rendered, today's date in the site's time zone, resolvers for page links, site paths, media items and the contact form's address, under `data` the values of the site's data sources by slug (a custom section gets those it reads), and, under `form`, what contact forms need besides: the signed time stamp of a section's form, the outcome of the visitor's last post, and the Turnstile site key. The renderer provides `form`; custom sections have none, as they cannot hold forms.
+`RenderContext` is a React context the renderer provides around every page; `useRenderContext()` reads it. It holds the site's locale and settings, the theme, the mode (`published` or `preview`), the page being rendered, today's date in the site's time zone, resolvers for page links, site paths, media items and the contact form's address, under `data` the values of the site's data sources by slug (a custom section gets those it reads), under `languages` the page in each language of a site in more than one (the language's name, the page's address in it, and which one is current), and, under `form`, what contact forms need besides: the signed time stamp of a section's form, the outcome of the visitor's last post, and the Turnstile site key. The renderer provides `form`; custom sections have none, as they cannot hold forms.
 
 ## Primitives
 

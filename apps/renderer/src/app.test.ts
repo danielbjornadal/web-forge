@@ -80,6 +80,28 @@ const liveDocument: SiteDocument = {
   data: { bookings: { value: { available_today: 46 }, fetchedAt: "2026-11-26T11:00:00.000Z" } },
 };
 
+/** The document in bokmål with an English translation the published site shows, and nynorsk it does not. */
+const bilingualDocument: SiteDocument = {
+  ...document,
+  site: {
+    ...document.site,
+    languages: [
+      { locale: "en-GB", live: true },
+      { locale: "nn-NO", live: false },
+    ],
+  },
+  translations: {
+    "en-GB": {
+      texts: [
+        { source: "Om oss", value: "About us" },
+        { source: "Kom innom", value: "Drop by" },
+      ],
+      paths: { "page-about": "/about-us" },
+    },
+    "nn-NO": { texts: [] },
+  },
+};
+
 const site = (id: string, status: RendererSite["status"]): RendererSite => ({
   id,
   slug: id,
@@ -99,6 +121,7 @@ const hostTable: Record<string, ResolvedHost> = {
   ),
   "bakeri.no": { site: site("claimed", "claimed"), via: "domain" },
   "timebok.no": { site: site("live", "claimed"), via: "domain" },
+  "bilingual.no": { site: site("bilingual", "claimed"), via: "domain" },
   "draft-abcd2345.sites.test": {
     site: site("draft", "draft"),
     via: "preview-token",
@@ -128,9 +151,11 @@ const hosts: HostResolver = {
 };
 
 const previewToken = "preview-token-0123456789";
+const bilingualPreviewToken = "preview-token-bilingual";
 const documents: DocumentSource = {
   published: async (published) => {
     if (published.id === "live") return liveDocument;
+    if (published.id === "bilingual") return bilingualDocument;
     const family = fontSites.get(published.id);
     if (!family) return document;
     const theme = { ...document.site.theme, fonts: { heading: family, body: family } };
@@ -139,7 +164,9 @@ const documents: DocumentSource = {
   preview: async (token) =>
     token === previewToken
       ? { ok: true, siteId: "draft", document, issues: [] }
-      : { ok: false, reason: "invalid_token" },
+      : token === bilingualPreviewToken
+        ? { ok: true, siteId: "bilingual", document: bilingualDocument, issues: [] }
+        : { ok: false, reason: "invalid_token" },
 };
 
 const media: MediaStore = {
@@ -387,6 +414,35 @@ it.each<[string, string, string, number, Check?]>([
     200,
     (r) => expect(r.headers.get("x-robots-tag")).toContain("noindex"),
   ],
+  [
+    "a page in a further language under its prefix, with links to the page in every language",
+    "bilingual.no",
+    "/en/about-us",
+    200,
+    (_r, body) => {
+      expect(body).toContain('<html lang="en-GB"');
+      expect(body).toContain("<title>About us");
+      expect(body).toContain('hreflang="nb-NO" href="https://bilingual.no/om-oss"');
+      expect(body).toContain('hreflang="x-default" href="https://bilingual.no/om-oss"');
+      expect(body).toContain('href="/om-oss" hrefLang="nb-NO"');
+      expect(body).not.toContain('hreflang="nn-NO"');
+    },
+  ],
+  [
+    "a page of a further language with its main-language path",
+    "bilingual.no",
+    "/en/om-oss",
+    301,
+    (r) => expect(r.headers.get("location")).toBe("/en/about-us"),
+  ],
+  ["a language the published site does not show", "bilingual.no", "/nn/om-oss", 404],
+  [
+    "a language the published site does not show yet in the preview",
+    "preview.test",
+    `/_preview/${bilingualPreviewToken}/nn/om-oss`,
+    200,
+    (_r, body) => expect(body).toContain('<html lang="nn-NO"'),
+  ],
   ["a media item the document does not reference", "bakeri.no", "/_media/unknown/original", 404],
   [
     "an SVG",
@@ -535,6 +591,26 @@ it.each<{
     status: 303,
     forwarded: true,
     check: () => expect(submissions.at(-1)?.ip).toBe("198.51.100.9"),
+  },
+  {
+    name: "a post in a further language with its language and the page in it",
+    host: "bilingual.no",
+    path: "/en/_forge/forms/home-contact",
+    body: () => form({ ...message, _ts: renderedAgo(60, "home-contact", "bilingual") }),
+    status: 303,
+    forwarded: true,
+    check: (r) => {
+      expect(r.headers.get("location")).toBe("/en?sent=1#home-contact");
+      expect(submissions.at(-1)).toMatchObject({ locale: "en-GB", pagePath: "/en" });
+    },
+  },
+  {
+    name: "a post in a language the site does not show with 404",
+    host: "bilingual.no",
+    path: "/nn/_forge/forms/home-contact",
+    body: () => form({ ...message, _ts: renderedAgo(60, "home-contact", "bilingual") }),
+    status: 404,
+    forwarded: false,
   },
   {
     name: "a post of the site script with JSON",

@@ -39,6 +39,8 @@ export type TextField = FieldBase<string> & {
   /** Single-line text refuses line breaks. */
   multiline?: boolean;
   maxLength?: number;
+  /** `false` for text that is data rather than prose, such as an address or a phone number: it is not translated. */
+  translate?: boolean;
 };
 export type RichTextField = FieldBase<RichTextDocument> & { kind: "richText" };
 export type ImageField = FieldBase<ImageValue> & { kind: "image" };
@@ -289,6 +291,7 @@ const fieldDefSchema: z.ZodType<FieldDef> = z
       default: z.string().optional(),
       multiline: z.boolean().optional(),
       maxLength: z.number().int().min(1).max(100_000).optional(),
+      translate: z.boolean().optional(),
     }),
     z.strictObject({ ...base, kind: z.literal("richText"), default: richTextSchema.optional() }),
     z.strictObject({ ...base, kind: z.literal("image"), default: imageValueSchema.optional() }),

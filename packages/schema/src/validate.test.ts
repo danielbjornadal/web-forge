@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { f } from "./fields";
+import type { SiteLocale } from "./locales";
 import type { SiteDocument } from "./site";
 import { defaultThemeTokens } from "./theme";
 import { type IssueCode, validateSiteDocument } from "./validate";
@@ -64,7 +65,7 @@ describe("validateSiteDocument", () => {
     expect(doc).toStrictEqual(before);
   });
 
-  it.each<[IssueCode, Mutation, (string | number)[]]>([
+  it.each<[IssueCode, Mutation, (string | number)[], SiteLocale?]>([
     [
       "duplicate_id",
       (doc) => {
@@ -186,11 +187,49 @@ describe("validateSiteDocument", () => {
       },
       ["pages", 1, "path"],
     ],
-  ])("reports %s", (code, mutate, path) => {
+    [
+      "duplicate_language",
+      (doc) => {
+        doc.site.languages = [{ locale: "nb-NO", live: true }];
+      },
+      ["site", "languages", 0, "locale"],
+    ],
+    [
+      "language_prefix_taken",
+      (doc) => {
+        doc.site.languages = [{ locale: "en-GB", live: false }];
+        if (doc.pages[1]) doc.pages[1].path = "/en";
+      },
+      ["pages", 1, "path"],
+    ],
+    [
+      "invalid_props",
+      (doc) => {
+        doc.site.languages = [{ locale: "en-GB", live: true }];
+        doc.translations = {
+          "en-GB": { texts: [{ source: "Ferskt brød hver dag", value: "Fresh ".repeat(30) }] },
+        };
+      },
+      ["pages", 0, "sections", 0, "props", "heading"],
+      "en-GB",
+    ],
+    [
+      "duplicate_path",
+      (doc) => {
+        doc.site.languages = [{ locale: "en-GB", live: true }];
+        doc.pages.push({ id: "contact", path: "/kontakt", title: "Kontakt", sections: [] });
+        doc.translations = { "en-GB": { texts: [], paths: { about: "/info", contact: "/info" } } };
+      },
+      ["pages", 2, "path"],
+      "en-GB",
+    ],
+  ])("reports %s", (code, mutate, path, locale?: SiteLocale) => {
     const doc = baseDocument();
     mutate(doc);
     const result = validateSiteDocument(doc);
     expect(result.ok).toBe(false);
-    expect(result.issues).toContainEqual(expect.objectContaining({ code, path }));
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({ code, path, ...(locale && { locale }) }),
+    );
   });
 });

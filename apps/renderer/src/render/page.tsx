@@ -7,8 +7,9 @@ import { turnstileOrigin } from "../headers";
 import { customSectionCss, customSectionMarker, insertCustomSections } from "./custom";
 import { type FontFile, fontFaceCss, fontPreloadLinks, fontStackCss } from "./fonts";
 import { cssForStyle, escapeHtml } from "./html";
+import type { PageLanguage } from "./languages";
 import { seoHead } from "./seo";
-import { mediaPath, type SiteUrls, sitePath } from "./urls";
+import { formPath, mediaPath, type SiteUrls, sitePath } from "./urls";
 
 /** `previewScript` is included in preview mode only; `fonts` lists every theme family's files. */
 export type AssetUrls = {
@@ -33,6 +34,8 @@ export type PageRenderInput = {
   now: Date;
   /** What contact forms on the page need besides their address. */
   form?: NonNullable<RenderContextValue["form"]>;
+  /** The page in each of the site's languages; empty or absent for a site in one language. */
+  languages?: readonly PageLanguage[];
 };
 
 /** Whether the page holds a contact section that shows its form. */
@@ -76,8 +79,17 @@ export function createRenderContext(input: PageRenderInput): RenderContextValue 
       resolved.set(mediaId, value);
       return value;
     },
-    formAction: (sectionId) => `${urls.basePath}/_forge/forms/${encodeURIComponent(sectionId)}`,
+    formAction: (sectionId) => formPath(urls, sectionId),
     ...(input.form && { form: input.form }),
+    ...(input.languages &&
+      input.languages.length > 1 && {
+        languages: input.languages.map(({ locale, name, href, current }) => ({
+          locale,
+          name,
+          href,
+          current,
+        })),
+      }),
     currentPath: input.page.path,
     today: osloDate(input.now),
     renderedAt: input.now.getTime(),
@@ -100,8 +112,12 @@ function PreviewBanner({ issues, input }: { issues: Issue[]; input: PageRenderIn
         </summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           {issues.slice(0, 20).map((issue) => (
-            <li key={`${issue.path.join(".")}:${issue.code}`}>
-              <code>{issue.path.join(".")}</code>: {issue.message}
+            <li key={`${issue.locale ?? ""}:${issue.path.join(".")}:${issue.code}`}>
+              <code>
+                {issue.locale ? `${issue.locale} ` : ""}
+                {issue.path.join(".")}
+              </code>
+              : {issue.message}
             </li>
           ))}
         </ul>
@@ -140,13 +156,27 @@ export function renderPage(input: PageRenderInput): string {
     input.mode === "published" && input.form?.turnstileSiteKey && pageHasForm(page)
       ? [`<script src="${turnstileOrigin}/turnstile/v0/api.js" async defer></script>`]
       : [];
+  const text = messages[document.site.locale];
+  const labels = [
+    ["close", text.close],
+    ["previous", text.previous],
+    ["next", text.next],
+  ]
+    .map(([name, label]) => ` data-label-${name}="${escapeHtml(label ?? "")}"`)
+    .join("");
   return [
     "<!doctype html>",
-    `<html lang="${escapeHtml(document.site.locale)}"${studio}>`,
+    `<html lang="${escapeHtml(document.site.locale)}"${labels}${studio}>`,
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    seoHead({ document, page, urls: input.urls, noindex: input.noindex }),
+    seoHead({
+      document,
+      page,
+      urls: input.urls,
+      noindex: input.noindex,
+      languages: input.languages ?? [],
+    }),
     ...fontPreloadLinks(theme, fonts),
     `<link rel="stylesheet" href="${escapeHtml(input.assets.stylesheet)}">`,
     `<style>${cssForStyle(css)}</style>`,

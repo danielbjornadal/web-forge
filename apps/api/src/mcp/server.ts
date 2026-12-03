@@ -10,6 +10,7 @@ import { registerMediaTools } from "./tools/media";
 import { registerPageTools } from "./tools/pages";
 import { registerPublishingTools } from "./tools/publishing";
 import { registerSiteTools } from "./tools/sites";
+import { registerTranslationTools } from "./tools/translations";
 
 const instructions =
   "Web Forge builds websites for small businesses as data. Read the authoring guide (forge_get_guide or the resource forge://guide) before building a site; the prompt rebuild_site lays out the whole workflow.";
@@ -41,6 +42,7 @@ export function createForgeMcpServer(ctx: ToolContext): McpServer {
   registerCollectionTools(server, ctx);
   registerCustomSectionTools(server, ctx);
   registerDataSourceTools(server, ctx);
+  registerTranslationTools(server, ctx);
   registerMediaTools(server, ctx);
   registerPublishingTools(server, ctx);
 

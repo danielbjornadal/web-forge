@@ -7,7 +7,11 @@ import {
   emailAddressSchema,
   findContactForm,
   pagePathSchema,
+  prefixedPath,
   sectionIdSchema,
+  siteLanguages,
+  siteLocales,
+  translateDocument,
 } from "@forge/schema";
 import ipaddr from "ipaddr.js";
 import { z } from "zod";
@@ -50,6 +54,8 @@ export const submissionInputSchema = z.strictObject({
   ip: z.string().max(64).optional(),
   userAgent: z.string().max(2_000).optional(),
   turnstileToken: z.string().max(2_048).optional(),
+  /** The further language the form was shown in; its page path then has the language prefix. */
+  locale: z.enum(siteLocales).optional(),
 });
 
 export type SubmissionInput = z.input<typeof submissionInputSchema>;
@@ -130,8 +136,12 @@ export async function receiveSubmission(
     .where(and(eq(sites.id, input.siteId), eq(sites.publishedSnapshotId, input.snapshotId)))
     .limit(1);
   if (!row || row.status === "archived") throw notFound();
-  const form = findContactForm(row.document, input.sectionId);
-  if (!form || form.page.path !== input.pagePath) throw notFound();
+  const { locale } = input;
+  if (locale && !siteLanguages(row.document, "published").includes(locale)) throw notFound();
+  const shown = locale ? translateDocument(row.document, locale) : row.document;
+  const form = findContactForm(shown, input.sectionId);
+  const path = form && locale ? prefixedPath(locale, form.page.path) : form?.page.path;
+  if (!form || path !== input.pagePath) throw notFound();
 
   const { data, issues } = parseSubmissionFields(form.props, input.fields);
   if (issues.length > 0)

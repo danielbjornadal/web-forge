@@ -1,3 +1,4 @@
+import type { SiteLocale } from "@forge/schema";
 import type { Logger } from "../logger";
 
 /** Longer than the API takes at most to store a submission and hand the e-mail to SMTP. */
@@ -14,6 +15,8 @@ export type FormSubmission = {
   ip?: string;
   userAgent?: string;
   turnstileToken?: string;
+  /** The further language the form was shown in; `pagePath` then has its prefix. */
+  locale?: SiteLocale;
 };
 
 export type FormSubmitResult =

@@ -120,6 +120,20 @@ async function checkSettings(
       withIds[key] = { id: newSectionId(), ...section };
   }
   const settings = siteSettingsSchema.parse(withIds);
+  const seen = new Set<string>([settings.locale]);
+  for (const [index, { locale }] of (settings.languages ?? []).entries()) {
+    if (seen.has(locale))
+      throw new AppError("validation_failed", `The site has the language ${locale} already`, [
+        {
+          path: ["languages", index, "locale"],
+          message:
+            locale === settings.locale
+              ? "The main language cannot be a further language too"
+              : "A language is listed once",
+        },
+      ]);
+    seen.add(locale);
+  }
   if (!deps.templates.ids.includes(settings.templateId))
     throw new AppError("validation_failed", `Unknown template ${settings.templateId}`, [
       { path: ["templateId"], message: `Known templates: ${deps.templates.ids.join(", ")}` },

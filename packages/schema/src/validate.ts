@@ -1,9 +1,11 @@
 import type { z } from "zod";
 import { type Fields, fieldsSchema } from "./fields";
 import { type ContactFormProps, contactPropsIssues } from "./forms";
+import { localeInfo, type SiteLocale } from "./locales";
 import { collectReferences, type IssuePath, type Reference } from "./references";
 import { isSectionType, sectionPropsSchema, sectionTypes } from "./sections";
 import { type CollectionItem, type Section, type SiteDocument, siteDocumentSchema } from "./site";
+import { siteLanguages, translateDocument } from "./translations";
 
 export type IssueCode =
   /** The document does not have the shape of a site document. */
@@ -27,7 +29,11 @@ export type IssueCode =
   /** A custom section could not be rendered; `reason` holds the sandbox's code. */
   | "custom_render_failed"
   /** The document is larger than a site document may be, such as the rendered custom sections. */
-  | "document_too_large";
+  | "document_too_large"
+  /** A further language is listed twice, or is the main language. */
+  | "duplicate_language"
+  /** A page's path starts with the prefix of one of the site's further languages, such as `/en`. */
+  | "language_prefix_taken";
 
 export type Issue = {
   path: IssuePath;
@@ -35,6 +41,8 @@ export type Issue = {
   message: string;
   /** A machine-readable cause, such as the sandbox's render error code (`runtime_error`). */
   reason?: string;
+  /** The further language the issue is in: its path points into the document translated to it. */
+  locale?: SiteLocale;
 };
 
 export type SiteDocumentValidation =
@@ -96,6 +104,33 @@ export function validateSiteDocument(input: unknown): SiteDocumentValidation {
   });
   if (!doc.pages.some((page) => page.path === "/"))
     issues.push({ path: ["pages"], code: "missing_home_page", message: "No page has the path /" });
+
+  const languages = new Set<SiteLocale>([doc.site.locale]);
+  (doc.site.languages ?? []).forEach(({ locale }, index) => {
+    if (languages.has(locale))
+      issues.push({
+        path: ["site", "languages", index, "locale"],
+        code: "duplicate_language",
+        message:
+          locale === doc.site.locale
+            ? `${locale} is the site's main language`
+            : `${locale} is listed twice`,
+      });
+    languages.add(locale);
+  });
+  const prefixes = new Map<string, SiteLocale>(
+    siteLanguages(doc, "preview").map((locale) => [localeInfo[locale].prefix, locale]),
+  );
+  doc.pages.forEach((page, index) => {
+    const prefix = page.path.split("/")[1] ?? "";
+    const locale = prefixes.get(prefix);
+    if (locale)
+      issues.push({
+        path: ["pages", index, "path"],
+        code: "language_prefix_taken",
+        message: `Paths starting with /${prefix} hold the ${locale} version of the site`,
+      });
+  });
 
   doc.media.forEach((media, index) => {
     checkUnique("media", media.id, ["media", index, "id"], "duplicate_id", "media id");
@@ -259,5 +294,12 @@ export function validateSiteDocument(input: unknown): SiteDocumentValidation {
     pages: doc.pages.map((page) => ({ ...page, sections: page.sections.map(normalise) })),
     items: doc.items.map((item) => ({ ...item, data: itemData.get(item) ?? item.data })),
   };
+
+  for (const locale of siteLanguages(document, "preview")) {
+    if (!document.translations?.[locale]) continue;
+    const translated = validateSiteDocument(translateDocument(document, locale));
+    if (!translated.ok) issues.push(...translated.issues.map((issue) => ({ ...issue, locale })));
+  }
+  if (issues.length > 0) return { ok: false, issues };
   return { ok: true, document, issues: [] };
 }

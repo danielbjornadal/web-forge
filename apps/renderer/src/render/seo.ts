@@ -1,20 +1,8 @@
-import type {
-  MediaRef,
-  MediaVariant,
-  Page,
-  SiteDocument,
-  SiteLocale,
-  Weekday,
-} from "@forge/schema";
-import { weekdays } from "@forge/schema";
+import type { MediaRef, MediaVariant, Page, SiteDocument, Weekday } from "@forge/schema";
+import { localeInfo, weekdays } from "@forge/schema";
 import { escapeHtml, jsonForScript } from "./html";
+import type { PageLanguage } from "./languages";
 import { mediaPath, type SiteUrls, sitePath } from "./urls";
-
-const ogLocales: Record<SiteLocale, string> = {
-  "nb-NO": "nb_NO",
-  "nn-NO": "nn_NO",
-  "en-GB": "en_GB",
-};
 
 const schemaDays: Record<Weekday, string> = {
   monday: "Monday",
@@ -137,8 +125,10 @@ export function seoHead(input: {
   /** `origin` is the canonical origin: the primary domain when the site has one. */
   urls: SiteUrls;
   noindex: boolean;
+  /** The page in each of the site's languages, main language first; empty for a site in one language. */
+  languages: readonly PageLanguage[];
 }): string {
-  const { document, page, urls } = input;
+  const { document, page, urls, languages } = input;
   const site = document.site;
   const title = pageTitle(document, page);
   const description = page.description ?? site.seo?.description;
@@ -158,7 +148,20 @@ export function seoHead(input: {
     `<meta property="og:title" content="${escapeHtml(title)}">`,
     description && `<meta property="og:description" content="${escapeHtml(description)}">`,
     `<meta property="og:url" content="${escapeHtml(canonical)}">`,
-    `<meta property="og:locale" content="${ogLocales[site.locale]}">`,
+    `<meta property="og:locale" content="${localeInfo[site.locale].ogLocale}">`,
+    ...languages
+      .filter((language) => language.locale !== site.locale)
+      .map(
+        (language) =>
+          `<meta property="og:locale:alternate" content="${localeInfo[language.locale].ogLocale}">`,
+      ),
+    ...languages.map(
+      (language) =>
+        `<link rel="alternate" hreflang="${language.locale}" href="${escapeHtml(language.url)}">`,
+    ),
+    ...(languages[0]
+      ? [`<link rel="alternate" hreflang="x-default" href="${escapeHtml(languages[0].url)}">`]
+      : []),
     image && `<meta property="og:image" content="${escapeHtml(image.url)}">`,
     image?.width && `<meta property="og:image:width" content="${image.width}">`,
     image?.height && `<meta property="og:image:height" content="${image.height}">`,

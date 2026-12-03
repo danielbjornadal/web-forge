@@ -1,4 +1,4 @@
-import type { MediaVariant } from "@forge/schema";
+import { localeInfo, type MediaVariant, prefixedPath, type SiteLocale } from "@forge/schema";
 
 /** Where a rendered page lives, for building its links. */
 export type SiteUrls = {
@@ -8,12 +8,22 @@ export type SiteUrls = {
   basePath: string;
   /** Query added to page links, such as `?template=modern` in preview. */
   linkQuery: string;
+  /** A further language of the site: its pages are under its prefix, `/en/about-us`. */
+  locale?: SiteLocale | undefined;
 };
 
-/** The address of a site path (`/`, `/om-oss`) under the base path. */
+/** The address of a site path (`/`, `/om-oss`) under the base path, and the language prefix when there is one. */
 export function sitePath(urls: SiteUrls, path: string, withQuery = true): string {
-  const base = urls.basePath && path === "/" ? `${urls.basePath}/` : `${urls.basePath}${path}`;
+  const localized = urls.locale ? prefixedPath(urls.locale, path) : path;
+  const base =
+    urls.basePath && localized === "/" ? `${urls.basePath}/` : `${urls.basePath}${localized}`;
   return withQuery ? `${base}${urls.linkQuery}` : base;
+}
+
+/** The address contact forms of a page post to: under the base path and the language prefix. */
+export function formPath(urls: SiteUrls, sectionId: string): string {
+  const prefix = urls.locale ? `/${localeInfo[urls.locale].prefix}` : "";
+  return `${urls.basePath}${prefix}/_forge/forms/${encodeURIComponent(sectionId)}`;
 }
 
 /** The file name of a media variant in its address: `w800.avif`, or `original`. */

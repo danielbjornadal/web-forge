@@ -48,6 +48,11 @@ export type RenderContextValue = {
   theme: ThemeTokens;
   /** The values of the site's data sources by slug; a custom section gets those it reads. */
   data?: Readonly<Record<string, DataValue>>;
+  /**
+   * The page in each language of a site in more than one, main language first: the
+   * language's own name and the page's address in it. Absent for a site in one language.
+   */
+  languages?: readonly { locale: SiteLocale; name: string; href: string; current: boolean }[];
 };
 
 /** The React context holding the render context. */

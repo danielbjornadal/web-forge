@@ -1,5 +1,11 @@
 import type { RenderContextValue } from "@forge/kit";
-import type { Issue, SiteDocument } from "@forge/schema";
+import {
+  type Issue,
+  localeOfPrefix,
+  type SiteDocument,
+  type SiteLocale,
+  siteLanguages,
+} from "@forge/schema";
 import { type Template, templateById, templates } from "@forge/sections";
 import { type Context, Hono } from "hono";
 import { requestId } from "hono/request-id";
@@ -13,17 +19,18 @@ import { checkReadiness, type ReadinessCheck } from "./readiness";
 import { redactPath } from "./redact";
 import { type ErrorStatus, errorPage } from "./render/errors";
 import { escapeHtml } from "./render/html";
+import { inLanguage, languageOfPath, pageLanguages } from "./render/languages";
 import { notFoundPage, pageHasForm, renderPage } from "./render/page";
 import { type SiteUrls, sitePath } from "./render/urls";
 import { routePath } from "./routing";
-import type { DocumentSource, HostResolver, LiveContent, MediaStore } from "./sources";
+import type { DocumentSource, HostResolver, LiveContent, LiveOverlay, MediaStore } from "./sources";
 
 const READINESS_TIMEOUT_MS = 2000;
 const hostPattern = /^[a-z0-9.-]{1,253}$/;
 const previewPath = /^\/_preview\/([A-Za-z0-9._~-]{16,512})(\/.*)?$/;
 const mediaPath = /^\/_media\/([^/]+)\/([^/]+)$/;
-const formPath = /^\/_forge\/forms\/([A-Za-z0-9_-]{1,64})$/;
-const previewFormPath = /^\/_preview\/[^/]+\/_forge\/forms\/[^/]+$/;
+const formPath = /^(?:\/([a-z]{2}))?\/_forge\/forms\/([A-Za-z0-9_-]{1,64})$/;
+const previewFormPath = /^\/_preview\/[^/]+(?:\/[a-z]{2})?\/_forge\/forms\/[^/]+$/;
 
 export type AppEnv = { Variables: { requestId: string; logger: Logger } };
 
@@ -51,6 +58,27 @@ export type AppDeps = {
 };
 
 type Ctx = Context<AppEnv>;
+
+/**
+ * The document with the live values of its data sources and the live HTML of the custom
+ * sections that read them. In a further language, a section with HTML of its own in that
+ * language keeps it, since the live HTML is the main language's.
+ */
+function withOverlay(
+  document: SiteDocument,
+  overlay: LiveOverlay | null | undefined,
+  own: Readonly<Record<string, string>> | undefined,
+): SiteDocument {
+  if (!overlay) return document;
+  const live = own
+    ? Object.fromEntries(Object.entries(overlay.rendered).filter(([id]) => !Object.hasOwn(own, id)))
+    : overlay.rendered;
+  return {
+    ...document,
+    data: { ...document.data, ...overlay.data },
+    rendered: { ...document.rendered, ...live },
+  };
+}
 
 function decodeSegment(segment: string): string {
   try {
@@ -152,11 +180,19 @@ export function createApp(deps: AppDeps) {
     });
   });
 
-  /** A page, a redirect or the site's not-found page for a request path. */
+  /**
+   * A page, a redirect or the site's not-found page for a request path, in the language its
+   * prefix names among the `served` ones, else in the main language.
+   */
   function respondWithPage(
     c: Ctx,
     input: {
+      /** The document in its main language. */
       document: SiteDocument;
+      /** The further languages to serve under their prefixes. */
+      served: readonly SiteLocale[];
+      /** What changed on the published page since it was published, from its data sources. */
+      overlay?: LiveOverlay | null | undefined;
       template: Template;
       urls: SiteUrls;
       requestPath: string;
@@ -167,25 +203,28 @@ export function createApp(deps: AppDeps) {
       form: NonNullable<RenderContextValue["form"]>;
     },
   ): Response {
-    const route = routePath(input.document, input.requestPath, (path) =>
-      sitePath(input.urls, path),
-    );
+    const { locale, rest } = languageOfPath(input.requestPath, input.served);
+    const translated = locale ? inLanguage(input.document, locale) : input.document;
+    const own = locale ? input.document.translations?.[locale]?.rendered : undefined;
+    const document = withOverlay(translated, input.overlay, own);
+    const urls: SiteUrls = { ...input.urls, locale };
+    const route = routePath(document, rest, (path) => sitePath(urls, path));
     if (route.kind === "redirect") return c.redirect(route.location, route.status);
-    const page =
-      route.kind === "page" ? route.page : notFoundPage(input.document, input.requestPath);
+    const page = route.kind === "page" ? route.page : notFoundPage(document, rest);
     const noindex = input.noindex || Boolean(page.noindex);
     const body = renderPage({
-      document: input.document,
+      document,
       page,
       template: input.template,
       mode: input.mode,
-      urls: input.urls,
+      urls,
       noindex,
       issues: input.issues,
       assets: assetUrls,
       studioOrigin: deps.studioOrigin,
       now: now(),
       form: input.form,
+      languages: pageLanguages(input.document, input.served, page.id, locale, input.urls),
     });
     const headers: Record<string, string> = { ...input.headers };
     if (input.mode === "published" && input.form.turnstileSiteKey && pageHasForm(page))
@@ -218,6 +257,7 @@ export function createApp(deps: AppDeps) {
       : templateById(result.document.site.templateId);
     return respondWithPage(c, {
       document: result.document,
+      served: siteLanguages(result.document, "preview"),
       template,
       urls: {
         origin: deps.https ? `https://${deps.previewHost}` : new URL(c.req.url).origin,
@@ -274,16 +314,22 @@ export function createApp(deps: AppDeps) {
 
     const document = await deps.documents.published(site);
     if (!document || !site.publishedSnapshotId) return errorResponse(404);
-    if (formPost?.[1])
+    const served = siteLanguages(document, "published");
+    if (formPost?.[2]) {
+      const prefix = formPost[1];
+      const locale = prefix === undefined ? undefined : localeOfPrefix(prefix);
+      if (prefix !== undefined && (!locale || !served.includes(locale))) return errorResponse(404);
       return receiveFormPost(c, {
         siteId: site.id,
         snapshotId: site.publishedSnapshotId,
-        document,
-        sectionId: formPost[1],
+        document: locale ? inLanguage(document, locale) : document,
+        locale,
+        sectionId: formPost[2],
         settings: deps.forms,
         now: now(),
         errorResponse,
       });
+    }
 
     const noindex = !(site.status === "claimed" && via === "domain");
     const urls: SiteUrls = { origin, basePath: "", linkQuery: "" };
@@ -298,10 +344,22 @@ export function createApp(deps: AppDeps) {
     if (path === "/sitemap.xml") {
       const entries = document.pages
         .filter((page) => !page.noindex)
-        .map(
-          (page) => `<url><loc>${escapeHtml(`${origin}${sitePath(urls, page.path)}`)}</loc></url>`,
-        );
-      const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
+        .flatMap((page) => {
+          const languages = pageLanguages(document, served, page.id, undefined, urls);
+          if (languages.length === 0)
+            return [`<url><loc>${escapeHtml(`${origin}${sitePath(urls, page.path)}`)}</loc></url>`];
+          const links = languages
+            .map(
+              (language) =>
+                `<xhtml:link rel="alternate" hreflang="${language.locale}" href="${escapeHtml(language.url)}"/>`,
+            )
+            .join("");
+          return languages.map(
+            (language) => `<url><loc>${escapeHtml(language.url)}</loc>${links}</url>`,
+          );
+        });
+      const xhtml = served.length > 0 ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : "";
+      const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${xhtml}>\n${entries.join("\n")}\n</urlset>\n`;
       return c.body(body, 200, {
         "Content-Type": "application/xml; charset=utf-8",
         "Cache-Control": "public, max-age=300",
@@ -316,16 +374,11 @@ export function createApp(deps: AppDeps) {
       });
 
     const overlay = await deps.live?.overlay(site, document);
-    const shown = overlay
-      ? {
-          ...document,
-          data: { ...document.data, ...overlay.data },
-          rendered: { ...document.rendered, ...overlay.rendered },
-        }
-      : document;
     const sent = c.req.query("sent");
     return respondWithPage(c, {
-      document: shown,
+      document,
+      served,
+      overlay,
       template: templateById(document.site.templateId),
       urls,
       requestPath: path,

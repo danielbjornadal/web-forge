@@ -58,6 +58,11 @@ const settingFields = {
     "The header on every page: logo, navigation links to the pages, one call-to-action button.",
   ),
   footer: siteSection("footer", "The footer on every page: link columns, a closing note."),
+  languages: siteSettingsSchema.shape.languages
+    .unwrap()
+    .describe(
+      "Further languages besides locale, each served under its prefix (/en, /en/…): [{ locale: 'en-GB', live: false }]. Translate with forge_get_translations and forge_set_translations; live: true shows the language on the published site after the next publish. Removing a language keeps its translations.",
+    ),
 };
 
 const theme = themeTokensSchema.describe(
@@ -188,7 +193,7 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update site settings",
       description:
-        "Changes site settings: name, template, locale, theme, business details, favicon, SEO, redirects, header and footer. Each key you send replaces that whole setting (send the complete theme or business details); null removes an optional one; keys you leave out stay. draftRevision is optional and changes with every change to the draft, pages included: send it from forge_get_site to refuse the change when the draft changed since, or leave it out to apply the change.",
+        "Changes site settings: name, template, locale, further languages, theme, business details, favicon, SEO, redirects, header and footer. Each key you send replaces that whole setting (send the complete theme or business details); null removes an optional one; keys you leave out stay. draftRevision is optional and changes with every change to the draft, pages included: send it from forge_get_site to refuse the change when the draft changed since, or leave it out to apply the change.",
       input: z.strictObject({
         siteId,
         draftRevision: z

@@ -98,6 +98,8 @@ function joinLocation(...parts: string[]): string {
 type LocatedIssue = {
   code: Issue["code"];
   reason?: string;
+  /** The further language whose translation has the issue; fix it with forge_set_translations. */
+  locale?: Issue["locale"];
   message: string;
   /** Where the issue is, for people: `Page /om-oss › section 2 (services) › items[0].title`. */
   location: string;
@@ -128,6 +130,7 @@ export function groupIssues(document: SiteDocument, issues: Issue[]): IssueGroup
     const base = {
       code: issue.code,
       ...(issue.reason !== undefined && { reason: issue.reason }),
+      ...(issue.locale !== undefined && { locale: issue.locale }),
       message: issue.message,
       path: issue.path,
     };

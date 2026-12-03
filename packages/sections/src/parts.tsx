@@ -7,6 +7,72 @@ import { cx, useTemplateStyle } from "./style";
 /** Key of a list item. Pages render once on the server and lists never reorder, so the position is stable. */
 export const itemKey = (index: number, label: string) => `${index}-${label}`;
 
+/**
+ * A menu of the site's languages, each linking to the page in it: a disclosure showing the
+ * current language's name. Nothing for a site in one language.
+ */
+export function LanguageMenu({ className }: { className?: string }) {
+  const { languages } = useRenderContext();
+  const messages = useMessages();
+  if (!languages || languages.length < 2) return null;
+  const current = languages.find((language) => language.current);
+  return (
+    <details className={cx("group relative shrink-0", className)} data-menu>
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-theme px-3 font-medium hover:bg-text/5 [&::-webkit-details-marker]:hidden">
+        <span className="sr-only">{messages.language}: </span>
+        <span lang={current?.locale}>{current?.name}</span>
+        <Icon name="chevron-down" className="size-4 transition-transform group-open:rotate-180" />
+      </summary>
+      <nav
+        aria-label={messages.language}
+        className="absolute right-0 z-50 mt-2 min-w-44 rounded-theme border border-text/10 bg-background py-2 shadow-lg"
+      >
+        <ul>
+          {languages.map((language) => (
+            <li key={language.locale}>
+              <a
+                href={language.href}
+                hrefLang={language.locale}
+                lang={language.locale}
+                aria-current={language.current ? "page" : undefined}
+                className="flex min-h-11 items-center px-4 no-underline hover:bg-text/5 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+              >
+                {language.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </details>
+  );
+}
+
+/** Links to the page in the site's other languages, for the footer. Nothing for a site in one language. */
+export function LanguageLinks({ className }: { className?: string }) {
+  const { languages } = useRenderContext();
+  const messages = useMessages();
+  if (!languages || languages.length < 2) return null;
+  return (
+    <nav aria-label={messages.language} className={className}>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1">
+        {languages.map((language) => (
+          <li key={language.locale}>
+            <a
+              href={language.href}
+              hrefLang={language.locale}
+              lang={language.locale}
+              aria-current={language.current ? "page" : undefined}
+              className="inline-flex min-h-8 items-center underline-offset-4 hover:underline aria-[current=page]:font-semibold"
+            >
+              {language.name}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 /** The id of a section's heading, for `aria-labelledby`. */
 export const headingId = (sectionId: string) => `${sectionId}-heading`;
 

@@ -4,7 +4,7 @@ A custom section is a section type of one site, written as one TSX file. Use one
 
 ## Workflow
 
-1. Design the fields: the content the owner edits, with the same field kinds as a collection (`text`, `richText`, `image`, `file`, `link`, `number`, `boolean`, `select`, `colour`, `list`, `group`, `collectionRef`, `dataRef`).
+1. Design the fields: the content the owner edits, with the same field kinds as a collection (`text`, `richText`, `image`, `file`, `link`, `number`, `boolean`, `select`, `colour`, `list`, `group`, `collectionRef`, `dataRef`). Text and rich text fields are translated on a site in several languages; give a `text` field that holds data rather than prose, such as a phone number or an address, `translate: false`.
 2. `forge_save_custom_section` with `siteId`, `slug`, `name`, `fields`, `source` and, for a section that shows data sources, `dataSources`. A refused compile answers `invalid_custom_section` with `details.diagnostics`: fix the source at each `line` and `column` and save again. To change a saved section, send the `revision` from `forge_get_custom_section` or the last save.
 3. Place it like any section: `forge_add_section` (or `forge_set_page_sections`, `forge_create_page`) with `type: "custom:<slug>"` and props for its fields. `forge_get_section_type` with `type: "custom:<slug>"` and `siteId` gives the JSON Schema of its props.
 4. Check it with `forge_create_preview_link` or `forge_screenshot_page`, then publish. A section that fails to render is an issue (`custom_render_failed`, with the sandbox's code as `reason`) and blocks publishing.

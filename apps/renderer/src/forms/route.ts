@@ -1,5 +1,5 @@
 import { type BlockList, isIP } from "node:net";
-import { findContactForm, type SiteDocument } from "@forge/schema";
+import { findContactForm, prefixedPath, type SiteDocument, type SiteLocale } from "@forge/schema";
 import { messages } from "@forge/sections";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context } from "hono";
@@ -108,16 +108,20 @@ export async function receiveFormPost(
   input: {
     siteId: string;
     snapshotId: string;
+    /** The published document, translated when the form was shown in a further language. */
     document: SiteDocument;
+    /** The further language the form was shown in; absent for the main language. */
+    locale?: SiteLocale | undefined;
     sectionId: string;
     settings: FormSettings;
     now: Date;
     errorResponse: (status: 400 | 404 | 413) => Response;
   },
 ): Promise<Response> {
-  const { sectionId, document } = input;
+  const { sectionId, document, locale } = input;
   const form = findContactForm(document, sectionId);
   if (!form) return input.errorResponse(404);
+  const pagePath = locale ? prefixedPath(locale, form.page.path) : form.page.path;
   const logger = c.get("logger");
   const text = messages[document.site.locale].form;
   const sentMessage = form.props.successMessage || text.sent;
@@ -127,10 +131,10 @@ export async function receiveFormPost(
   const sent = () =>
     wantsJson
       ? c.json({ ok: true, message: sentMessage }, 200, noStore)
-      : c.redirect(`${form.page.path}?sent=1#${sectionId}`, 303);
+      : c.redirect(`${pagePath}?sent=1#${sectionId}`, 303);
   const failed = (status: 400 | 413 | 422 | 429 | 502, redirect: boolean) => {
     if (wantsJson) return c.json({ ok: false, message: text.failed }, status, noStore);
-    if (redirect) return c.redirect(`${form.page.path}?sent=error#${sectionId}`, 303);
+    if (redirect) return c.redirect(`${pagePath}?sent=error#${sectionId}`, 303);
     return input.errorResponse(status === 413 ? 413 : 400);
   };
   const dropped = (reason: string) => {
@@ -162,11 +166,12 @@ export async function receiveFormPost(
     siteId: input.siteId,
     snapshotId: input.snapshotId,
     sectionId,
-    pagePath: form.page.path,
+    pagePath,
     fields,
     ...(ip && { ip }),
     ...(userAgent && { userAgent }),
     ...(turnstileToken && { turnstileToken }),
+    ...(locale && { locale }),
   });
   if (result.ok) return sent();
   logger.info({ siteId: input.siteId, sectionId, reason: result.reason }, "Form post refused");

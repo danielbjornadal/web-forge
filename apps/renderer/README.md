@@ -53,11 +53,12 @@ Without a primary domain, each active domain serves the site under its own host.
 | `/_forge/assets/site.<hash>.css`, `/_forge/assets/site.<hash>.js`   | any            | The stylesheet and the script, cached for a year                                                   |
 | `/_forge/assets/preview.<hash>.js`                                  | any            | The preview script, cached for a year                                                              |
 | `/_forge/assets/<font file>.<hash>.woff2`                           | any            | A file of a theme font family as `font/woff2`, cached for a year; see [Assets](#assets)            |
-| `POST /_forge/forms/<sectionId>`                                    | site           | A post of the contact form of a section of the published site; see [Contact forms](#contact-forms) |
+| `POST [/<prefix>]/_forge/forms/<sectionId>`                         | site           | A post of the contact form of a section of the published site; see [Contact forms](#contact-forms) |
 | `/robots.txt`                                                       | site           | Allows everything and names the sitemap for an indexable site; disallows everything otherwise      |
-| `/sitemap.xml`                                                      | site           | Every page without `noindex`, on the canonical host                                                |
+| `/sitemap.xml`                                                      | site           | Every page without `noindex` in every language shown, on the canonical host                        |
 | `/_media/<mediaId>/original`, `/_media/<mediaId>/w<width>.<format>` | site           | A file of a media item the published document refers to                                            |
 | `/<path>`                                                           | site           | The page with the path, a redirect, or the site's not-found page                                   |
+| `/<prefix>`, `/<prefix>/<path>`                                     | site           | The same in a further language of the site; see [Languages](#languages)                            |
 | `/_preview/<token>/<path>`                                          | `PREVIEW_HOST` | A page of the draft behind a preview token                                                         |
 | `/_preview/<token>/_media/…`                                        | `PREVIEW_HOST` | A file of a media item the draft refers to                                                         |
 
@@ -73,13 +74,19 @@ The favicon links all point to the favicon's original file: an SVG is `rel="icon
 
 The title is the page's title through the site's title template, `%s | <site name>` without one. A page title that already holds the site's name or the template's own text (`Nilsen Elektro` of `%s | Nilsen Elektro`) as whole words, ignoring case, is used as it is: `Nilsen Elektro – elektriker i Bergen` stays, while `Kontakt` becomes `Kontakt | Nilsen Elektro`.
 
+### Languages
+
+A site in more than one [language](../../README.md#languages) serves its main language as above and each further one under its prefix: `/en` for the home page and `/en/about-us` for a page whose address is translated, `/en/om-oss` for one whose is not. A published page shows the languages with `live: true` in the snapshot; a preview shows every language of the draft. The first path segment picks the language when it is the prefix of one shown, and the rest of the path is routed as above in the document translated to it: each text with a translation replaced and the others in the main language, `<html lang>` the language, its own HTML of custom sections, and a `301` from a page's main-language path to its translated one (`/en/om-oss` to `/en/about-us`). A prefix of a language not shown is an ordinary path, so it answers `404`. The translated document is built once per published document and language.
+
+Every page of such a site links to itself in each language: `<link rel="alternate" hreflang>` for each one and `x-default` for the main language, `og:locale:alternate` for the others, a language menu in the header and language links in the footer, and the sitemap lists each page in each language with the same alternates. The links of the lightbox and carousels read their labels in the page's language from `data-label-*` of `<html>`.
+
 ### Custom sections
 
 A `custom:<slug>` section is output as the HTML the API had the sandbox render, from the document's `rendered` by section id, as it is: the API is its only writer, and the sandbox has sanitized it and wrapped it in the kit's `<section>`. The CSS of the custom section types the page uses, from their entries in `customSections`, goes into one `<style>` in the head, which cannot be closed from inside. A section without rendered HTML shows nothing on a published page.
 
 ## Live data
 
-A published document with data sources is served with their current values. Before rendering a page of it, the renderer applies the live content of the snapshot: `GET ${API_INTERNAL_URL}/internal/sites/<siteId>/snapshots/<snapshotId>/live` with `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`, which answers `{ data, rendered, maxAgeSeconds }`. Its `data` replaces the document's values by slug, which sections read from the render context, and its `rendered` replaces the HTML of the custom sections that read data, by section id.
+A published document with data sources is served with their current values. Before rendering a page of it, the renderer applies the live content of the snapshot: `GET ${API_INTERNAL_URL}/internal/sites/<siteId>/snapshots/<snapshotId>/live` with `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`, which answers `{ data, rendered, maxAgeSeconds }`. Its `data` replaces the document's values by slug, which sections read from the render context, and its `rendered` replaces the HTML of the custom sections that read data, by section id. On a page in a further language, a custom section whose HTML differs in that language keeps its published HTML, since the live HTML is the main language's.
 
 - The answer is reused per snapshot for `maxAgeSeconds`. After that the page is served with it while the next one loads in the background.
 - The first load of a snapshot holds a page up for at most `RENDERER_LIVE_TIMEOUT_MS`; when it takes longer, the page is served as published and later pages get the answer once it is in.
@@ -103,7 +110,7 @@ Preview answers carry `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private
 
 ## Contact forms
 
-A contact section with a form posts to `/_forge/forms/<sectionId>` on the site's own host. The renderer finds the site from the host as for pages and the section in the published snapshot; a section that is not a contact section with a form answers `404`, and a post on `PREVIEW_HOST` `403`, since drafts take no messages.
+A contact section with a form posts to `/_forge/forms/<sectionId>` on the site's own host, and on a page in a further language to `/<prefix>/_forge/forms/<sectionId>`. The renderer finds the site from the host as for pages and the section in the published snapshot, translated to the language of the prefix; a section that is not a contact section with a form, or a prefix of a language the published site does not show, answers `404`, and a post on `PREVIEW_HOST` `403`, since drafts take no messages. The answers, the redirect back to the page and the messages are in the page's language, and the post goes to the API with its `locale`.
 
 1. **Body.** `application/x-www-form-urlencoded`, or a JSON object of strings, of at most 32 KB (`413` above, `400` for another type).
 2. **Honeypot.** A value in the hidden `website` input is a bot: the post is answered as sent and dropped.

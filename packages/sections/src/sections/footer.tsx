@@ -1,6 +1,6 @@
 import { Container, field, Link, useRenderContext } from "@forge/kit";
 import { useMessages } from "../messages";
-import { addressLines, ContactDetails, itemKey, SocialLinks } from "../parts";
+import { addressLines, ContactDetails, itemKey, LanguageLinks, SocialLinks } from "../parts";
 import { cx, useTemplateStyle } from "../style";
 import type { SectionComponentProps } from "../types";
 
@@ -71,10 +71,14 @@ export function FooterSection({ id, variant, props }: SectionComponentProps<"foo
           </nav>
         )}
       </Container>
-      <Container className="mt-10 border-t border-current/15 pt-6 text-sm">
-        <p className={cx(simple && "text-center")} {...field("note")}>
-          {note}
-        </p>
+      <Container
+        className={cx(
+          "mt-10 flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-current/15 pt-6 text-sm",
+          simple ? "justify-center text-center" : "justify-between",
+        )}
+      >
+        <p {...field("note")}>{note}</p>
+        <LanguageLinks />
       </Container>
     </footer>
   );

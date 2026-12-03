@@ -10,10 +10,13 @@ import {
   readCalcOutput,
 } from "@forge/kit/calc";
 
-const english = document.documentElement.lang.startsWith("en");
-const labels = english
-  ? { close: "Close", previous: "Previous", next: "Next" }
-  : { close: "Lukk", previous: "Forrige", next: "Neste" };
+/** Button labels in the page's language, which the renderer puts on `<html>` as `data-label-*`. */
+const root = document.documentElement.dataset;
+const labels = {
+  close: root.labelClose ?? "Close",
+  previous: root.labelPrevious ?? "Previous",
+  next: root.labelNext ?? "Next",
+};
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function setUpMenus() {

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { dataSourceDefSchema, dataValuesSchema, MAX_DATA_SOURCES } from "./data";
 import { fieldsDescriptorSchema } from "./fields";
+import { siteLocales } from "./locales";
+import { richTextSchema } from "./rich-text";
 import {
   type SectionInput,
   type SectionType,
@@ -148,9 +150,13 @@ export const businessDetailsSchema = z.strictObject({
 
 export type BusinessDetails = z.infer<typeof businessDetailsSchema>;
 
-export const siteLocales = ["nb-NO", "nn-NO", "en-GB"] as const;
+/** A further language of the site, besides its main `locale`; `live` serves it on the published site. */
+export const siteLanguageSchema = z.strictObject({
+  locale: z.enum(siteLocales),
+  live: z.boolean(),
+});
 
-export type SiteLocale = (typeof siteLocales)[number];
+export type SiteLanguage = z.infer<typeof siteLanguageSchema>;
 
 export const redirectSchema = z.strictObject({
   /** A path of the old site; it may hold any characters a URL path does, but no query or fragment. */
@@ -168,7 +174,10 @@ export const siteSettingsSchema = z.strictObject({
   name: z.string().min(1).max(120),
   templateId: slugSchema,
   theme: themeTokensSchema,
+  /** The main language: content is written in it, and its pages have no language prefix. */
   locale: z.enum(siteLocales),
+  /** The site's other languages; each is served under its prefix, with translations in `site_translations`. */
+  languages: z.array(siteLanguageSchema).max(siteLocales.length).optional(),
   business: businessDetailsSchema.optional(),
   /** The browser tab icon: a square image, ideally an SVG or a PNG of at least 180 pixels. */
   favicon: imageValueSchema.optional(),
@@ -303,6 +312,25 @@ export const renderedSectionsSchema = z
     { message: `The rendered sections exceed ${MAX_RENDERED_TOTAL_LENGTH} characters in total` },
   );
 
+/** A text people entered: plain text, or a rich text document. */
+export const translatableTextSchema = z.union([z.string().max(100_000), richTextSchema]);
+
+/**
+ * The site in one of its further languages. Each translation belongs to the original text it
+ * translates, wherever that text is used; a text without one shows in the main language.
+ */
+export const translationSchema = z.strictObject({
+  texts: z
+    .array(z.strictObject({ source: translatableTextSchema, value: translatableTextSchema }))
+    .max(20_000),
+  /** The page addresses in this language by page id, without the language prefix; the home page keeps `/`. */
+  paths: z.record(idSchema, pagePathSchema).optional(),
+  /** The HTML of the custom sections whose HTML differs in this language, by section id. Only the API writes it. */
+  rendered: renderedSectionsSchema.optional(),
+});
+
+export type Translation = z.infer<typeof translationSchema>;
+
 /** Everything needed to render a site: what a snapshot stores and the renderer reads. */
 export const siteDocumentSchema = z.strictObject({
   site: siteSettingsSchema,
@@ -316,6 +344,8 @@ export const siteDocumentSchema = z.strictObject({
   dataSources: z.array(dataSourceDefSchema).max(MAX_DATA_SOURCES).optional(),
   /** The value of each data source by slug, as the API fetched it. Only the API writes it. */
   data: dataValuesSchema.optional(),
+  /** The translations of the site's further languages, by locale. */
+  translations: z.partialRecord(z.enum(siteLocales), translationSchema).optional(),
 });
 
 export type SiteDocument = z.infer<typeof siteDocumentSchema>;

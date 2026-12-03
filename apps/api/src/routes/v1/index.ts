@@ -16,6 +16,7 @@ import { memberRoutes } from "./members";
 import { pageRoutes } from "./pages";
 import { previewRoutes } from "./preview";
 import { siteRoutes } from "./sites";
+import { translationRoutes } from "./translations";
 
 export type V1Options = {
   /** Runs before every `/v1` route, ahead of authentication: the place for rate limiting. */
@@ -41,6 +42,7 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
   app.route("/", collectionRoutes(deps));
   app.route("/", customSectionRoutes(deps));
   app.route("/", dataSourceRoutes(deps));
+  app.route("/", translationRoutes(deps));
   app.route("/", mediaRoutes(deps));
   app.route("/", domainRoutes(deps));
   app.route("/", contentRoutes(deps));

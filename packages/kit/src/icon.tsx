@@ -35,6 +35,7 @@ const icons = {
   arrow: [{ path: "M5 12h14M12 5l7 7-7 7" }],
   "chevron-left": [{ path: "m15 18-6-6 6-6" }],
   "chevron-right": [{ path: "m9 18 6-6-6-6" }],
+  "chevron-down": [{ path: "m6 9 6 6 6-6" }],
   menu: [{ path: "M4 6h16M4 12h16M4 18h16" }],
   close: [{ path: "M18 6 6 18M6 6l12 12" }],
   star: [{ path: "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" }],

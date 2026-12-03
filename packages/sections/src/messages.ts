@@ -19,6 +19,8 @@ export type Messages = {
   phone: string;
   email: string;
   followUs: string;
+  /** The label of the menu and links to the site's other languages. */
+  language: string;
   socialLink: (network: string) => string;
   rating: (stars: number) => string;
   openMap: string;
@@ -63,6 +65,7 @@ const nb: Messages = {
   phone: "Telefon",
   email: "E-post",
   followUs: "Følg oss",
+  language: "Språk",
   socialLink: (network) => `${network} (åpnes i ny fane)`,
   rating: (stars) => `${stars} av 5 stjerner`,
   openMap: "Åpne i kart",
@@ -140,6 +143,7 @@ const en: Messages = {
   phone: "Phone",
   email: "Email",
   followUs: "Follow us",
+  language: "Language",
   socialLink: (network) => `${network} (opens in a new tab)`,
   rating: (stars) => `${stars} out of 5 stars`,
   openMap: "Open in maps",

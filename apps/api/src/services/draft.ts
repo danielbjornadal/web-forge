@@ -12,6 +12,7 @@ import {
   pages,
   type SQL,
   sites,
+  siteTranslations,
   snapshots,
   sql,
 } from "@forge/db";
@@ -23,9 +24,14 @@ import {
   type Issue,
   type MediaRef,
   type Page,
+  pruneTranslations,
   type Section,
   type SiteDocument,
+  type SiteLocale,
   siteDocumentSchema,
+  siteLanguages,
+  type Translation,
+  translateDocument,
   validateSiteDocument,
 } from "@forge/schema";
 import { authorizeSite, type SiteRow } from "../auth/authorize";
@@ -93,8 +99,8 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 /**
  * The draft of a site as a site document, unvalidated: settings, pages by position,
- * collections and their items, the media the draft refers to, the custom section types and
- * the data sources.
+ * collections and their items, the media the draft refers to, the custom section types,
+ * the data sources and the stored translations of each further language.
  * Whatever the rows hold, it returns a document; `validateSiteDocument` reports what is wrong.
  */
 export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocument> {
@@ -179,6 +185,28 @@ export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocu
           .where(and(eq(media.siteId, site.id), inArray(media.id, ids)))
           .orderBy(asc(media.createdAt), asc(media.id));
 
+  const locales = siteLanguages({ site: settings }, "preview");
+  const translationRows =
+    locales.length === 0
+      ? []
+      : await db
+          .select({
+            locale: siteTranslations.locale,
+            texts: siteTranslations.texts,
+            paths: siteTranslations.paths,
+          })
+          .from(siteTranslations)
+          .where(
+            and(eq(siteTranslations.siteId, site.id), inArray(siteTranslations.locale, locales)),
+          );
+  const translations: Partial<Record<SiteLocale, Translation>> = {};
+  for (const locale of locales) translations[locale] = { texts: [] };
+  for (const row of translationRows)
+    translations[row.locale as SiteLocale] = {
+      texts: row.texts.map(({ source, value }) => ({ source, value })),
+      ...(Object.keys(row.paths).length > 0 && { paths: row.paths }),
+    };
+
   return {
     site: settings,
     pages: documentPages,
@@ -191,6 +219,7 @@ export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocu
       ...(css !== null && { css }),
     })),
     ...(sourceRows.length > 0 && { dataSources: sourceRows satisfies DataSourceDef[] }),
+    ...(locales.length > 0 && { translations }),
   };
 }
 
@@ -262,9 +291,57 @@ async function readDraftSource(db: DbOrTx, site: SiteRow): Promise<DraftSource> 
 
 type RenderDeps = Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">;
 
+/** The document without the translations of languages the published site does not show. */
+function withoutHiddenLanguages(document: SiteDocument): SiteDocument {
+  if (!document.translations) return document;
+  const live = new Set(siteLanguages(document, "published"));
+  const translations = Object.fromEntries(
+    Object.entries(document.translations).filter(([locale]) => live.has(locale as SiteLocale)),
+  );
+  return { ...document, translations };
+}
+
+/**
+ * Renders the custom sections of each further language from its translated props, and keeps
+ * in its translation the HTML that differs from the main language's. A preview renders the
+ * languages in what is left of `budgetMs` after the main language; a language it has no time
+ * for shows the main language's HTML.
+ */
+async function renderLanguages(
+  runtime: RenderDeps["customSections"],
+  document: SiteDocument,
+  bundles: CustomSectionBundles,
+  options: { mode: RenderMode; today: string; deadline?: number },
+): Promise<{ document: SiteDocument; issues: Issue[] }> {
+  const translations = document.translations;
+  if (!translations || bundles.size === 0) return { document, issues: [] };
+  const main = document.rendered ?? {};
+  const issues: Issue[] = [];
+  const next: Partial<Record<SiteLocale, Translation>> = { ...translations };
+  for (const [key, translation] of Object.entries(translations)) {
+    const locale = key as SiteLocale;
+    const budgetMs =
+      options.deadline === undefined ? undefined : options.deadline - performance.now();
+    if (budgetMs !== undefined && budgetMs <= 0) break;
+    const result = await renderCustomSections(
+      runtime,
+      translateDocument(document, locale),
+      bundles,
+      { mode: options.mode, today: options.today, ...(budgetMs !== undefined && { budgetMs }) },
+    );
+    issues.push(...result.issues.map((issue) => ({ ...issue, locale })));
+    const own = Object.fromEntries(
+      Object.entries(result.document.rendered ?? {}).filter(([id, html]) => main[id] !== html),
+    );
+    next[locale] = { ...translation, ...(Object.keys(own).length > 0 && { rendered: own }) };
+  }
+  return { document: { ...document, translations: next }, issues };
+}
+
 /**
  * The draft as a publish would store it: assembled, validated (defaults filled in when
- * valid), with the values of its data sources and with custom sections rendered in `mode`.
+ * valid), with the values of its data sources, the translations it uses (of live languages
+ * only when published) and with custom sections rendered in `mode`, in every language.
  * An invalid draft comes back as assembled, with its issues; a data source without a value
  * and a custom section that cannot be rendered are issues, and so is a completed document
  * that breaks the site document schema. A preview renders within the runtime's preview budget.
@@ -274,9 +351,14 @@ async function completeDraft(
   source: DraftSource,
   mode: RenderMode,
 ): Promise<DraftResult> {
-  const result = validateSiteDocument(source.assembled);
+  const started = performance.now();
+  const assembled =
+    mode === "published" ? withoutHiddenLanguages(source.assembled) : source.assembled;
+  const result = validateSiteDocument(assembled);
   const runtime = deps.customSections;
-  const validated = result.ok ? result.document : source.assembled;
+  const validated = result.ok
+    ? pruneTranslations(result.document, { liveOnly: mode === "published" })
+    : assembled;
   const sources = validated.dataSources ?? [];
   const values =
     sources.length > 0
@@ -286,19 +368,21 @@ async function completeDraft(
         })
       : { data: {}, issues: [] };
   const withData = sources.length > 0 ? { ...validated, data: values.data } : validated;
-  const { document, issues: renderIssues } = await renderCustomSections(
+  const today = osloDate(deps.clock.now());
+  const budgetMs =
+    mode === "preview" ? (runtime.previewBudgetMs ?? PREVIEW_RENDER_BUDGET_MS) : undefined;
+  const main = await renderCustomSections(runtime, withData, source.bundles, {
+    mode,
+    today,
+    ...(budgetMs !== undefined && { budgetMs }),
+  });
+  const { document, issues: languageIssues } = await renderLanguages(
     runtime,
-    withData,
+    main.document,
     source.bundles,
-    {
-      mode,
-      today: osloDate(deps.clock.now()),
-      ...(mode === "preview" && {
-        budgetMs: runtime.previewBudgetMs ?? PREVIEW_RENDER_BUDGET_MS,
-      }),
-    },
+    { mode, today, ...(budgetMs !== undefined && { deadline: started + budgetMs }) },
   );
-  const issues = [...result.issues, ...values.issues, ...renderIssues];
+  const issues = [...result.issues, ...values.issues, ...main.issues, ...languageIssues];
   if (issues.length === 0 && document.rendered) {
     const completed = siteDocumentSchema.safeParse(document);
     if (!completed.success)

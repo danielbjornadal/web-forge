@@ -35,6 +35,7 @@ const headWith = (site: Partial<SiteDocument["site"]>, media: MediaRef) => {
     page: { id: "page", path: "/om", title: "Om oss", sections: [] },
     urls: { origin: "https://bakeri.no", basePath: "", linkQuery: "" },
     noindex: false,
+    languages: [],
   });
 };
 
