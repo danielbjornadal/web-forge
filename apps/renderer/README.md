@@ -59,12 +59,17 @@ Without a primary domain, each active domain serves the site under its own host.
 | `/robots.txt`                                                       | site           | Allows everything and names the sitemap for an indexable site; disallows everything otherwise      |
 | `/sitemap.xml`                                                      | site           | Every page without `noindex` in every language shown, on the canonical host                        |
 | `/_media/<mediaId>/original`, `/_media/<mediaId>/w<width>.<format>` | site           | A file of a media item the published document refers to                                            |
+| A path in the site's `files`                                        | site, preview  | The media item's stored original; see [Files at fixed addresses](#files-at-fixed-addresses)        |
 | `/<path>`                                                           | site           | The page with the path, a redirect, or the site's not-found page                                   |
 | `/<prefix>`, `/<prefix>/<path>`                                     | site           | The same in a further language of the site; see [Languages](#languages)                            |
 | `/_preview/<token>/<path>`                                          | `PREVIEW_HOST` | A page of the draft behind a preview token                                                         |
 | `/_preview/<token>/_media/…`                                        | `PREVIEW_HOST` | A file of a media item the draft refers to                                                         |
 
 Kubernetes probes use `/_forge/healthz` (liveness) and `/_forge/readyz` (readiness).
+
+### Files at fixed addresses
+
+A request whose path is the `path` of an entry in the site's `files` setting is answered, before pages, redirects and the not-found page, with the stored original of the entry's media item: the bytes as they were uploaded, with the item's content type (`; charset=utf-8` for `text/*`), `X-Content-Type-Options: nosniff`, the media's ETag, and the sandboxing Content-Security-Policy for anything that is not an image and for SVGs. Published sites cache it for 5 minutes (`public, max-age=300`); a draft preview answers it under `/_preview/<token>/<path>` with `private, no-store`, `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`. A path without an entry goes on to the pages.
 
 ### Pages and redirects
 

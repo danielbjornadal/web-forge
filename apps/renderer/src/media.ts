@@ -73,3 +73,37 @@ export async function serveMedia(
     );
   return new Response(object.body, { status: object.contentRange ? 206 : 200, headers });
 }
+
+/**
+ * Delivers the site file whose path is `path`: the stored original of its media item, as
+ * it was uploaded, with the media's content type (`charset=utf-8` for text). Files that
+ * are not images, and SVGs, get the sandboxing Content-Security-Policy. Null when the
+ * document has no file at `path`.
+ */
+export async function serveSiteFile(
+  store: MediaStore,
+  document: SiteDocument,
+  path: string,
+  options: { published: boolean },
+): Promise<Response | null> {
+  const file = document.site.files?.find((entry) => entry.path === path);
+  if (!file) return null;
+  const notFound = () => new Response("Not found", { status: 404 });
+  const ref = document.media.find((media) => media.id === file.mediaId);
+  if (!ref?.storageKey) return notFound();
+  const object = await store.get(ref.storageKey);
+  if (object.kind !== "found") return notFound();
+
+  const mime = mimePattern.test(ref.mime) ? ref.mime.toLowerCase() : "application/octet-stream";
+  const headers = new Headers({
+    "Content-Type": mime.startsWith("text/") ? `${mime}; charset=utf-8` : mime,
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": options.published ? "public, max-age=300" : "private, no-store",
+  });
+  if (object.contentLength !== undefined)
+    headers.set("Content-Length", String(object.contentLength));
+  if (object.etag) headers.set("ETag", object.etag);
+  if (ref.kind !== "image" || mime === "image/svg+xml")
+    for (const [name, value] of Object.entries(sandboxedFileHeaders)) headers.set(name, value);
+  return new Response(object.body, { status: 200, headers });
+}

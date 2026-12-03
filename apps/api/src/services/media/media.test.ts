@@ -62,12 +62,38 @@ it.each([
     filename: "logo.svg",
     bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect onload="alert(1)"/></svg>'),
   },
+  {
+    name: "JSON that does not parse",
+    filename: "data.json",
+    bytes: Buffer.from('{"open": true'),
+  },
+  {
+    name: "text named page.html",
+    filename: "page.html",
+    bytes: Buffer.from("<p>Hello</p>"),
+  },
+  {
+    name: "binary bytes named notes.txt",
+    filename: "notes.txt",
+    bytes: Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe, 0x10]),
+  },
 ])("refuses $name by its content", async ({ filename, bytes }) => {
   const outcome = await uploadMediaBytes(deps, principal, siteId, { bytes, filename }).then(
     () => "stored",
     codeOf,
   );
   expect(outcome).toBe("unsupported_media_type");
+});
+
+it.each([
+  { filename: "data.json", mime: "application/json", text: '{"name":"Acme","open":true}' },
+  { filename: "notes.txt", mime: "text/plain", text: "Contact: mailto:post@example.com\n" },
+  { filename: "prices.csv", mime: "text/csv", text: "item;price\r\nbread;45\r\n" },
+])("stores $filename as a document with its bytes unchanged", async ({ filename, mime, text }) => {
+  const bytes = Buffer.from(text);
+  const { media } = await uploadMediaBytes(deps, principal, siteId, { bytes, filename });
+  expect(media).toMatchObject({ kind: "document", mime, byteSize: bytes.length });
+  expect(storage.objects.get(media.storageKey)?.bytes.equals(bytes)).toBe(true);
 });
 
 it("stores an image without metadata, with variants up to its width, once per site", async () => {

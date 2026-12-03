@@ -2,13 +2,16 @@ import {
   type BusinessDetails,
   businessDetailsSchema,
   f,
+  MAX_SITE_FILES,
   type OpeningHours,
   openingHoursSchema,
   type Redirect,
   redirectSchema,
   type Section,
+  type SiteFile,
   type SiteLocale,
   sectionTypes,
+  siteFileSchema,
   siteLocales,
   siteSettingsSchema,
   socialNetworks,
@@ -19,6 +22,8 @@ import type { SettingsPatch } from "../../api/endpoints";
 import { api } from "../../api/endpoints";
 import type { SiteView } from "../../api/types";
 import { FieldsEditor, FieldsSaveForm } from "../../editor/fields/fields-editor";
+import { MediaPicker } from "../../editor/fields/media-picker";
+import { useMediaLibrary } from "../../editor/media";
 import { SettingsConflict, saveSettings } from "../../editor/settings-save";
 import { hasErrors, validateValues } from "../../editor/validation";
 import { deepEqual } from "../../editor/values";
@@ -585,6 +590,84 @@ function RedirectsCard({ site }: { site: SiteView }) {
   );
 }
 
+const filesSchema = siteFileSchema.array().max(MAX_SITE_FILES);
+
+function FilesCard({ site }: { site: SiteView }) {
+  const { t } = useI18n();
+  const save = useSettingsSaver(site);
+  const library = useMediaLibrary(site.id);
+  const initial = site.settings.files ?? [];
+  const [rows, setRows] = useState<SiteFile[]>(initial);
+  const [picking, setPicking] = useState<number | null>(null);
+  const errors = schemaErrors(filesSchema, rows, t.errors);
+  const nameOf = (mediaId: string) =>
+    library.data?.find((media) => media.id === mediaId)?.filename ?? mediaId;
+  return (
+    <SettingsCard
+      title={t.settings.files}
+      description={t.settings.filesIntro}
+      dirty={!deepEqual(rows, initial)}
+      invalid={hasErrors(errors)}
+      onSave={() => save({ files: rows.length > 0 ? rows : null })}
+    >
+      {rows.map((row, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: files have no id and keep their order
+        <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
+          <div>
+            <Input
+              aria-label={t.settings.filePath}
+              value={row.path}
+              placeholder="/.well-known/security.txt"
+              className="font-mono"
+              aria-invalid={errors[`${index}.path`] ? true : undefined}
+              onChange={(e) =>
+                setRows(
+                  rows.map((r, i) => (i === index ? { ...r, path: e.target.value.trim() } : r)),
+                )
+              }
+            />
+            {errors[`${index}.path`] && (
+              <p className="mt-1 text-xs text-danger">{t.settings.filePathRule}</p>
+            )}
+          </div>
+          <Button
+            size="sm"
+            icon={<Icon name="file" />}
+            className="h-10 justify-start truncate"
+            onClick={() => setPicking(index)}
+          >
+            {row.mediaId ? nameOf(row.mediaId) : t.media.chooseFile}
+          </Button>
+          <IconButton
+            label={t.common.remove}
+            className="mt-1"
+            onClick={() => setRows(rows.filter((_, i) => i !== index))}
+          >
+            <Icon name="trash" />
+          </IconButton>
+        </div>
+      ))}
+      <Button
+        size="sm"
+        icon={<Icon name="plus" />}
+        disabled={rows.length >= MAX_SITE_FILES}
+        onClick={() => setRows([...rows, { path: "", mediaId: "" }])}
+      >
+        {t.settings.addFile}
+      </Button>
+      <MediaPicker
+        siteId={site.id}
+        open={picking !== null}
+        onClose={() => setPicking(null)}
+        kind="any"
+        onPick={(media) =>
+          setRows(rows.map((r, i) => (i === picking ? { ...r, mediaId: media.id } : r)))
+        }
+      />
+    </SettingsCard>
+  );
+}
+
 export function SettingsScreen() {
   const { siteId = "" } = useParams();
   const { t } = useI18n();
@@ -602,6 +685,7 @@ export function SettingsScreen() {
         <ChromeCard key={`header-${key}`} site={site.data} which="header" />
         <ChromeCard key={`footer-${key}`} site={site.data} which="footer" />
         <RedirectsCard key={`redirects-${key}`} site={site.data} />
+        <FilesCard key={`files-${key}`} site={site.data} />
       </div>
     </SiteScreen>
   );

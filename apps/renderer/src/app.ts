@@ -15,7 +15,7 @@ import { type FormSettings, receiveFormPost } from "./forms/route";
 import { signFormToken } from "./forms/token";
 import { contentSecurityPolicy, htmlHeaders } from "./headers";
 import type { Logger } from "./logger";
-import { serveMedia } from "./media";
+import { serveMedia, serveSiteFile } from "./media";
 import { checkReadiness, type ReadinessCheck } from "./readiness";
 import { redactPath } from "./redact";
 import { type ErrorStatus, errorPage } from "./render/errors";
@@ -269,6 +269,12 @@ export function createApp(deps: AppDeps) {
         published: false,
         range: c.req.header("range"),
       });
+    const draftFile = await serveSiteFile(deps.media, result.document, rest, { published: false });
+    if (draftFile) {
+      draftFile.headers.set("X-Robots-Tag", "noindex, nofollow");
+      draftFile.headers.set("Referrer-Policy", "no-referrer");
+      return draftFile;
+    }
 
     const override = c.req.query("template");
     const useOverride = override !== undefined && Object.hasOwn(templates, override);
@@ -372,6 +378,8 @@ export function createApp(deps: AppDeps) {
     const noindex = !(site.status === "claimed" && via === "domain");
     const urls: SiteUrls = { origin, basePath: "", linkQuery: "" };
 
+    const siteFile = await serveSiteFile(deps.media, document, path, { published: true });
+    if (siteFile) return siteFile;
     if (path === "/favicon.ico") return c.text("Not found", 404);
     if (path === "/robots.txt") {
       const body = noindex

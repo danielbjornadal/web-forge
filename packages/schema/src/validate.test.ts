@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { f } from "./fields";
 import type { SiteLocale } from "./locales";
-import type { SiteDocument } from "./site";
+import { type SiteDocument, siteFilePathSchema } from "./site";
 import { defaultThemeTokens } from "./theme";
 import { type IssueCode, validateSiteDocument } from "./validate";
 
@@ -100,6 +100,31 @@ describe("validateSiteDocument", () => {
         if (doc.pages[1]) doc.pages[1].path = "/";
       },
       ["pages", 1, "path"],
+    ],
+    [
+      "duplicate_path",
+      (doc) => {
+        doc.site.files = [
+          { path: "/ads.txt", mediaId: "m1" },
+          { path: "/ads.txt", mediaId: "m1" },
+        ];
+      },
+      ["site", "files", 1, "path"],
+    ],
+    [
+      "duplicate_path",
+      (doc) => {
+        doc.site.redirects = [{ from: "/ads.txt", to: "/" }];
+        doc.site.files = [{ path: "/ads.txt", mediaId: "m1" }];
+      },
+      ["site", "files", 0, "path"],
+    ],
+    [
+      "dangling_media_ref",
+      (doc) => {
+        doc.site.files = [{ path: "/.well-known/security.txt", mediaId: "m2" }];
+      },
+      ["site", "files", 0, "mediaId"],
     ],
     [
       "unknown_section_type",
@@ -231,5 +256,22 @@ describe("validateSiteDocument", () => {
     expect(result.issues).toContainEqual(
       expect.objectContaining({ code, path, ...(locale && { locale }) }),
     );
+  });
+});
+
+describe("siteFilePathSchema", () => {
+  it.each([
+    ["/ads.txt", true],
+    ["/.well-known/security.txt", true],
+    ["/data/opening-hours.json", true],
+    ["/about", false],
+    ["/files/../secret.txt", false],
+    ["/.env", false],
+    ["/robots.txt", false],
+    ["/Sitemap.xml", false],
+    ["/_media/m1/original.png", false],
+    ["/.well-known/acme-challenge/token.txt", false],
+  ])("%s accepted: %s", (path, accepted) => {
+    expect(siteFilePathSchema.safeParse(path).success).toBe(accepted);
   });
 });

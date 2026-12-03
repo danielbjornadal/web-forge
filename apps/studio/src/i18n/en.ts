@@ -373,6 +373,12 @@ export const en = {
     toUrl: "Another address…",
     permanent: "Permanent",
     addRedirect: "Add redirect",
+    files: "Files at fixed addresses",
+    filesIntro:
+      "Serve a file from the media library as it is at an address of the site, for services that read it there.",
+    filePath: "Address",
+    filePathRule: "A path with a file name, such as /.well-known/security.txt.",
+    addFile: "Add file",
   },
   hours: {
     days: {

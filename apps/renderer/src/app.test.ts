@@ -39,12 +39,22 @@ const document: SiteDocument = {
         }
       : page,
   ),
+  site: {
+    ...seeded.document.site,
+    files: [{ path: "/.well-known/example.json", mediaId: "listing-json" }],
+  },
   media: [
     {
       id: "logo-svg",
       kind: "image",
       mime: "image/svg+xml",
       storageKey: "sites/site-1/media/logo-svg/original.svg",
+    },
+    {
+      id: "listing-json",
+      kind: "document",
+      mime: "application/json",
+      storageKey: "sites/site-1/media/listing-json/original.json",
     },
   ],
   customSections: [
@@ -170,11 +180,14 @@ const documents: DocumentSource = {
         : { ok: false, reason: "invalid_token" },
 };
 
+const listingJson = '{"name":"Bakeriet","open":true}';
 const media: MediaStore = {
   get: async (key) =>
     key === "sites/site-1/media/logo-svg/original.svg"
       ? { kind: "found", body: new Blob(["<svg/>"]).stream() }
-      : { kind: "missing" },
+      : key === "sites/site-1/media/listing-json/original.json"
+        ? { kind: "found", body: new Blob([listingJson]).stream() }
+        : { kind: "missing" },
 };
 
 const formsSecret = "test-forms-signing-secret-0123456789abcdef";
@@ -465,6 +478,28 @@ it.each<[string, string, string, number, Check?]>([
     200,
     (_r, body) => expect(body).toContain('<html lang="nn-NO"'),
   ],
+  [
+    "a site file with its bytes and type",
+    "bakeri.no",
+    "/.well-known/example.json",
+    200,
+    (r, body) => {
+      expect(body).toBe(listingJson);
+      expect(r.headers.get("content-type")).toBe("application/json");
+      expect(r.headers.get("content-security-policy")).toContain("sandbox");
+    },
+  ],
+  [
+    "a site file of the draft",
+    "preview.test",
+    `/_preview/${previewToken}/.well-known/example.json`,
+    200,
+    (r, body) => {
+      expect(body).toBe(listingJson);
+      expect(r.headers.get("cache-control")).toBe("private, no-store");
+    },
+  ],
+  ["a file path the site has no file at", "bakeri.no", "/.well-known/other.json", 404],
   ["a media item the document does not reference", "bakeri.no", "/_media/unknown/original", 404],
   [
     "an SVG",

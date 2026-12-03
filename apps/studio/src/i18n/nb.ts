@@ -378,6 +378,12 @@ export const nb: Messages = {
     toUrl: "En annen adresse …",
     permanent: "Permanent",
     addRedirect: "Legg til videresending",
+    files: "Filer på faste adresser",
+    filesIntro:
+      "Vis en fil fra mediebiblioteket som den er på en adresse på nettstedet, for tjenester som leser den der.",
+    filePath: "Adresse",
+    filePathRule: "En sti med filnavn, som /.well-known/security.txt.",
+    addFile: "Legg til fil",
   },
   hours: {
     days: {

@@ -53,6 +53,11 @@ const settingFields = {
     .describe(
       "From each path of the old site to its new page: { from: '/about.html', to: '/om-oss' }.",
     ),
+  files: siteSettingsSchema.shape.files
+    .unwrap()
+    .describe(
+      "Media served as they are at addresses of the site, for files other services read there: [{ path: '/.well-known/security.txt', mediaId }]. A path ends in a file name with an extension; upload the file first (JSON, TXT and CSV are stored byte for byte).",
+    ),
   header: siteSection(
     "header",
     "The header on every page: logo, navigation links to the pages, one call-to-action button.",
@@ -193,7 +198,7 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Update site settings",
       description:
-        "Changes site settings: name, template, locale, further languages, theme, business details, favicon, SEO, redirects, header and footer. Each key you send replaces that whole setting (send the complete theme or business details); null removes an optional one; keys you leave out stay. draftRevision is optional and changes with every change to the draft, pages included: send it from forge_get_site to refuse the change when the draft changed since, or leave it out to apply the change.",
+        "Changes site settings: name, template, locale, further languages, theme, business details, favicon, SEO, redirects, files at fixed addresses, header and footer. Each key you send replaces that whole setting (send the complete theme or business details); null removes an optional one; keys you leave out stay. draftRevision is optional and changes with every change to the draft, pages included: send it from forge_get_site to refuse the change when the draft changed since, or leave it out to apply the change.",
       input: z.strictObject({
         siteId,
         draftRevision: z

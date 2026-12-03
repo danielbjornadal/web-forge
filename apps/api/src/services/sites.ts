@@ -292,7 +292,7 @@ export async function listSites(
 export const updateSettingsInputSchema = z.strictObject({
   /** The `draftRevision` the writer read; a different current revision is a conflict. Without it the change applies. */
   draftRevision: z.number().int().nonnegative().optional(),
-  /** Top-level settings to replace; `null` removes an optional one (business, seo, redirects, header, footer). */
+  /** Top-level settings to replace; `null` removes an optional one (business, seo, redirects, files, header, footer). */
   settings: z.record(z.string(), z.unknown()),
 });
 

@@ -257,6 +257,19 @@ export function validateSiteDocument(input: unknown): SiteDocumentValidation {
   const favicon = doc.site.favicon;
   if (favicon) references.push({ kind: "media", id: favicon.mediaId, path: ["site", "favicon"] });
 
+  const redirectSources = new Set((doc.site.redirects ?? []).map((redirect) => redirect.from));
+  doc.site.files?.forEach((file, index) => {
+    const path: IssuePath = ["site", "files", index];
+    if (checkUnique("file path", file.path, [...path, "path"], "duplicate_path", "file path"))
+      if (redirectSources.has(file.path))
+        issues.push({
+          path: [...path, "path"],
+          code: "duplicate_path",
+          message: `A redirect has the path ${file.path} as well; the file would be served instead`,
+        });
+    references.push({ kind: "media", id: file.mediaId, path: [...path, "mediaId"] });
+  });
+
   const known = {
     page: new Set(doc.pages.map((p) => p.id)),
     media: new Set(doc.media.map((m) => m.id)),

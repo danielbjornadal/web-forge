@@ -170,6 +170,51 @@ export const redirectSchema = z.strictObject({
 
 export type Redirect = z.infer<typeof redirectSchema>;
 
+/** Paths the renderer answers itself, compared without case. */
+const platformFilePaths = new Set(["/robots.txt", "/sitemap.xml", "/favicon.ico"]);
+
+/** Folders a site file may not be in: the renderer's own, and those certificate authorities read. */
+const platformFileFolders = [
+  "/_forge/",
+  "/_media/",
+  "/_preview/",
+  "/.well-known/acme-challenge/",
+  "/.well-known/pki-validation/",
+];
+
+/**
+ * The address of a site file: segments of letters, digits, `.`, `_` and `-`, ending in a
+ * name with an extension (`/ads.txt`, `/.well-known/security.txt`), so it is never a page
+ * path. Never `.` or `..`, a path the renderer answers itself or a folder it reserves.
+ */
+export const siteFilePathSchema = z
+  .string()
+  .max(200)
+  .regex(
+    /^(?:\/[A-Za-z0-9._-]+)*\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.[A-Za-z0-9]{1,10}$/,
+    "A path such as /file.txt or /folder/file.json: letters, digits, . _ - and an extension",
+  )
+  .refine((path) => path.split("/").every((segment) => segment !== "." && segment !== ".."), {
+    message: "A path may not hold . or .. segments",
+  })
+  .refine(
+    (path) => {
+      const lower = path.toLowerCase();
+      return (
+        !platformFilePaths.has(lower) &&
+        !platformFileFolders.some((folder) => lower.startsWith(folder))
+      );
+    },
+    { message: "The site answers this path itself" },
+  );
+
+/** A media item served as it is at an address of the site. */
+export const siteFileSchema = z.strictObject({ path: siteFilePathSchema, mediaId: idSchema });
+
+export type SiteFile = z.infer<typeof siteFileSchema>;
+
+export const MAX_SITE_FILES = 50;
+
 export const siteSettingsSchema = z.strictObject({
   name: z.string().min(1).max(120),
   templateId: slugSchema,
@@ -190,6 +235,8 @@ export const siteSettingsSchema = z.strictObject({
     })
     .optional(),
   redirects: z.array(redirectSchema).max(1000).optional(),
+  /** Media items served at addresses of the site, such as `/.well-known/security.txt`. */
+  files: z.array(siteFileSchema).max(MAX_SITE_FILES).optional(),
   header: sectionSchema.extend({ type: z.literal("header") }).optional(),
   footer: sectionSchema.extend({ type: z.literal("footer") }).optional(),
 });

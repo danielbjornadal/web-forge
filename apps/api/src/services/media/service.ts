@@ -205,9 +205,15 @@ async function storeMedia(
   }
 }
 
-/** What a caller of `uploadMedia` reads the file with: the stream and the byte caps per kind. */
+/**
+ * What a caller of `uploadMedia` reads the file with: the stream, with the file's name when
+ * it is known (text files are typed by it), and the byte caps per kind.
+ */
 export type ReceiveUpload = (
-  ingest: (body: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) => Promise<IngestedFile>,
+  ingest: (
+    body: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+    filename?: string,
+  ) => Promise<IngestedFile>,
   limits: MediaKindLimits,
 ) => Promise<{ file: IngestedFile } & MediaMeta>;
 
@@ -225,7 +231,10 @@ export async function uploadMedia(
 ): Promise<{ media: MediaView; created: boolean }> {
   const site = await authorizeSite(deps.db, principal, siteId, "media");
   const limits = deps.media.maxBytes;
-  const { file, ...meta } = await receive((body) => ingestStream(body, limits), limits);
+  const { file, ...meta } = await receive(
+    (body, filename) => ingestStream(body, limits, filename),
+    limits,
+  );
   try {
     return await storeMedia(deps, principal, site, file, meta);
   } finally {
@@ -241,7 +250,7 @@ export async function uploadMediaBytes(
   input: { bytes: Uint8Array } & MediaMeta,
 ): Promise<{ media: MediaView; created: boolean }> {
   return uploadMedia(deps, principal, siteId, async (ingest) => ({
-    file: await ingest([input.bytes]),
+    file: await ingest([input.bytes], input.filename),
     filename: input.filename,
     alt: input.alt,
   }));
@@ -284,9 +293,15 @@ export async function importMediaFromUrl(
       maxBytes: largest,
     });
   }
+  const segment = url.pathname.split("/").pop() ?? "";
+  let fromPath = segment;
+  try {
+    fromPath = decodeURIComponent(segment);
+  } catch {}
+  const filename = data.filename ?? fromPath;
   let file: IngestedFile;
   try {
-    file = await ingestStream(response.body, limits);
+    file = await ingestStream(response.body, limits, filename);
   } catch (error) {
     discardBody(response.body);
     if (error instanceof AppError) throw error;
@@ -296,13 +311,8 @@ export async function importMediaFromUrl(
     );
   }
   try {
-    const segment = url.pathname.split("/").pop() ?? "";
-    let fromPath = segment;
-    try {
-      fromPath = decodeURIComponent(segment);
-    } catch {}
     return await storeMedia(deps, principal, site, file, {
-      filename: data.filename ?? fromPath,
+      filename,
       alt: data.alt,
       sourceUrl: data.url,
     });

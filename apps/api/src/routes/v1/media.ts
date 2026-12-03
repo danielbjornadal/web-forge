@@ -60,7 +60,7 @@ export function mediaRoutes(deps: ServiceDeps) {
                 },
                 (part) => {
                   partName = part.filename;
-                  return ingest(part.stream);
+                  return ingest(part.stream, part.filename);
                 },
               );
               if (!file) throw new AppError("validation_failed", "The form has no file part");
@@ -68,6 +68,7 @@ export function mediaRoutes(deps: ServiceDeps) {
             }
             const file = await ingest(
               Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
+              c.req.query("filename"),
             );
             return { file, filename: c.req.query("filename"), alt: c.req.query("alt") };
           },

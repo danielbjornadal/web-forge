@@ -52,7 +52,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Import media from a URL",
       description:
-        "Downloads an image, PDF, video or audio file from a public http(s) address into the site. Images are re-encoded without metadata and get resized AVIF and WebP copies, so pages load fast; a PNG photo is stored as JPEG on white (a thin transparent edge counts as opaque), while logos and PNGs with real transparency stay PNG. Import every image you keep, logo included, at the best resolution the source offers; never hotlink. The same file twice returns the existing item.",
+        "Downloads an image, PDF, video or audio file, or a JSON, TXT or CSV file (typed by its name and stored byte for byte), from a public http(s) address into the site. Images are re-encoded without metadata and get resized AVIF and WebP copies, so pages load fast; a PNG photo is stored as JPEG on white (a thin transparent edge counts as opaque), while logos and PNGs with real transparency stay PNG. Import every image you keep, logo included, at the best resolution the source offers; never hotlink. The same file twice returns the existing item.",
       input: z.strictObject({
         siteId,
         url: importMediaInputSchema.shape.url.describe("A public http(s) address of the file."),
@@ -74,7 +74,7 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
     "forge_upload_media",
     {
       title: "Upload media",
-      description: `Stores a file sent as base64, at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB per call, for files forge_import_media cannot reach. Images are re-encoded and get resized copies like imports; a PNG photo is stored as JPEG, while PNGs with real transparency stay PNG.`,
+      description: `Stores a file sent as base64, at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB per call, for files forge_import_media cannot reach. JSON, TXT and CSV files are typed by the filename and stored byte for byte. Images are re-encoded and get resized copies like imports; a PNG photo is stored as JPEG, while PNGs with real transparency stay PNG.`,
       input: z.strictObject({
         siteId,
         data: z
