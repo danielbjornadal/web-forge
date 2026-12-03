@@ -98,7 +98,8 @@ export function createSandboxClient(
             "content-type": "application/json",
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(Math.max(1, deadline - performance.now())),
+          // AbortSignal.timeout takes whole milliseconds only.
+          signal: AbortSignal.timeout(Math.max(1, Math.ceil(deadline - performance.now()))),
         });
       } catch (error) {
         if (error instanceof DOMException && error.name === "TimeoutError")
