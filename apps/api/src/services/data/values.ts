@@ -1,11 +1,18 @@
 import type { DataSourceDef, DataValue, DataValues, Issue } from "@forge/schema";
 import type { DataFetcher } from "./fetcher";
 
+/**
+ * How long drafts, previews, publishing and live pages wait for a due source that already
+ * has a value; a slower fetch goes on, and the value it brings shows on later reads.
+ */
+export const DATA_READ_WAIT_MS = 2000;
+
 /** Values a data source had before, by slug, with the address they were read from. */
 export type KnownDataValues = Map<string, { url: string; value: DataValue }>;
 
 /**
- * The value of each data source, fetched when due for the workspace `owner`. A source the
+ * The value of each data source, fetched when due for the workspace `owner`, waiting at
+ * most `DATA_READ_WAIT_MS` for a source that has a value. A source the
  * fetcher has no value for takes the one `fallback` knows for the same address (a published
  * snapshot's); without one it is an issue `data_source_unavailable` at `dataSources.<index>`.
  */
@@ -16,7 +23,9 @@ export async function readDataValues(
 ): Promise<{ data: DataValues; issues: Issue[] }> {
   const { owner, fallback } = options;
   const reads = await Promise.all(
-    sources.map((source) => fetcher.read(source.url, source.refreshSeconds, { owner })),
+    sources.map((source) =>
+      fetcher.read(source.url, source.refreshSeconds, { owner, waitMs: DATA_READ_WAIT_MS }),
+    ),
   );
   const data: DataValues = {};
   const issues: Issue[] = [];

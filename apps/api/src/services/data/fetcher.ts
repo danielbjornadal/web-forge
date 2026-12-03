@@ -20,12 +20,14 @@ export type DataFetcher = {
    * The value of `url`, fetched again when it is older than `refreshSeconds` (or with
    * `force`). Concurrent reads of one address share a fetch. After a failure the last good
    * value comes back with the error, and the address is tried again after at most a minute.
-   * `owner`, the workspace reading it, is charged for the value it keeps in memory.
+   * `owner`, the workspace reading it, is charged for the value it keeps in memory. With
+   * `waitMs`, a read of an address that has a value answers with that value when the fetch
+   * takes longer; the fetch goes on and later reads get its result.
    */
   read(
     url: string,
     refreshSeconds: number,
-    options?: { force?: boolean; owner?: string },
+    options?: { force?: boolean; owner?: string; waitMs?: number },
   ): Promise<DataRead>;
   /** What is known of `url` without fetching it. */
   peek(url: string): DataRead;
@@ -56,6 +58,8 @@ type Entry = {
 };
 
 const RETRY_AFTER_FAILURE_MS = 60_000;
+/** Fetches running at once; more wait for a slot, so slow addresses cannot hold every connection. */
+const DEFAULT_MAX_CONCURRENT = 32;
 const MAX_ENTRIES = 5_000;
 /** The memory the cache may hold, and what one workspace may hold of it, so it cannot push every other workspace's values out. */
 const defaultLimits = { cacheBytes: 128 * 1024 * 1024, ownerBytes: 16 * 1024 * 1024 };
@@ -89,7 +93,8 @@ function hostOf(url: string): string {
 
 /**
  * Reads data sources: public http(s) addresses answering JSON, vetted like media imports
- * (`fetchPublicUrl`), cached per address in memory with their last good value. The cache
+ * (`fetchPublicUrl`), cached per address in memory with their last good value. At most
+ * `maxConcurrent` fetches run at once, one per address; the others wait for a slot. The cache
  * holds at most `limits.cacheBytes`, of which one workspace at most `limits.ownerBytes`;
  * beyond either, the least recently stored entries go first.
  */
@@ -100,6 +105,7 @@ export function createDataFetcher(
     transport?: UrlFetchTransport;
     now?: () => number;
     limits?: { cacheBytes: number; ownerBytes: number };
+    maxConcurrent?: number;
   },
 ): DataFetcher {
   const transport = options.transport ?? nodeFetchTransport;
@@ -108,6 +114,22 @@ export function createDataFetcher(
   const entries = new Map<string, Entry>();
   const owners = new Map<string, number>();
   let total = 0;
+  const maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+  let running = 0;
+  const queued: Array<() => void> = [];
+
+  /** Runs `task` when fewer than `maxConcurrent` fetches run; a finished task hands its slot on. */
+  async function inSlot<T>(task: () => Promise<T>): Promise<T> {
+    if (running < maxConcurrent) running++;
+    else await new Promise<void>((resolve) => queued.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = queued.shift();
+      if (next) next();
+      else running--;
+    }
+  }
 
   const account = (entry: Entry, sign: 1 | -1) => {
     total += sign * entry.size;
@@ -202,7 +224,7 @@ export function createDataFetcher(
     owner: string | undefined,
   ): Promise<DataRead> {
     try {
-      const value = await fetchJson(url);
+      const value = await inSlot(() => fetchJson(url));
       const fetchedAt = now();
       const dataValue: DataValue = { value, fetchedAt: new Date(fetchedAt).toISOString() };
       store(url, {
@@ -234,10 +256,33 @@ export function createDataFetcher(
       ? { ...(entry.value && { value: entry.value }), ...(entry.error && { error: entry.error }) }
       : {};
 
+  /** The fetch's result, or the value known before it once `waitMs` has passed. */
+  const within = (
+    pending: Promise<DataRead>,
+    previous: Entry | undefined,
+    waitMs: number | undefined,
+  ): Promise<DataRead> => {
+    if (waitMs === undefined || !previous?.value) return pending;
+    const before = known(previous);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(before), waitMs);
+      pending.then(
+        (read) => {
+          clearTimeout(timer);
+          resolve(read);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+  };
+
   return {
     read(url, refreshSeconds, readOptions = {}) {
       const entry = entries.get(url);
-      if (entry?.pending) return entry.pending;
+      if (entry?.pending) return within(entry.pending, entry, readOptions.waitMs);
       const at = now();
       if (!readOptions.force && entry) {
         const fresh =
@@ -252,7 +297,7 @@ export function createDataFetcher(
       const owner = readOptions.owner ?? entry?.owner;
       const pending = load(url, entry, owner);
       store(url, { ...(entry ?? { size: url.length }), pending, ...(owner && { owner }) });
-      return pending;
+      return within(pending, entry, readOptions.waitMs);
     },
     peek(url) {
       return known(entries.get(url));

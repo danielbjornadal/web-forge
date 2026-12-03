@@ -177,7 +177,7 @@ const schema = z
     MEDIA_FETCH_TIMEOUT_MS: z.coerce.number().int().min(1000).default(20_000),
     MEDIA_FETCH_ALLOWED_PORTS: portList,
     MEDIA_FETCH_ALLOW_PRIVATE: env.boolean(false),
-    DATA_FETCH_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30_000).default(5000),
+    DATA_FETCH_TIMEOUT_MS: z.coerce.number().int().min(1000).max(30_000).default(20_000),
     DATA_FETCH_MAX_BYTES: bytes(1024 * 1024),
     STUDIO_URL: httpUrl().default("http://localhost:5173"),
     SITES_BASE_URL: httpUrl().default("http://localhost:3200"),

@@ -23,6 +23,7 @@ import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
 import { parseFields, sectionIssues } from "./content-rules";
+import { DATA_READ_WAIT_MS } from "./data/values";
 import { type DbOrTx, pgErrorCode, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 import { touchDraft } from "./draft";
@@ -310,7 +311,9 @@ async function dataValues(
       })),
     );
   const reads = await Promise.all(
-    rows.map((row) => deps.data.read(row.url, row.refreshSeconds, { owner })),
+    rows.map((row) =>
+      deps.data.read(row.url, row.refreshSeconds, { owner, waitMs: DATA_READ_WAIT_MS }),
+    ),
   );
   const values: Record<string, DataValue> = {};
   rows.forEach((row, index) => {

@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
-import { fakeTransport, testDataFetcher } from "../../../test/support";
+import { pino } from "pino";
+import { expect, it, vi } from "vitest";
+import { fakeTransport, testDataFetcher, testDataSettings } from "../../../test/support";
+import { createDataFetcher } from "./fetcher";
 
 const url = "https://api.example/bookings/today";
 
@@ -42,6 +44,65 @@ it("keeps the last good value when a fetch fails, and waits before trying again"
   advance(30);
   expect((await fetcher.read(url, 60)).error?.reason).toBe("status");
   expect(requested).toHaveLength(2);
+});
+
+it("answers with the last value while a slow fetch goes on, and keeps what it brings", async () => {
+  let clock = Date.parse("2026-12-03T14:00:00Z");
+  let body = '{"available":671}';
+  let release: (() => void) | undefined;
+  const { transport } = fakeTransport(() => ({ body }));
+  const slow: typeof transport = {
+    ...transport,
+    async request(...args) {
+      if (release === undefined && body.includes("672"))
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      return transport.request(...args);
+    },
+  };
+  const fetcher = testDataFetcher(slow, () => clock);
+  await fetcher.read(url, 300);
+  clock += 300_000;
+  body = '{"available":672}';
+  expect((await fetcher.read(url, 300, { waitMs: 10 })).value?.value).toEqual({ available: 671 });
+  release?.();
+  await vi.waitFor(async () =>
+    expect((await fetcher.read(url, 300, { waitMs: 10 })).value?.value).toEqual({
+      available: 672,
+    }),
+  );
+});
+
+it("waits for the first fetch of an address without a value", async () => {
+  const { fetcher } = setup();
+  expect((await fetcher.read(url, 300, { waitMs: 0 })).value?.value).toEqual({ available: 671 });
+});
+
+it("runs at most the allowed number of fetches at once", async () => {
+  let running = 0;
+  let most = 0;
+  const { transport } = fakeTransport(() => ({ body: "{}" }));
+  const counting: typeof transport = {
+    ...transport,
+    async request(...args) {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running--;
+      return transport.request(...args);
+    },
+  };
+  const fetcher = createDataFetcher(testDataSettings, {
+    logger: pino({ level: "silent" }),
+    transport: counting,
+    maxConcurrent: 2,
+  });
+  const reads = await Promise.all(
+    [1, 2, 3, 4, 5].map((n) => fetcher.read(`https://a.example/${n}`, 300)),
+  );
+  expect(reads.every((read) => read.value)).toBe(true);
+  expect(most).toBe(2);
 });
 
 it.each([
