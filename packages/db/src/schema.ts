@@ -667,6 +667,10 @@ export const bookings = pgTable(
     source: text("source", { enum: bookingSources }).notNull(),
     /** What the customer wrote when booking. */
     comment: text("comment"),
+    /** The page of the booking section a website booking was made on, where its link leads. */
+    pagePath: text("page_path"),
+    /** HMAC of the visitor's address of a website booking, for the rate limits. */
+    ipHash: text("ip_hash"),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
@@ -676,6 +680,8 @@ export const bookings = pgTable(
     index("bookings_site_starts_idx").on(t.siteId, t.startsAt),
     index("bookings_employee_starts_idx").on(t.employeeId, t.startsAt),
     index("bookings_customer_idx").on(t.customerId, t.startsAt),
+    /** Rate limits count a visitor's recent website bookings of a site. */
+    index("bookings_site_ip_created_idx").on(t.siteId, t.ipHash, t.createdAt),
     /** Reminders look for confirmed bookings starting soon. */
     index("bookings_status_starts_idx").on(t.status, t.startsAt),
     oneOf("bookings_status_check", t.status, bookingStatuses),

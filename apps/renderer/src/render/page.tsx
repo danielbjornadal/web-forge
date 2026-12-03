@@ -16,6 +16,8 @@ export type AssetUrls = {
   stylesheet: string;
   script: string;
   previewScript: string;
+  /** Included on published pages with a booking section. */
+  bookingScript: string;
   fonts: readonly FontFile[];
 };
 
@@ -36,12 +38,20 @@ export type PageRenderInput = {
   form?: NonNullable<RenderContextValue["form"]>;
   /** The page in each of the site's languages; empty or absent for a site in one language. */
   languages?: readonly PageLanguage[];
+  /** Where booking sections send their requests; absent where visitors cannot book. */
+  booking?: NonNullable<RenderContextValue["booking"]>;
 };
 
-/** Whether the page holds a contact section that shows its form. */
+/** Whether the page holds a booking section. */
+export function pageHasBooking(page: Page): boolean {
+  return page.sections.some((section) => section.type === "booking");
+}
+
+/** Whether the page holds a form visitors send: a contact section that shows its form, or a booking. */
 export function pageHasForm(page: Page): boolean {
-  return page.sections.some(
-    (section) => section.type === "contact" && section.props.showForm !== false,
+  return (
+    pageHasBooking(page) ||
+    page.sections.some((section) => section.type === "contact" && section.props.showForm !== false)
   );
 }
 
@@ -90,6 +100,7 @@ export function createRenderContext(input: PageRenderInput): RenderContextValue 
           current,
         })),
       }),
+    ...(input.booking && { booking: input.booking }),
     currentPath: input.page.path,
     today: osloDate(input.now),
     renderedAt: input.now.getTime(),
@@ -183,6 +194,9 @@ export function renderPage(input: PageRenderInput): string {
     ...(customCss ? [`<style>${cssForStyle(customCss)}</style>`] : []),
     `<script src="${escapeHtml(input.assets.script)}" defer></script>`,
     ...(preview ? [`<script src="${escapeHtml(input.assets.previewScript)}" defer></script>`] : []),
+    ...(!preview && input.booking && pageHasBooking(page)
+      ? [`<script src="${escapeHtml(input.assets.bookingScript)}" defer></script>`]
+      : []),
     ...turnstile,
     "</head>",
     `<body class="min-h-screen bg-background text-text font-body antialiased">${body}</body>`,

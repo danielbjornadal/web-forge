@@ -34,6 +34,7 @@ const document: SiteDocument = {
             ...page.sections,
             { id: "board", type: "custom:board", props: {} },
             { id: "unrendered", type: "custom:board", props: {} },
+            { id: "home-booking", type: "booking", props: {} },
           ],
         }
       : page,
@@ -178,6 +179,7 @@ const media: MediaStore = {
 
 const formsSecret = "test-forms-signing-secret-0123456789abcdef";
 const submissions: FormSubmission[] = [];
+const bookingCalls: { siteId: string; path: string; body?: unknown }[] = [];
 const trustedProxies = parseTrustedProxies(defaultTrustedProxies);
 if ("problems" in trustedProxies) throw new Error("The default trusted proxies are invalid");
 
@@ -206,6 +208,11 @@ const app = createApp({
       contentType: "text/javascript",
       body: "",
     },
+    bookingScript: {
+      path: "/_forge/assets/booking.a.js",
+      contentType: "text/javascript",
+      body: "",
+    },
     fonts: await buildFonts(),
   },
   readiness: {},
@@ -224,6 +231,21 @@ const app = createApp({
     },
     turnstileSiteKey: "0x4AAAAAAA-test",
     trustedProxies,
+  },
+  bookings: {
+    signingSecret: formsSecret,
+    trustedProxies,
+    api: {
+      call: async (siteId, path, init) => {
+        const body = init.method === "POST" ? init.body : undefined;
+        bookingCalls.push({ siteId, path, body });
+        const startsAt = (body as { fields?: { startsAt?: string } } | undefined)?.fields?.startsAt;
+        if (startsAt === "taken") return { status: 409, body: { error: { code: "slot_taken" } } };
+        return init.method === "POST"
+          ? { status: 201, body: { status: "confirmed", serviceName: "Klipp" } }
+          : { status: 200, body: { open: true, services: [], employees: [], horizonDays: 60 } };
+      },
+    },
   },
 });
 
@@ -635,4 +657,89 @@ it("serves a published page with its live data and custom sections", async () =>
   expect(body).toContain('<section id="board">Live board</section>');
   expect(body).toMatch(/<dd[^>]*>47<\/dd>/);
   expect(body).not.toMatch(/<dd[^>]*>46<\/dd>/);
+});
+
+const booking = {
+  serviceId: "00000000-0000-4000-8000-000000000001",
+  startsAt: "2026-12-07T09:00:00.000Z",
+  name: "Kari",
+  email: "kari@example.no",
+};
+
+it.each<{
+  name: string;
+  method?: "GET" | "POST";
+  host?: string;
+  path?: string;
+  body?: () => string;
+  status: number;
+  forwarded: boolean;
+  check?: Check;
+}>([
+  {
+    name: "a booking, forwarding it with the page and the visitor's address",
+    body: () => form({ ...booking, _ts: renderedAgo(60, "home-booking") }),
+    status: 200,
+    forwarded: true,
+    check: async (r) => {
+      expect(await r.json()).toMatchObject({ ok: true, status: "confirmed" });
+      expect(bookingCalls.at(-1)).toMatchObject({
+        siteId: "claimed",
+        path: "snapshots/claimed-snapshot/bookings/home-booking",
+        body: { pagePath: "/", fields: booking, ip: "203.0.113.7" },
+      });
+    },
+  },
+  {
+    name: "a filled-in honeypot as booked, without forwarding it",
+    body: () => form({ ...booking, website: "x", _ts: renderedAgo(60, "home-booking") }),
+    status: 200,
+    forwarded: false,
+  },
+  {
+    name: "a time the API says is taken with 409 slot_taken",
+    body: () => form({ ...booking, startsAt: "taken", _ts: renderedAgo(60, "home-booking") }),
+    status: 409,
+    forwarded: true,
+    check: async (r) => expect(await r.json()).toMatchObject({ ok: false, code: "slot_taken" }),
+  },
+  {
+    name: "a booking on the preview host with 403",
+    host: "preview.test",
+    path: `/_preview/${previewToken}/_forge/booking/home-booking`,
+    body: () => form({ ...booking, _ts: renderedAgo(60, "home-booking") }),
+    status: 403,
+    forwarded: false,
+  },
+  {
+    name: "a section that is not a booking with 404",
+    path: "/_forge/booking/home-contact",
+    body: () => form({ ...booking, _ts: renderedAgo(60, "home-contact") }),
+    status: 404,
+    forwarded: false,
+  },
+  {
+    name: "what the section offers, cached briefly",
+    method: "GET",
+    status: 200,
+    forwarded: true,
+    check: (r) => expect(r.headers.get("cache-control")).toBe("public, max-age=15"),
+  },
+])("answers $name", async (row) => {
+  const { host = "bakeri.no", path = "/_forge/booking/home-booking", method = "POST" } = row;
+  const before = bookingCalls.length;
+  const response =
+    method === "GET"
+      ? await request(host, path)
+      : await post(host, path, row.body?.() ?? "", false, "10.0.0.5");
+  expect(response.status).toBe(row.status);
+  expect(bookingCalls.length).toBe(before + (row.forwarded ? 1 : 0));
+  await row.check?.(response, "");
+});
+
+it("loads the booking script on published pages with a booking section only", async () => {
+  const published = await request("bakeri.no", "/").then((r) => r.text());
+  expect(published).toContain('src="/_forge/assets/booking.a.js"');
+  expect(published).toContain('data-endpoint="/_forge/booking/home-booking"');
+  expect(await previewPage("")).not.toContain("booking.a.js");
 });

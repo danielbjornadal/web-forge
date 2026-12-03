@@ -42,6 +42,7 @@ import {
   readBookingSettings,
 } from "./common";
 import { type ContactDetails, customerForBooking } from "./customers";
+import { type LinkSettings, manageUrl } from "./links";
 import {
   type BookingMailFacts,
   type CustomerMailKind,
@@ -326,6 +327,9 @@ export type NewBooking = {
   source: Booking["source"];
   comment: string | null;
   createdBy: string;
+  /** For a website booking: the page it was made on and the visitor's hashed address. */
+  pagePath?: string;
+  ipHash?: string;
 };
 
 /** Stores a booking once the time is free; run under the site's booking lock. */
@@ -349,6 +353,8 @@ export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBookin
       source: input.source,
       comment: input.comment,
       createdBy: input.createdBy,
+      pagePath: input.pagePath ?? null,
+      ipHash: input.ipHash ?? null,
     })
     .returning();
   if (!row) throw new Error("Insert returned no row");
@@ -357,7 +363,7 @@ export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBookin
 
 /** A booking staff make for a customer: confirmed at once, at a free time of the employee. */
 export async function createBooking(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings">,
   principal: Principal,
   siteId: string,
   input: CreateBookingInput,
@@ -436,7 +442,7 @@ const customerKindFor: Partial<Record<BookingStatus, CustomerMailKind>> = {
 
 /** Changes a booking's status, or moves it to another start or employee. */
 export async function updateBooking(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings">,
   principal: Principal,
   siteId: string,
   bookingId: string,
@@ -545,9 +551,18 @@ export async function updateBooking(
   return bookingView(booking, contactOf(customer));
 }
 
-/** The facts every e-mail about a booking states, from the site's settings and the booking. */
-export function mailFacts(site: Site, booking: Booking, customer: Customer): BookingMailFacts {
+/**
+ * The facts every e-mail about a booking states, from the site's settings and the booking,
+ * with the link to see and cancel it when the site has a page to lead to.
+ */
+export async function mailFacts(
+  deps: Pick<ServiceDeps, "db"> & { bookings: LinkSettings },
+  site: Site,
+  booking: Booking,
+  customer: Customer,
+): Promise<BookingMailFacts> {
   const settings: SiteSettings = site.settings;
+  const link = await manageUrl(deps.db, deps.bookings, site, booking);
   return {
     siteName: settings.business?.name || settings.name,
     locale: settings.locale,
@@ -559,23 +574,32 @@ export function mailFacts(site: Site, booking: Booking, customer: Customer): Boo
       ...(settings.business?.phone && { phone: settings.business.phone }),
       ...(settings.business?.email && { email: settings.business.email }),
     },
+    ...(link && { manageUrl: link }),
   };
 }
 
+export type BookingMailKinds = {
+  customer?: CustomerMailKind;
+  employee?: StaffMailKind;
+  /** Told to the site's booking address, or its business e-mail. */
+  business?: StaffMailKind;
+  actor?: Principal;
+};
+
 /**
- * Sends the customer and the employee their e-mail about the booking, when the site is
- * claimed and they have an address. An employee is not told about their own change. A
- * failed e-mail is logged with the booking's id and does not undo the change.
+ * Sends the customer, the employee and the business their e-mail about the booking, when
+ * the site is claimed and they have an address. An employee is not told about their own
+ * change. A failed e-mail is logged with the booking's id and does not undo the change.
  */
 export async function sendBookingMails(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger"> & { bookings: LinkSettings },
   site: Site,
   booking: Booking,
   customer: Customer,
-  kinds: { customer?: CustomerMailKind; employee?: StaffMailKind; actor?: Principal },
-  facts: BookingMailFacts = mailFacts(site, booking, customer),
+  kinds: BookingMailKinds,
 ): Promise<void> {
   if (site.status !== "claimed") return;
+  const facts = await mailFacts(deps, site, booking, customer);
   const messages = [];
   if (kinds.customer && customer.email)
     messages.push(customerMail(kinds.customer, customer.email, facts));
@@ -588,6 +612,11 @@ export async function sendBookingMails(
     const actorEmail = kinds.actor?.kind === "user" ? kinds.actor.email.toLowerCase() : null;
     if (employee?.email && employee.email !== actorEmail)
       messages.push(staffMail(kinds.employee, employee.email, facts));
+  }
+  if (kinds.business) {
+    const address =
+      (await readBookingSettings(deps.db, site.id)).notifyEmail ?? facts.business.email;
+    if (address) messages.push(staffMail(kinds.business, address, facts));
   }
   for (const mail of messages)
     await deps.mailer.send(mail).catch((error: unknown) => {

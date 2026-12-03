@@ -50,6 +50,9 @@ const services: ServiceDeps = {
   mailer,
   bookings: config.bookings,
 };
+const captcha = config.forms.turnstileSecretKey
+  ? turnstileVerifier({ secretKey: config.forms.turnstileSecretKey, logger })
+  : null;
 const stopDomainPoller = services.domains.cloudflare ? startDomainPoller(services) : null;
 
 const app = createApp({
@@ -74,9 +77,8 @@ const app = createApp({
     logger,
     forms: { ipSalt: config.forms.ipSalt, rateLimits: config.forms.rateLimits },
     mailer,
-    captcha: config.forms.turnstileSecretKey
-      ? turnstileVerifier({ secretKey: config.forms.turnstileSecretKey, logger })
-      : null,
+    captcha,
+    bookings: { ...services, ipSalt: config.forms.ipSalt, captcha },
   },
 });
 

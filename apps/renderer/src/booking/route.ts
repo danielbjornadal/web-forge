@@ -1,0 +1,159 @@
+import type { BlockList } from "node:net";
+import { findBookingSection, type SiteDocument } from "@forge/schema";
+import type { Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { AppEnv } from "../app";
+import { clientIp, HONEYPOT, readBody, TIMESTAMP, TURNSTILE } from "../forms/route";
+import { checkFormToken } from "../forms/token";
+import type { BookingAnswer, BookingApi } from "./api";
+
+export type BookingSettings = {
+  api: BookingApi;
+  /** Checks the `_ts` a booking carries, as for contact forms. */
+  signingSecret: string;
+  trustedProxies: BlockList;
+};
+
+/** What the booking script asks for: the section's offer, free times, booking, and a booking's link. */
+export type BookingAction = "info" | "slots" | "book" | "manage" | "cancel";
+
+type Ctx = Context<AppEnv>;
+
+const noStore = { "Cache-Control": "no-store" };
+const MAX_QUERY_LENGTH = 64;
+
+/** The API's refusals the script tells apart, by the API's error code. */
+const refusals: Record<string, { code: string; status: ContentfulStatusCode }> = {
+  booking_not_found: { code: "closed", status: 404 },
+  slot_taken: { code: "slot_taken", status: 409 },
+  invalid_submission: { code: "invalid", status: 422 },
+  captcha_failed: { code: "captcha_failed", status: 400 },
+  rate_limited: { code: "rate_limited", status: 429 },
+  not_found: { code: "link_invalid", status: 404 },
+  conflict: { code: "too_late", status: 409 },
+};
+
+function errorOf(body: unknown): { code?: string; details?: unknown } {
+  const error = (body as { error?: { code?: unknown; details?: unknown } } | undefined)?.error;
+  return {
+    code: typeof error?.code === "string" ? error.code : undefined,
+    details: error?.details,
+  };
+}
+
+/** The answer to the script: the API's body on success, else `{ ok: false, code }`. */
+function relay(
+  c: Ctx,
+  answer: BookingAnswer,
+  success: number,
+  headers: Record<string, string> = noStore,
+): Response {
+  if (answer.status === success) return c.json(answer.body as object, 200, headers);
+  if (answer.status === "unavailable")
+    return c.json({ ok: false, code: "unavailable" }, 502, noStore);
+  const { code, details } = errorOf(answer.body);
+  const reason = (details as { reason?: unknown } | undefined)?.reason;
+  const refusal =
+    code === "conflict" && reason === "status"
+      ? { code: "not_held", status: 409 as const }
+      : code
+        ? refusals[code]
+        : undefined;
+  if (!refusal) return c.json({ ok: false, code: "unavailable" }, 502, noStore);
+  const issues = (details as { issues?: unknown } | undefined)?.issues;
+  return c.json(
+    { ok: false, code: refusal.code, ...(issues ? { issues } : {}) },
+    refusal.status,
+    noStore,
+  );
+}
+
+/**
+ * A request of a booking section's script on a published site, forwarded to the content
+ * API. Posting a booking is checked like a contact form: a filled honeypot or a post sooner
+ * than 3 seconds after the page was rendered is answered as booked and dropped.
+ */
+export async function bookingRequest(
+  c: Ctx,
+  input: {
+    siteId: string;
+    snapshotId: string;
+    document: SiteDocument;
+    sectionId: string;
+    action: BookingAction;
+    settings: BookingSettings;
+    now: Date;
+  },
+): Promise<Response> {
+  const { siteId, sectionId, settings } = input;
+  const found = findBookingSection(input.document, sectionId);
+  if (!found) return c.json({ ok: false, code: "closed" }, 404, noStore);
+  const section = `snapshots/${encodeURIComponent(input.snapshotId)}/bookings/${encodeURIComponent(sectionId)}`;
+
+  if (input.action === "info")
+    return relay(c, await settings.api.call(siteId, section, { method: "GET" }), 200, {
+      "Cache-Control": "public, max-age=15",
+    });
+  if (input.action === "slots") {
+    const query = new URLSearchParams();
+    for (const name of ["serviceId", "employeeId", "from", "to"]) {
+      const value = c.req.query(name);
+      if (value) query.set(name, value.slice(0, MAX_QUERY_LENGTH));
+    }
+    return relay(
+      c,
+      await settings.api.call(siteId, `${section}/slots?${query}`, { method: "GET" }),
+      200,
+      {
+        "Cache-Control": "public, max-age=5",
+      },
+    );
+  }
+
+  const body = await readBody(c.req.raw);
+  if (!body.ok) return c.json({ ok: false, code: "invalid" }, body.status, noStore);
+  const { values } = body;
+  if (input.action === "manage" || input.action === "cancel") {
+    const token = values.get("token")?.slice(0, 200) ?? "";
+    return relay(
+      c,
+      await settings.api.call(siteId, `bookings/${input.action}`, {
+        method: "POST",
+        body: { token },
+      }),
+      200,
+    );
+  }
+
+  const logger = c.get("logger");
+  const dropped = (reason: string) => {
+    logger.info({ siteId, sectionId, reason }, "Booking dropped");
+    return c.json({ ok: true, status: "requested" }, 200, noStore);
+  };
+  if (values.get(HONEYPOT)?.trim()) return dropped("honeypot");
+  const timing = checkFormToken(
+    settings.signingSecret,
+    values.get(TIMESTAMP),
+    { siteId, sectionId },
+    input.now,
+  );
+  if (timing === "invalid") return c.json({ ok: false, code: "invalid" }, 400, noStore);
+  if (timing === "too_fast") return dropped("too_fast");
+  const fields: Record<string, string> = {};
+  for (const [name, value] of values)
+    if (name !== HONEYPOT && name !== TIMESTAMP && name !== TURNSTILE) fields[name] = value;
+  const ip = clientIp(c, settings.trustedProxies);
+  const turnstileToken = values.get(TURNSTILE);
+  const answer = await settings.api.call(siteId, section, {
+    method: "POST",
+    body: {
+      pagePath: found.page.path,
+      fields,
+      ...(ip && { ip }),
+      ...(turnstileToken && { turnstileToken }),
+    },
+  });
+  if (answer.status === 201) return c.json({ ok: true, ...(answer.body as object) }, 200, noStore);
+  logger.info({ siteId, sectionId, status: answer.status }, "Booking refused");
+  return relay(c, answer, 201);
+}

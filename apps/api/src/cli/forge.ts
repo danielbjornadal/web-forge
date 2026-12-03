@@ -11,7 +11,7 @@ import {
   revokeApiKey,
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
-import { loadCloudflareConfig } from "../config";
+import { bookingLinkSecret, loadCloudflareConfig } from "../config";
 import { AppError } from "../errors";
 import { purgeCustomers, sendBookingReminders } from "../services/bookings/jobs";
 import { createClaimLink } from "../services/claims";
@@ -50,9 +50,11 @@ const customerRetentionSchema = z.object({
   BOOKINGS_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
 });
 
-const mailSchema = z.object({
+const reminderSchema = z.object({
   SMTP_URL: z.url({ protocol: /^smtps?$/ }),
   MAIL_FROM: z.string().min(1).max(200),
+  SESSION_SECRET: z.string().min(32),
+  SITES_BASE_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:3200"),
 });
 
 class UsageError extends Error {}
@@ -166,11 +168,19 @@ async function main(argv: string[]): Promise<void> {
         return;
       }
       case "send-booking-reminders": {
-        const { SMTP_URL, MAIL_FROM } = loadConfigOrExit(() => loadConfig(mailSchema));
-        const mailer = smtpMailer(SMTP_URL, MAIL_FROM);
+        const mail = loadConfigOrExit(() => loadConfig(reminderSchema));
+        const mailer = smtpMailer(mail.SMTP_URL, mail.MAIL_FROM);
         try {
           const result = await sendBookingReminders(
-            { db, mailer, logger: pino({ level: "warn" }, pino.destination(2)) },
+            {
+              db,
+              mailer,
+              logger: pino({ level: "warn" }, pino.destination(2)),
+              bookings: {
+                sitesBaseUrl: mail.SITES_BASE_URL.replace(/\/+$/, ""),
+                linkSecret: bookingLinkSecret(mail.SESSION_SECRET),
+              },
+            },
             systemClock.now(),
           );
           console.log(JSON.stringify(result, null, 2));

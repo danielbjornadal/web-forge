@@ -22,6 +22,8 @@ export type SiteAssets = {
   stylesheet: Asset;
   script: Asset;
   previewScript: Asset;
+  /** The booking sections' script, on published pages that have one. */
+  bookingScript: Asset;
   fonts: (Asset & FontFile)[];
 };
 
@@ -75,11 +77,11 @@ export async function buildStylesheet(): Promise<Asset> {
 }
 
 /**
- * Bundles a script of `src/client/` (`site` or `preview`) with esbuild, with the modules it
+ * Bundles a script of `src/client/` (`site`, `preview` or `booking`) with esbuild, with the modules it
  * imports, such as `@forge/kit/calc`. `tsconfigRaw` keeps esbuild from reading the packages'
  * tsconfig files, whose base config the renderer's image does not hold.
  */
-export async function buildScript(name: "site" | "preview" = "site"): Promise<Asset> {
+export async function buildScript(name: "site" | "preview" | "booking" = "site"): Promise<Asset> {
   const { build } = await import("esbuild");
   const file = join(dirname(fileURLToPath(import.meta.url)), "client", `${name}.ts`);
   const result = await build({
@@ -169,11 +171,12 @@ export async function buildFonts(): Promise<(Asset & FontFile)[]> {
 }
 
 export async function buildAssets(): Promise<SiteAssets> {
-  const [stylesheet, script, previewScript, fonts] = await Promise.all([
+  const [stylesheet, script, previewScript, bookingScript, fonts] = await Promise.all([
     buildStylesheet(),
     buildScript("site"),
     buildScript("preview"),
+    buildScript("booking"),
     buildFonts(),
   ]);
-  return { stylesheet, script, previewScript, fonts };
+  return { stylesheet, script, previewScript, bookingScript, fonts };
 }

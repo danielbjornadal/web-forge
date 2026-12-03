@@ -62,3 +62,33 @@ export function contactPropsIssues(
     return [{ path: [...path, "recipient"], message: "Expected an e-mail address" }];
   return [];
 }
+
+/** The inputs a booking asks for besides the time, with the longest value each accepts. */
+export const bookingInputs = {
+  name: { maxLength: 200 },
+  email: { maxLength: 320 },
+  phone: { maxLength: 50 },
+  comment: { maxLength: 1000 },
+} as const;
+
+export type BookingProps = SectionProps["booking"];
+
+/** The booking section by section id, its page, and its props with field defaults filled in. */
+export function findBookingSection(
+  document: SiteDocument,
+  sectionId: string,
+): { page: Page; props: BookingProps } | null {
+  for (const page of document.pages)
+    for (const section of page.sections) {
+      if (section.id !== sectionId) continue;
+      if (section.type !== "booking") return null;
+      const parsed = sectionPropsSchema("booking").safeParse(section.props);
+      return parsed.success ? { page, props: parsed.data } : null;
+    }
+  return null;
+}
+
+/** The path of the first page with a booking section, where links to manage a booking lead. */
+export function bookingPagePath(document: SiteDocument): string | null {
+  return document.pages.find((p) => p.sections.some((s) => s.type === "booking"))?.path ?? null;
+}

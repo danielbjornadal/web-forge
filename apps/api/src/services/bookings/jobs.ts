@@ -15,6 +15,7 @@ import type { ServiceDeps } from "../deps";
 import { mailErrorCode } from "../forms/mailer";
 import { mailFacts } from "./bookings";
 import { defaultBookingSettings } from "./common";
+import type { LinkSettings } from "./links";
 import { customerMail } from "./mail";
 
 const DAY_MS = 86_400_000;
@@ -24,7 +25,7 @@ const REMINDER_BATCH = 500;
 /** Key of the advisory lock that lets one purge of customers run at a time across processes. */
 const PURGE_LOCK_KEY = 7_241_806_002;
 
-type JobDeps = Pick<ServiceDeps, "db" | "mailer" | "logger">;
+type JobDeps = Pick<ServiceDeps, "db" | "mailer" | "logger"> & { bookings: LinkSettings };
 
 /**
  * Sends the reminder of every confirmed booking of a claimed site that starts within its
@@ -68,7 +69,11 @@ export async function sendBookingReminders(deps: JobDeps, now: Date): Promise<{ 
     const { booking, customer, site } = row;
     try {
       await deps.mailer.send(
-        customerMail("reminder", row.customer.email, mailFacts(site, booking, customer)),
+        customerMail(
+          "reminder",
+          row.customer.email,
+          await mailFacts(deps, site, booking, customer),
+        ),
       );
       sent++;
     } catch (error) {
@@ -128,7 +133,7 @@ export async function purgeCustomers(
  * then once a day. Returns a function that stops both.
  */
 export function scheduleBookingJobs(
-  deps: JobDeps & Pick<ServiceDeps, "clock" | "bookings">,
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "clock" | "bookings">,
 ): () => void {
   const remind = () => {
     sendBookingReminders(deps, deps.clock.now()).then(

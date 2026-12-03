@@ -4,6 +4,16 @@ import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import type { AppEnv } from "../env";
 import { AppError } from "../errors";
+import {
+  cancelBookingByLink,
+  createPublicBooking,
+  type ManageInput,
+  manageBooking,
+  type PublicBookingDeps,
+  type PublicBookingInput,
+  publicBookingInfo,
+  publicSlots,
+} from "../services/bookings/public";
 import type { ServiceDeps } from "../services/deps";
 import {
   type FormDeps,
@@ -20,6 +30,8 @@ export type InternalOptions = FormDeps & {
   internalToken: string;
   /** What the live content of published snapshots is read and rendered with. */
   live: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "logger">;
+  /** What booking on a published site is read and stored with. */
+  bookings: PublicBookingDeps;
 };
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -67,5 +79,39 @@ export function internalRoutes(options: InternalOptions) {
     .get("/sites/:siteId/snapshots/:snapshotId/live", async (c) => {
       const { siteId, snapshotId } = c.req.param();
       return c.json(await liveContent(options.live, siteId, snapshotId));
+    })
+    .post("/sites/:siteId/bookings/manage", async (c) =>
+      c.json(
+        await manageBooking(options.bookings, {
+          ...((await readJson(c)) as Omit<ManageInput, "siteId">),
+          siteId: c.req.param("siteId"),
+        }),
+      ),
+    )
+    .post("/sites/:siteId/bookings/cancel", async (c) =>
+      c.json(
+        await cancelBookingByLink(options.bookings, {
+          ...((await readJson(c)) as Omit<ManageInput, "siteId">),
+          siteId: c.req.param("siteId"),
+        }),
+      ),
+    )
+    .get("/sites/:siteId/snapshots/:snapshotId/bookings/:sectionId", async (c) =>
+      c.json(await publicBookingInfo(options.bookings, c.req.param())),
+    )
+    .get("/sites/:siteId/snapshots/:snapshotId/bookings/:sectionId/slots", async (c) =>
+      c.json(
+        await publicSlots(options.bookings, {
+          ...c.req.param(),
+          ...(c.req.query() as { serviceId: string; from: string; to: string }),
+        }),
+      ),
+    )
+    .post("/sites/:siteId/snapshots/:snapshotId/bookings/:sectionId", async (c) => {
+      const result = await createPublicBooking(options.bookings, {
+        ...((await readJson(c)) as Omit<PublicBookingInput, "siteId" | "snapshotId" | "sectionId">),
+        ...c.req.param(),
+      });
+      return c.json(result, 201);
     });
 }

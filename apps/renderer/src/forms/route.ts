@@ -13,9 +13,9 @@ export const FORM_BODY_LIMIT = 32 * 1024;
 const USER_AGENT_LENGTH = 300;
 
 /** Inputs the renderer reads itself and never forwards. */
-const HONEYPOT = "website";
-const TIMESTAMP = "_ts";
-const TURNSTILE = "cf-turnstile-response";
+export const HONEYPOT = "website";
+export const TIMESTAMP = "_ts";
+export const TURNSTILE = "cf-turnstile-response";
 
 export type FormSettings = {
   /** Signs and checks the `_ts` of every form; only the renderer holds it. */
@@ -51,7 +51,7 @@ async function readLimited(request: Request): Promise<string | null> {
 }
 
 /** The posted values: `application/x-www-form-urlencoded`, or a JSON object of strings. */
-async function readBody(request: Request): Promise<Body> {
+export async function readBody(request: Request): Promise<Body> {
   const type = (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
   if (type !== "application/x-www-form-urlencoded" && type !== "application/json")
     return { ok: false, status: 400 };
@@ -91,7 +91,7 @@ function peerAddress(c: Ctx): string | undefined {
  * otherwise the connection's peer, so a visitor cannot choose the address they are
  * rate-limited by.
  */
-function clientIp(c: Ctx, trustedProxies: BlockList): string | undefined {
+export function clientIp(c: Ctx, trustedProxies: BlockList): string | undefined {
   const peer = peerAddress(c);
   if (!peer || !isTrusted(trustedProxies, peer)) return peer;
   const real = c.req.header("x-real-ip")?.trim();

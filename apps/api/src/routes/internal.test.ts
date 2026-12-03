@@ -46,6 +46,11 @@ const app = createApp({
       },
     },
     captcha: null,
+    bookings: {
+      ...testServices(db),
+      ipSalt: "test-forms-ip-salt-0123456789abcdef0123",
+      captcha: null,
+    },
   },
 });
 
@@ -251,4 +256,12 @@ it("answers the live content of a snapshot to the internal token only", async ()
   const response = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ data: {}, rendered: {}, maxAgeSeconds: 3600 });
+});
+
+it("answers what a booking section offers to the internal token only", async () => {
+  const path = `/internal/sites/${target.siteId}/snapshots/${target.snapshotId}/bookings/contact`;
+  expect((await app.request(path)).status).toBe(401);
+  const response = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ error: { code: "booking_not_found" } });
 });

@@ -43,6 +43,42 @@ export type Messages = {
     sent: string;
     failed: string;
   };
+  booking: {
+    /** Shown without script, and while booking is off: how to book instead. */
+    closed: string;
+    preview: string;
+    chooseService: string;
+    chooseEmployee: string;
+    anyone: string;
+    chooseTime: string;
+    noTimes: string;
+    earlier: string;
+    later: string;
+    loading: string;
+    name: string;
+    email: string;
+    phone: string;
+    comment: string;
+    optional: string;
+    honeypot: string;
+    submit: string;
+    sending: string;
+    confirmed: string;
+    requested: string;
+    failed: string;
+    slotTaken: string;
+    change: string;
+    manageTitle: string;
+    cancel: string;
+    cancelled: string;
+    cannotCancel: string;
+    linkInvalid: string;
+    statusConfirmed: string;
+    statusRequested: string;
+    statusCancelled: string;
+    minutes: string;
+    with: string;
+  };
   previewIssue: string;
   previewIssues: (count: number) => string;
   notFound: { title: string; heading: string; text: string; home: string };
@@ -87,6 +123,41 @@ const nb: Messages = {
     sent: "Takk! Vi svarer så snart vi kan.",
     failed: "Meldingen ble ikke sendt. Prøv igjen, eller ta kontakt på telefon eller e-post.",
   },
+  booking: {
+    closed: "Ring eller send en e-post for å bestille time.",
+    preview: "Her velger besøkende tjeneste, ansatt og ledig tid.",
+    chooseService: "Velg tjeneste",
+    chooseEmployee: "Hos",
+    anyone: "Første ledige",
+    chooseTime: "Velg tid",
+    noTimes: "Ingen ledige tider disse dagene.",
+    earlier: "Tidligere",
+    later: "Senere",
+    loading: "Henter ledige tider …",
+    name: "Navn",
+    email: "E-post",
+    phone: "Telefon",
+    comment: "Kommentar",
+    optional: "valgfritt",
+    honeypot: "Ikke fyll ut dette feltet",
+    submit: "Bestill",
+    sending: "Bestiller …",
+    confirmed: "Timen er bestilt. Du får en bekreftelse på e-post.",
+    requested: "Takk! Vi sender en e-post når timen er bekreftet.",
+    failed: "Timen ble ikke bestilt. Prøv igjen, eller ta kontakt på telefon eller e-post.",
+    slotTaken: "Noen andre rakk å bestille denne tiden. Velg en annen.",
+    change: "Endre",
+    manageTitle: "Timen din",
+    cancel: "Avbestill timen",
+    cancelled: "Timen er avbestilt.",
+    cannotCancel: "Det er for sent å avbestille på nettet. Ta kontakt på telefon eller e-post.",
+    linkInvalid: "Lenken virker ikke lenger.",
+    statusConfirmed: "Bekreftet",
+    statusRequested: "Venter på bekreftelse",
+    statusCancelled: "Avbestilt",
+    minutes: "min",
+    with: "hos",
+  },
   previewIssue: "Denne seksjonen vises ikke på nettstedet før feilene er rettet.",
   previewIssues: (count) => (count === 1 ? "Utkastet har 1 feil" : `Utkastet har ${count} feil`),
   notFound: {
@@ -115,6 +186,25 @@ const nn: Messages = {
     optional: "valfritt",
     sent: "Takk! Vi svarar så snart vi kan.",
     failed: "Meldinga vart ikkje send. Prøv igjen, eller ta kontakt på telefon eller e-post.",
+  },
+  booking: {
+    ...nb.booking,
+    closed: "Ring eller send ein e-post for å bestille time.",
+    preview: "Her vel besøkjande teneste, tilsett og ledig tid.",
+    chooseService: "Vel teneste",
+    anyone: "Første ledige",
+    chooseTime: "Vel tid",
+    noTimes: "Ingen ledige tider desse dagane.",
+    name: "Namn",
+    optional: "valfritt",
+    confirmed: "Timen er bestilt. Du får ei stadfesting på e-post.",
+    requested: "Takk! Vi sender ein e-post når timen er stadfesta.",
+    failed: "Timen vart ikkje bestilt. Prøv igjen, eller ta kontakt på telefon eller e-post.",
+    slotTaken: "Nokon andre rakk å bestille denne tida. Vel ei anna.",
+    cannotCancel: "Det er for seint å avbestille på nettet. Ta kontakt på telefon eller e-post.",
+    linkInvalid: "Lenkja verkar ikkje lenger.",
+    statusConfirmed: "Stadfesta",
+    statusRequested: "Ventar på stadfesting",
   },
   previewIssue: "Denne seksjonen blir ikkje vist på nettstaden før feila er retta.",
   previewIssues: (count) => (count === 1 ? "Utkastet har 1 feil" : `Utkastet har ${count} feil`),
@@ -164,6 +254,41 @@ const en: Messages = {
     sending: "Sending …",
     sent: "Thank you! We will reply as soon as we can.",
     failed: "The message was not sent. Please try again, or contact us by phone or email.",
+  },
+  booking: {
+    closed: "Call or e-mail us to book a time.",
+    preview: "Here visitors choose a service, an employee and a free time.",
+    chooseService: "Choose a service",
+    chooseEmployee: "With",
+    anyone: "Anyone free",
+    chooseTime: "Choose a time",
+    noTimes: "No free times these days.",
+    earlier: "Earlier",
+    later: "Later",
+    loading: "Finding free times …",
+    name: "Name",
+    email: "E-mail",
+    phone: "Phone",
+    comment: "Comment",
+    optional: "optional",
+    honeypot: "Leave this field empty",
+    submit: "Book",
+    sending: "Booking …",
+    confirmed: "You are booked. A confirmation is on its way by e-mail.",
+    requested: "Thank you! We will e-mail you once the booking is confirmed.",
+    failed: "The booking did not go through. Try again, or call or e-mail us.",
+    slotTaken: "Someone else just booked this time. Choose another.",
+    change: "Change",
+    manageTitle: "Your booking",
+    cancel: "Cancel the booking",
+    cancelled: "The booking is cancelled.",
+    cannotCancel: "It is too late to cancel online. Call or e-mail us.",
+    linkInvalid: "This link no longer works.",
+    statusConfirmed: "Confirmed",
+    statusRequested: "Waiting for confirmation",
+    statusCancelled: "Cancelled",
+    minutes: "min",
+    with: "with",
   },
   previewIssue: "This section is not shown on the site until the problems are fixed.",
   previewIssues: (count) =>

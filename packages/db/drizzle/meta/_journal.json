@@ -85,6 +85,13 @@
       "when": 1796335097760,
       "tag": "0011_site_translations",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796336396316,
+      "tag": "0012_booking_visitors",
+      "breakpoints": true
     }
   ]
 }

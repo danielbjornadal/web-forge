@@ -4,6 +4,7 @@ import { checkBucket, createS3Client } from "@forge/storage";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { buildAssets } from "./assets";
+import { createBookingApi } from "./booking/api";
 import { loadRendererConfig } from "./config";
 import { createFormsApi } from "./forms/api";
 import { createLogger } from "./logger";
@@ -26,6 +27,7 @@ logger.info(
     stylesheet: assets.stylesheet.path,
     script: assets.script.path,
     previewScript: assets.previewScript.path,
+    bookingScript: assets.bookingScript.path,
     fonts: assets.fonts.length,
     ms: Math.round(performance.now() - startedBuild),
   },
@@ -71,6 +73,15 @@ const app = createApp({
       logger,
     }),
     ...(config.forms.turnstileSiteKey && { turnstileSiteKey: config.forms.turnstileSiteKey }),
+  },
+  bookings: {
+    signingSecret: config.forms.signingSecret,
+    trustedProxies: config.forms.trustedProxies,
+    api: createBookingApi({
+      apiUrl: config.apiInternalUrl,
+      token: config.forms.internalToken,
+      logger,
+    }),
   },
 });
 

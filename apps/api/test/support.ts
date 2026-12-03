@@ -183,7 +183,12 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       resolveTxt: async () => [],
     },
     mailer: testMailer().mailer,
-    bookings: { retentionDays: 730 },
+    bookings: {
+      retentionDays: 730,
+      sitesBaseUrl: "http://sites.test",
+      linkSecret: "test-booking-link-secret",
+      rateLimits: { perIp: 5, perSite: 100 },
+    },
     ...overrides,
   };
 }

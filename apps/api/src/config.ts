@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
@@ -51,6 +52,11 @@ const httpUrl = () => z.url({ protocol: /^https?$/ });
 const mailbox = /^(?:[^<>\r\n]*<[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/;
 
 const trimSlashes = (url: string) => url.replace(/\/+$/, "");
+
+/** The key booking links are signed with, derived from `SESSION_SECRET`. */
+export function bookingLinkSecret(sessionSecret: string): string {
+  return createHmac("sha256", sessionSecret).update("booking-links").digest("hex");
+}
 
 /** The value in `.env.example`, which production refuses. */
 const examplePreviewSecret = "dev-preview-signing-secret-change-me-0123456789";
@@ -202,6 +208,8 @@ const schema = z
     FORMS_RATE_LIMIT_PER_IP: z.coerce.number().int().min(1).default(5),
     FORMS_RATE_LIMIT_PER_SITE: z.coerce.number().int().min(1).default(100),
     BOOKINGS_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
+    BOOKINGS_RATE_LIMIT_PER_IP: z.coerce.number().int().min(1).default(5),
+    BOOKINGS_RATE_LIMIT_PER_SITE: z.coerce.number().int().min(1).default(100),
     SMTP_URL: z.url({ protocol: /^smtps?$/ }),
     MAIL_FROM: z
       .string()
@@ -339,7 +347,15 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
       mailFrom: c.MAIL_FROM,
       turnstileSecretKey: c.TURNSTILE_SECRET_KEY ?? null,
     },
-    bookings: { retentionDays: c.BOOKINGS_RETENTION_DAYS },
+    bookings: {
+      retentionDays: c.BOOKINGS_RETENTION_DAYS,
+      sitesBaseUrl: trimSlashes(c.SITES_BASE_URL),
+      linkSecret: bookingLinkSecret(c.SESSION_SECRET),
+      rateLimits: {
+        perIp: c.BOOKINGS_RATE_LIMIT_PER_IP,
+        perSite: c.BOOKINGS_RATE_LIMIT_PER_SITE,
+      },
+    },
     media: {
       maxBytes: {
         image: c.MEDIA_MAX_IMAGE_BYTES,

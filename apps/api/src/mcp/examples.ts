@@ -127,6 +127,12 @@ export const sectionExamples: { [K in SectionType]: SectionInput[K] } = {
     email: "post@frisorbryggen.no",
     showOpeningHours: true,
   },
+  booking: {
+    heading: "Bestill time",
+    intro: "Velg behandling, frisør og en ledig tid. Du får bekreftelsen på e-post.",
+    phoneInput: "required",
+    commentInput: "optional",
+  },
   map: { heading: "Her finner du oss", address: "Bryggen 5, 5003 Bergen", zoom: 16 },
   video: {
     heading: "Bli kjent med oss",

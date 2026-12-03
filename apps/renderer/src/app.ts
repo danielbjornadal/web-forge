@@ -10,6 +10,7 @@ import { type Template, templateById, templates } from "@forge/sections";
 import { type Context, Hono } from "hono";
 import { requestId } from "hono/request-id";
 import type { SiteAssets } from "./assets";
+import { type BookingAction, type BookingSettings, bookingRequest } from "./booking/route";
 import { type FormSettings, receiveFormPost } from "./forms/route";
 import { signFormToken } from "./forms/token";
 import { contentSecurityPolicy, htmlHeaders } from "./headers";
@@ -31,8 +32,21 @@ const previewPath = /^\/_preview\/([A-Za-z0-9._~-]{16,512})(\/.*)?$/;
 const mediaPath = /^\/_media\/([^/]+)\/([^/]+)$/;
 const formPath = /^(?:\/([a-z]{2}))?\/_forge\/forms\/([A-Za-z0-9_-]{1,64})$/;
 const previewFormPath = /^\/_preview\/[^/]+(?:\/[a-z]{2})?\/_forge\/forms\/[^/]+$/;
+const bookingPath = /^\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(?:\/(slots|manage|cancel))?$/;
+const previewBookingPath = /^\/_preview\/[^/]+\/_forge\/booking\//;
 
 export type AppEnv = { Variables: { requestId: string; logger: Logger } };
+
+const noStoreHeaders = { Allow: "GET, POST", "Cache-Control": "no-store" };
+
+/** What a request to a booking path asks for, or null for a method the path does not take. */
+function bookingActionOf(method: string, sub: string | undefined): BookingAction | null {
+  if (method === "POST")
+    return sub === undefined ? "book" : sub === "manage" || sub === "cancel" ? sub : null;
+  if (method === "GET" || method === "HEAD")
+    return sub === undefined ? "info" : sub === "slots" ? "slots" : null;
+  return null;
+}
 
 /** What the app needs from outside. `main.tsx` builds the real ones; tests pass their own. */
 export type AppDeps = {
@@ -54,6 +68,8 @@ export type AppDeps = {
   https: boolean;
   /** Contact form posts: their signing secret, the API they go to, and Turnstile. */
   forms: FormSettings;
+  /** Booking sections' requests, which go to the API; without it, published sites take no bookings. */
+  bookings?: BookingSettings;
   now?: () => Date;
 };
 
@@ -112,6 +128,7 @@ export function createApp(deps: AppDeps) {
     stylesheet: deps.assets.stylesheet.path,
     script: deps.assets.script.path,
     previewScript: deps.assets.previewScript.path,
+    bookingScript: deps.assets.bookingScript.path,
     fonts: deps.assets.fonts,
   };
   const assetsByPath = new Map(
@@ -119,6 +136,7 @@ export function createApp(deps: AppDeps) {
       deps.assets.stylesheet,
       deps.assets.script,
       deps.assets.previewScript,
+      deps.assets.bookingScript,
       ...deps.assets.fonts,
     ].map((a) => [a.path, a]),
   );
@@ -201,6 +219,7 @@ export function createApp(deps: AppDeps) {
       issues?: Issue[];
       headers: Record<string, string>;
       form: NonNullable<RenderContextValue["form"]>;
+      booking?: NonNullable<RenderContextValue["booking"]>;
     },
   ): Response {
     const { locale, rest } = languageOfPath(input.requestPath, input.served);
@@ -225,6 +244,7 @@ export function createApp(deps: AppDeps) {
       now: now(),
       form: input.form,
       languages: pageLanguages(input.document, input.served, page.id, locale, input.urls),
+      ...(input.booking && { booking: input.booking }),
     });
     const headers: Record<string, string> = { ...input.headers };
     if (input.mode === "published" && input.form.turnstileSiteKey && pageHasForm(page))
@@ -277,14 +297,19 @@ export function createApp(deps: AppDeps) {
     const url = new URL(c.req.url);
     const path = url.pathname;
     const formPost = c.req.method === "POST" ? formPath.exec(path) : null;
-    if (c.req.method !== "GET" && c.req.method !== "HEAD" && !formPost) {
-      if (c.req.method === "POST" && previewFormPath.test(path)) return errorResponse(403);
+    const booking = bookingPath.exec(path);
+    const bookingAction = booking ? bookingActionOf(c.req.method, booking[2]) : null;
+    if (booking && !bookingAction)
+      return new Response("Method not allowed", { status: 405, headers: noStoreHeaders });
+    if (c.req.method !== "GET" && c.req.method !== "HEAD" && !formPost && !bookingAction) {
+      if (c.req.method === "POST" && (previewFormPath.test(path) || previewBookingPath.test(path)))
+        return errorResponse(403);
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
     }
     const host = requestHost(c);
     if (!host) return errorResponse(404);
     if (host.hostname === deps.previewHost)
-      return formPost ? errorResponse(403, previewHeaders) : preview(c, path);
+      return formPost || bookingAction ? errorResponse(403, previewHeaders) : preview(c, path);
 
     const resolved = await deps.hosts.resolve(host.hostname);
     if (!resolved) return errorResponse(404);
@@ -300,6 +325,7 @@ export function createApp(deps: AppDeps) {
     const origin = canonical ? `${scheme}//${canonical}${port}` : `${scheme}//${host.host}`;
     if (
       !formPost &&
+      !bookingAction &&
       canonical &&
       canonical !== host.hostname &&
       (via === "domain" || site.status === "claimed")
@@ -330,6 +356,18 @@ export function createApp(deps: AppDeps) {
         errorResponse,
       });
     }
+    if (booking?.[1] && bookingAction)
+      return deps.bookings
+        ? bookingRequest(c, {
+            siteId: site.id,
+            snapshotId: site.publishedSnapshotId,
+            document,
+            sectionId: booking[1],
+            action: bookingAction,
+            settings: deps.bookings,
+            now: now(),
+          })
+        : c.json({ ok: false, code: "closed" }, 404, { "Cache-Control": "no-store" });
 
     const noindex = !(site.status === "claimed" && via === "domain");
     const urls: SiteUrls = { origin, basePath: "", linkQuery: "" };
@@ -386,6 +424,11 @@ export function createApp(deps: AppDeps) {
       noindex,
       headers: publishedHeaders,
       form: formContext(site.id, sent === "1" ? "sent" : sent === "error" ? "error" : undefined),
+      ...(deps.bookings && {
+        booking: {
+          action: (sectionId: string) => `/_forge/booking/${encodeURIComponent(sectionId)}`,
+        },
+      }),
     });
   });
 

@@ -1,0 +1,476 @@
+import {
+  and,
+  bookings,
+  count,
+  customers,
+  eq,
+  type Site,
+  type SQL,
+  sites,
+  snapshots,
+  sql,
+} from "@forge/db";
+import {
+  type BookingProps,
+  bookingInputs,
+  daysBetween,
+  emailAddressSchema,
+  findBookingSection,
+  osloDateOf,
+  pagePathSchema,
+  type SiteDocument,
+  sectionIdSchema,
+} from "@forge/schema";
+import { z } from "zod";
+import type { Actor } from "../../auth/principal";
+import { AppError } from "../../errors";
+import { recordAudit } from "../audit";
+import { isUuid } from "../db";
+import type { ServiceDeps } from "../deps";
+import { hashIp } from "../forms/submissions";
+import type { CaptchaVerifier } from "../forms/turnstile";
+import { employeesFor, findService, insertBooking, sendBookingMails, slotsFor } from "./bookings";
+import {
+  type BookingSettingsView,
+  busyStatuses,
+  lockSiteBookings,
+  readBookingSettings,
+} from "./common";
+import { customerForBooking } from "./customers";
+import { bookingIdOfToken } from "./links";
+import { loadSetup } from "./setup";
+import type { DaySlots } from "./slots";
+
+/**
+ * Booking on a published site, as the renderer forwards it from the booking section:
+ * what the section offers, its free times, booking, and seeing or cancelling a booking
+ * with the link from its e-mail. A site takes bookings once it is claimed and booking is
+ * switched on; the section must be in its published snapshot.
+ */
+
+/** The windows of the rate limits, counted on the database's clock like `created_at`. */
+const IP_WINDOW_MS = 10 * 60_000;
+const SITE_WINDOW_MS = 60 * 60_000;
+const MAX_SLOT_DAYS = 42;
+
+export type PublicBookingDeps = Pick<
+  ServiceDeps,
+  "db" | "clock" | "logger" | "mailer" | "bookings"
+> & {
+  /** Key of the HMAC that turns a visitor's address into `ip_hash`: FORMS_IP_SALT. */
+  ipSalt: string;
+  /** Set when Turnstile is configured: every booking must carry a token it accepts. */
+  captcha: CaptchaVerifier | null;
+};
+
+const website: Actor = { kind: "system", name: "website" };
+
+const notFound = () =>
+  new AppError("booking_not_found", "No such booking section on the published site");
+
+const sectionRefSchema = z.object({
+  siteId: z.string().max(64),
+  snapshotId: z.string().max(64),
+  sectionId: sectionIdSchema,
+});
+
+type SectionRef = z.infer<typeof sectionRefSchema>;
+
+type OpenSection = {
+  site: Site;
+  props: BookingProps;
+  pagePath: string;
+  settings: BookingSettingsView;
+  open: boolean;
+};
+
+/** The booking section of the published snapshot, and whether its site takes bookings now. */
+async function section(db: ServiceDeps["db"], ref: SectionRef): Promise<OpenSection> {
+  if (!isUuid(ref.siteId) || !isUuid(ref.snapshotId)) throw notFound();
+  const [row] = await db
+    .select({ site: sites, document: snapshots.document })
+    .from(sites)
+    .innerJoin(snapshots, eq(snapshots.id, sites.publishedSnapshotId))
+    .where(and(eq(sites.id, ref.siteId), eq(sites.publishedSnapshotId, ref.snapshotId)))
+    .limit(1);
+  if (!row || row.site.status === "archived") throw notFound();
+  const found = findBookingSection(row.document as SiteDocument, ref.sectionId);
+  if (!found) throw notFound();
+  const settings = await readBookingSettings(db, row.site.id);
+  return {
+    site: row.site,
+    props: found.props,
+    pagePath: found.page.path,
+    settings,
+    open: row.site.status === "claimed" && settings.enabled,
+  };
+}
+
+async function openSection(db: ServiceDeps["db"], ref: SectionRef): Promise<OpenSection> {
+  const found = await section(db, ref);
+  if (!found.open) throw notFound();
+  return found;
+}
+
+export type PublicBookingInfo =
+  | { open: false }
+  | {
+      open: true;
+      services: {
+        id: string;
+        name: string;
+        description: string | null;
+        durationMinutes: number;
+        price: string | null;
+      }[];
+      employees: { id: string; name: string; title: string | null; serviceIds: string[] }[];
+      horizonDays: number;
+    };
+
+/** What visitors can book: the active services some active employee does, and those employees. */
+export async function publicBookingInfo(
+  deps: Pick<ServiceDeps, "db">,
+  rawRef: SectionRef,
+): Promise<PublicBookingInfo> {
+  const ref = sectionRefSchema.parse(rawRef);
+  const found = await section(deps.db, ref);
+  if (!found.open) return { open: false };
+  const setup = await loadSetup(deps.db, found.site.id);
+  const services = setup.services.filter((s) => s.active);
+  const employees = setup.employees
+    .filter((e) => e.active)
+    .map((e) => ({
+      id: e.id,
+      name: e.name,
+      title: e.title,
+      serviceIds: e.serviceIds.filter((id) => services.some((s) => s.id === id)),
+    }));
+  return {
+    open: true,
+    services: services
+      .filter((s) => employees.some((e) => e.serviceIds.includes(s.id)))
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        durationMinutes: s.durationMinutes,
+        price: s.price,
+      })),
+    employees: employees.filter((e) => e.serviceIds.length > 0),
+    horizonDays: found.settings.horizonDays,
+  };
+}
+
+const websiteRules = (settings: BookingSettingsView) => ({
+  intervalMinutes: settings.slotIntervalMinutes,
+  minNoticeMinutes: settings.minNoticeMinutes,
+  horizonDays: settings.horizonDays,
+});
+
+export const publicSlotsInputSchema = sectionRefSchema
+  .extend({
+    serviceId: z.string().max(64),
+    employeeId: z.string().max(64).optional(),
+    from: z.iso.date(),
+    to: z.iso.date(),
+  })
+  .refine((q) => q.from <= q.to && daysBetween(q.from, q.to) < MAX_SLOT_DAYS, {
+    message: `From must not be after to, and at most ${MAX_SLOT_DAYS} days apart`,
+    path: ["to"],
+  });
+
+export type PublicSlotsInput = z.input<typeof publicSlotsInputSchema>;
+
+/** The free times visitors can book, with the site's notice and horizon. */
+export async function publicSlots(
+  deps: Pick<ServiceDeps, "db" | "clock">,
+  input: PublicSlotsInput,
+): Promise<{ days: DaySlots[] }> {
+  const q = publicSlotsInputSchema.parse(input);
+  const found = await openSection(deps.db, q);
+  const service = await findService(deps.db, found.site.id, q.serviceId, true);
+  const employees = await employeesFor(deps.db, found.site.id, service.id, q.employeeId);
+  const days = await slotsFor(
+    deps.db,
+    found.site,
+    found.settings,
+    service,
+    employees,
+    { from: q.from, to: q.to },
+    websiteRules(found.settings),
+    deps.clock.now(),
+  );
+  return { days };
+}
+
+export const publicBookingInputSchema = sectionRefSchema.extend({
+  pagePath: pagePathSchema,
+  fields: z
+    .record(z.string().max(64), z.string().max(5_000))
+    .refine((fields) => Object.keys(fields).length <= 30, "At most 30 fields"),
+  ip: z.string().max(64).optional(),
+  turnstileToken: z.string().max(2_048).optional(),
+});
+
+export type PublicBookingInput = z.input<typeof publicBookingInputSchema>;
+
+type FieldIssue = { field: string; reason: "required" | "too_long" | "invalid" };
+
+const consentValues = new Set(["yes", "on", "true", "1"]);
+const isoInstant = z.iso.datetime({ offset: true });
+
+/** The visitor's details and choice, checked against the section's inputs. */
+function parseBookingFields(props: BookingProps, fields: Record<string, string>) {
+  const issues: FieldIssue[] = [];
+  const value = (name: string) => fields[name]?.trim() ?? "";
+  const modes = {
+    name: "required",
+    email: "required",
+    phone: props.phoneInput,
+    comment: props.commentInput,
+  } as const;
+  const data: Partial<Record<keyof typeof bookingInputs, string>> = {};
+  for (const name of Object.keys(bookingInputs) as (keyof typeof bookingInputs)[]) {
+    if (modes[name] === "hidden") continue;
+    const text = value(name);
+    if (!text) {
+      if (modes[name] === "required") issues.push({ field: name, reason: "required" });
+      continue;
+    }
+    if (text.length > bookingInputs[name].maxLength)
+      issues.push({ field: name, reason: "too_long" });
+    else data[name] = text;
+  }
+  if (data.email && !emailAddressSchema.safeParse(data.email).success)
+    issues.push({ field: "email", reason: "invalid" });
+  if (props.consentText && !consentValues.has(value("consent").toLowerCase()))
+    issues.push({ field: "consent", reason: "required" });
+  const serviceId = value("serviceId");
+  if (!isUuid(serviceId)) issues.push({ field: "serviceId", reason: "invalid" });
+  const employeeId = value("employeeId");
+  if (employeeId && !isUuid(employeeId)) issues.push({ field: "employeeId", reason: "invalid" });
+  const startsAt = value("startsAt");
+  if (!isoInstant.safeParse(startsAt).success)
+    issues.push({ field: "startsAt", reason: "invalid" });
+  return {
+    issues,
+    choice: { serviceId, employeeId: employeeId || undefined, startsAt: new Date(startsAt) },
+    contact: { name: data.name ?? "", email: data.email ?? null, phone: data.phone ?? null },
+    comment: data.comment ?? null,
+  };
+}
+
+export type PublicBookingResult = {
+  status: "requested" | "confirmed";
+  startsAt: string;
+  endsAt: string;
+  serviceName: string;
+  employeeName: string;
+};
+
+/**
+ * Books a visitor at a free time the section offers: with the employee they chose, or the
+ * first free one. A service set to wait for approval is booked as `requested`. Refuses with
+ * `booking_not_found` (404), `invalid_submission` (422), `captcha_failed` (400),
+ * `rate_limited` (429) and `slot_taken` (409). The customer, the employee and the business
+ * are e-mailed once it is stored.
+ */
+export async function createPublicBooking(
+  deps: PublicBookingDeps,
+  rawInput: PublicBookingInput,
+): Promise<PublicBookingResult> {
+  const input = publicBookingInputSchema.parse(rawInput);
+  const found = await openSection(deps.db, input);
+  if (found.pagePath !== input.pagePath) throw notFound();
+  const { issues, choice, contact, comment } = parseBookingFields(found.props, input.fields);
+  if (issues.length > 0)
+    throw new AppError("invalid_submission", "The booking is not filled in correctly", { issues });
+  if (deps.captcha) {
+    const accepted =
+      input.turnstileToken !== undefined &&
+      (await deps.captcha.verify(input.turnstileToken, input.ip));
+    if (!accepted) throw new AppError("captcha_failed", "The captcha was not solved");
+  }
+  const now = deps.clock.now();
+  const ipHash = hashIp(input.ip, deps.ipSalt);
+  const { site } = found;
+  const { booking, customer } = await deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
+    const recent = (since: number, ...conditions: SQL[]) =>
+      tx
+        .select({ n: count() })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.siteId, site.id),
+            eq(bookings.source, "website"),
+            sql`${bookings.createdAt} > now() - make_interval(secs => ${since / 1000})`,
+            ...conditions,
+          ),
+        )
+        .then(([result]) => result?.n ?? 0);
+    const { perIp, perSite } = deps.bookings.rateLimits;
+    if (
+      (await recent(IP_WINDOW_MS, eq(bookings.ipHash, ipHash))) >= perIp ||
+      (await recent(SITE_WINDOW_MS)) >= perSite
+    )
+      throw new AppError("rate_limited", "Too many bookings; try again later");
+    const service = await findService(tx, site.id, choice.serviceId, true);
+    const employees = await employeesFor(tx, site.id, service.id, choice.employeeId);
+    const day = osloDateOf(choice.startsAt);
+    const [offered] = await slotsFor(
+      tx,
+      site,
+      found.settings,
+      service,
+      employees,
+      { from: day, to: day },
+      websiteRules(found.settings),
+      now,
+    );
+    const slot = offered?.slots.find((s) => s.startsAt === choice.startsAt.toISOString());
+    const employee = employees.find((e) => slot?.employeeIds.includes(e.id));
+    if (!employee) throw new AppError("slot_taken", "The time is no longer free");
+    const customer = await customerForBooking(tx, site.id, contact);
+    const booking = await insertBooking(tx, site.id, {
+      service,
+      employee,
+      startsAt: choice.startsAt,
+      customer,
+      status: service.confirmation === "manual" ? "requested" : "confirmed",
+      source: "website",
+      comment,
+      createdBy: "system:website",
+      pagePath: found.pagePath,
+      ipHash,
+    });
+    await recordAudit(tx, {
+      actor: website,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking.create",
+      details: { bookingId: booking.id, customerId: customer.id },
+    });
+    return { booking, customer };
+  });
+  await sendBookingMails(deps, site, booking, customer, {
+    customer: booking.status === "requested" ? "requested" : "confirmed",
+    employee: "new",
+    business: "new",
+  });
+  return {
+    status: booking.status === "requested" ? "requested" : "confirmed",
+    startsAt: booking.startsAt.toISOString(),
+    endsAt: booking.endsAt.toISOString(),
+    serviceName: booking.serviceName,
+    employeeName: booking.employeeName,
+  };
+}
+
+export const manageInputSchema = z.strictObject({
+  siteId: z.string().max(64),
+  token: z.string().max(200),
+});
+
+export type ManageInput = z.input<typeof manageInputSchema>;
+
+export type ManagedBooking = {
+  status: "requested" | "confirmed" | "declined" | "cancelled" | "completed" | "no_show";
+  startsAt: string;
+  endsAt: string;
+  serviceName: string;
+  employeeName: string;
+  /** Whether the customer may still cancel it with the link. */
+  canCancel: boolean;
+};
+
+const linkNotFound = () => new AppError("not_found", "The link names no booking of this site");
+
+async function bookingOfLink(deps: Pick<ServiceDeps, "db" | "bookings">, input: ManageInput) {
+  const data = manageInputSchema.parse(input);
+  const bookingId = bookingIdOfToken(deps.bookings.linkSecret, data.token);
+  if (!bookingId || !isUuid(data.siteId)) throw linkNotFound();
+  const [row] = await deps.db
+    .select({ booking: bookings, customer: customers, site: sites })
+    .from(bookings)
+    .innerJoin(customers, eq(customers.id, bookings.customerId))
+    .innerJoin(sites, eq(sites.id, bookings.siteId))
+    .where(and(eq(bookings.id, bookingId), eq(bookings.siteId, data.siteId)))
+    .limit(1);
+  if (!row) throw linkNotFound();
+  return row;
+}
+
+function managed(
+  booking: typeof bookings.$inferSelect,
+  settings: BookingSettingsView,
+  now: Date,
+): ManagedBooking {
+  const deadline = booking.startsAt.getTime() - settings.cancelNoticeHours * 3_600_000;
+  return {
+    status: booking.status,
+    startsAt: booking.startsAt.toISOString(),
+    endsAt: booking.endsAt.toISOString(),
+    serviceName: booking.serviceName,
+    employeeName: booking.employeeName,
+    canCancel:
+      (busyStatuses as readonly string[]).includes(booking.status) && now.getTime() <= deadline,
+  };
+}
+
+/** The booking a link names, and whether its customer may still cancel it. */
+export async function manageBooking(
+  deps: Pick<ServiceDeps, "db" | "clock" | "bookings">,
+  input: ManageInput,
+): Promise<ManagedBooking> {
+  const { booking } = await bookingOfLink(deps, input);
+  return managed(booking, await readBookingSettings(deps.db, booking.siteId), deps.clock.now());
+}
+
+/**
+ * Cancels the booking a link names, until `cancelNoticeHours` before it starts; later it
+ * answers `409 conflict` with `details.reason` `too_late`, and for a booking that no longer
+ * holds its time with `status`.
+ */
+export async function cancelBookingByLink(
+  deps: Pick<ServiceDeps, "db" | "clock" | "logger" | "mailer" | "bookings">,
+  input: ManageInput,
+): Promise<ManagedBooking> {
+  const { site, customer, booking: before } = await bookingOfLink(deps, input);
+  const settings = await readBookingSettings(deps.db, site.id);
+  const booking = await deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
+    const [current] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, before.id))
+      .for("update");
+    if (!current) throw linkNotFound();
+    if (!(busyStatuses as readonly string[]).includes(current.status))
+      throw new AppError("conflict", `The booking is ${current.status}`, { reason: "status" });
+    if (!managed(current, settings, deps.clock.now()).canCancel)
+      throw new AppError("conflict", "The booking can no longer be cancelled with the link", {
+        reason: "too_late",
+      });
+    const [row] = await tx
+      .update(bookings)
+      .set({ status: "cancelled" })
+      .where(eq(bookings.id, current.id))
+      .returning();
+    if (!row) throw linkNotFound();
+    await recordAudit(tx, {
+      actor: website,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking.update_status",
+      details: { bookingId: row.id, from: current.status, to: "cancelled", byCustomer: true },
+    });
+    return row;
+  });
+  await sendBookingMails(deps, site, booking, customer, {
+    customer: "cancelled",
+    employee: "cancelled",
+    business: "cancelled",
+  });
+  return managed(booking, settings, deps.clock.now());
+}

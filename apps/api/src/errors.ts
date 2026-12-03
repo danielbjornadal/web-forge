@@ -17,6 +17,7 @@ export const errorStatus = {
   invite_email_mismatch: 403,
   not_found: 404,
   form_not_found: 404,
+  booking_not_found: 404,
   method_not_allowed: 405,
   conflict: 409,
   revision_conflict: 409,

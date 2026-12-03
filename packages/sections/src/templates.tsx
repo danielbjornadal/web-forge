@@ -1,5 +1,6 @@
 import type { ThemeTokens } from "@forge/schema";
 import { SiteLayout } from "./layout";
+import { BookingSection } from "./sections/booking";
 import { CallToActionSection } from "./sections/call-to-action";
 import { ContactSection } from "./sections/contact";
 import { DownloadsSection } from "./sections/downloads";
@@ -34,6 +35,7 @@ export const builtInSections: Template["sections"] = {
   priceList: PriceListSection,
   openingHours: OpeningHoursSection,
   contact: ContactSection,
+  booking: BookingSection,
   map: MapSection,
   video: VideoSection,
   callToAction: CallToActionSection,

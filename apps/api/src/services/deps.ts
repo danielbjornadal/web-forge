@@ -44,6 +44,12 @@ export type DomainSettings = {
 export type BookingSettings = {
   /** Days a customer is kept after their last booking, note or change. */
   retentionDays: number;
+  /** The renderer's address for sites: the links in booking e-mails lead to their pages. */
+  sitesBaseUrl: string;
+  /** Key of the HMAC that signs the links customers see and cancel their booking with. */
+  linkSecret: string;
+  /** Website bookings accepted per visitor and site in 10 minutes, and per site in an hour. */
+  rateLimits: { perIp: number; perSite: number };
 };
 
 export type SiteAddressSettings = {

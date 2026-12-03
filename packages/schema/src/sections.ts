@@ -418,6 +418,37 @@ export const sectionTypes = {
     },
   }),
 
+  booking: defineSectionType({
+    label: "Booking",
+    description:
+      "Lets visitors book a time: they choose a service, an employee or anyone free, a day and a free time, and get an e-mail with a link to see or cancel the booking. Services, employees and hours are set up in the Studio's booking setup; until booking is switched on there, the section shows the business's phone and e-mail.",
+    variants: [
+      { id: "split", label: "Split", description: "The introduction beside the booking." },
+      { id: "centered", label: "Centered", description: "Everything centred in one column." },
+    ],
+    fields: {
+      heading,
+      intro,
+      phoneInput: formInput("Phone field", "required"),
+      commentInput: formInput("Comment field", "optional"),
+      consentText: f.text({
+        label: "Consent text",
+        multiline: true,
+        maxLength: 500,
+        help: "When set, visitors tick a box with this text before booking.",
+      }),
+      privacyLink: f.link({
+        label: "Privacy link",
+        help: "Shown with the booking, usually to the site's privacy page.",
+      }),
+      successMessage: f.text({
+        label: "Message after booking",
+        multiline: true,
+        maxLength: 300,
+        help: "Leave empty for a standard thank-you.",
+      }),
+    },
+  }),
   map: defineSectionType({
     label: "Map",
     description: "An embedded map pointing to an address, by default the site's business address.",

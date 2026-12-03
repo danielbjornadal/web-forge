@@ -52,8 +52,10 @@ Without a primary domain, each active domain serves the site under its own host.
 | `/_forge/readyz`                                                    | any            | `200` when Postgres and the media bucket answer, `503` with the failed check otherwise             |
 | `/_forge/assets/site.<hash>.css`, `/_forge/assets/site.<hash>.js`   | any            | The stylesheet and the script, cached for a year                                                   |
 | `/_forge/assets/preview.<hash>.js`                                  | any            | The preview script, cached for a year                                                              |
+| `/_forge/assets/booking.<hash>.js`                                  | any            | The booking sections' script, cached for a year                                                    |
 | `/_forge/assets/<font file>.<hash>.woff2`                           | any            | A file of a theme font family as `font/woff2`, cached for a year; see [Assets](#assets)            |
 | `POST [/<prefix>]/_forge/forms/<sectionId>`                         | site           | A post of the contact form of a section of the published site; see [Contact forms](#contact-forms) |
+| `/_forge/booking/<sectionId>[/slots\|/manage\|/cancel]`             | site           | The requests of a booking section's script; see [Booking](#booking)                                |
 | `/robots.txt`                                                       | site           | Allows everything and names the sitemap for an indexable site; disallows everything otherwise      |
 | `/sitemap.xml`                                                      | site           | Every page without `noindex` in every language shown, on the canonical host                        |
 | `/_media/<mediaId>/original`, `/_media/<mediaId>/w<width>.<format>` | site           | A file of a media item the published document refers to                                            |
@@ -125,6 +127,19 @@ A form post without script answers `303` to the page with `?sent=1#<sectionId>`,
 
 Logs carry the site and section ids of a dropped or refused post and its reason, never what was posted or the visitor's address.
 
+## Booking
+
+A booking section's page holds a form for the visitor's details, and the text and contact details that tell how to book without it. On published pages with a booking section the renderer loads `booking.<hash>.js`, which asks the section's endpoint what it offers and, when the site takes bookings, builds the choice of service, employee, day and free time around the form. The endpoints are on the site's own host, like contact form posts, and answer `403` on `PREVIEW_HOST`, where a booking section shows a note in its place:
+
+| Request                                           | Forwarded to the API under `${API_INTERNAL_URL}/internal/sites/<siteId>/` | Answers                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /_forge/booking/<sectionId>`                 | `GET snapshots/<snapshotId>/bookings/<sectionId>`                         | `{ open, services, employees, horizonDays }`, cached 15 s              |
+| `GET …/slots?serviceId=&employeeId=&from=&to=`    | `GET snapshots/<snapshotId>/bookings/<sectionId>/slots`                   | `{ days: [{ date, slots: [{ startsAt, employeeIds }] }] }`, cached 5 s |
+| `POST /_forge/booking/<sectionId>`                | `POST snapshots/<snapshotId>/bookings/<sectionId>`                        | `{ ok: true, status, startsAt, endsAt, serviceName, employeeName }`    |
+| `POST …/manage`, `POST …/cancel` with `{ token }` | `POST bookings/manage`, `POST bookings/cancel`                            | The booking the token names, with `canCancel`                          |
+
+Every call carries `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`. A booking is checked like a contact form post: the body, the honeypot `website`, the signed `_ts` (bound to the booking section) and the visitor's address behind `RENDERER_TRUSTED_PROXIES`; a dropped one is answered `{ ok: true, status: "requested" }`. A refusal answers `{ ok: false, code }`, with `code` `closed` (`404`: no such booking section, or the site takes no bookings), `slot_taken` (`409`), `invalid` (`422`, with `issues`, or `400`), `captcha_failed` (`400`), `rate_limited` (`429`), `link_invalid` (`404`), `too_late` (`409`: too late to cancel with the link), `not_held` (`409`: the booking is already cancelled, declined or over) or `unavailable` (`502`). The link in a booking e-mail ends in `#booking=<token>`; the script reads it from the address fragment, which browsers never send to a server, removes it from the address bar and shows the booking with a button to cancel it. With `TURNSTILE_SITE_KEY` set, the booking form shows the Turnstile widget as contact forms do.
+
 ## Media delivery
 
 A media address names a media item of the document being served and one of its files: `original`, or a variant such as `w800.avif`. The renderer looks the item up in the published snapshot, or in the draft for a preview, and streams the object with the storage key the document gives. Keys the document does not reference are never served.
@@ -141,13 +156,13 @@ A media address names a media item of the document being served and one of its f
 
 ## Security headers
 
-Every HTML answer carries a Content-Security-Policy that allows scripts, styles, images, fonts and media from the site itself only (plus inline styles and `data:` images), frames only from the map and video hosts `https://www.google.com/maps/embed`, `https://www.openstreetmap.org`, `https://www.youtube-nocookie.com` and `https://player.vimeo.com` (and Turnstile's script and frame on pages with a contact form when it is configured), forms that post to the site only, no `<base>`, no plugins, and `frame-ancestors 'none'` for published pages. It also sends `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff` and a `Permissions-Policy` that turns off camera, microphone, geolocation, payment, USB and topics.
+Every HTML answer carries a Content-Security-Policy that allows scripts, styles, images, fonts and media from the site itself only (plus inline styles and `data:` images), frames only from the map and video hosts `https://www.google.com/maps/embed`, `https://www.openstreetmap.org`, `https://www.youtube-nocookie.com` and `https://player.vimeo.com` (and Turnstile's script and frame on pages with a contact form or a booking section when it is configured), forms that post to the site only, no `<base>`, no plugins, and `frame-ancestors 'none'` for published pages. It also sends `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff` and a `Permissions-Policy` that turns off camera, microphone, geolocation, payment, USB and topics.
 
 Map and video sections build their embed addresses from fixed hosts and validated ids, never from the text an author typed.
 
 ## Assets
 
-At start-up the renderer compiles the Tailwind stylesheet from `siteStylesheet` in `@forge/kit`, with the class names found in the source of the kit, the sections and the renderer's `src/render/` and `src/client/`. It bundles `src/client/site.ts`, and `src/client/preview.ts` for draft previews only, with esbuild, together with the modules they import, such as `@forge/kit/calc`. All are served under names that hold a hash of their content.
+At start-up the renderer compiles the Tailwind stylesheet from `siteStylesheet` in `@forge/kit`, with the class names found in the source of the kit, the sections and the renderer's `src/render/` and `src/client/`. It bundles `src/client/site.ts`, `src/client/booking.ts` for published pages with a booking section, and `src/client/preview.ts` for draft previews only, with esbuild, together with the modules they import, such as `@forge/kit/calc`. All are served under names that hold a hash of their content.
 
 The script only enhances pages that work without it: it closes the mobile menu on Escape or a link, shows the carousel buttons, opens gallery photos in a lightbox (its `<img>` is in the page only while it is open, so tools that check a page's images find no image without a source), sends contact forms in the background and shows the answer in the form, and computes the results of the kit's calculators again as a visitor changes an input.
 

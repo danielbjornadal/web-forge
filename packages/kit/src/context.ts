@@ -38,6 +38,8 @@ export type RenderContextValue = {
     /** The Cloudflare Turnstile site key; set, forms show the Turnstile widget. */
     turnstileSiteKey?: string;
   };
+  /** Where a booking section's script asks for free times and books; absent where visitors cannot book. */
+  booking?: { action(sectionId: string): string };
   /** The path of the page being rendered, for marking the current menu item. */
   currentPath: string;
   /** Today in the site's time zone, as an ISO date (`2026-11-26`). */
