@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import { fakeTransport, testDataFetcher } from "../../../test/support";
 
-const url = "https://api.example/leaderlogs/current";
+const url = "https://api.example/bookings/today";
 
-function setup(body = '{"epochNo":671}') {
+function setup(body = '{"available":671}') {
   let clock = Date.parse("2026-12-03T14:00:00Z");
   const answer = { body, status: 200 };
   const fake = fakeTransport(() => answer);
@@ -19,13 +19,13 @@ function setup(body = '{"epochNo":671}') {
 
 it("reuses a value within its interval and fetches it again after", async () => {
   const { fetcher, answer, requested, advance } = setup();
-  expect((await fetcher.read(url, 300)).value?.value).toEqual({ epochNo: 671 });
+  expect((await fetcher.read(url, 300)).value?.value).toEqual({ available: 671 });
   advance(299);
-  answer.body = '{"epochNo":672}';
-  expect((await fetcher.read(url, 300)).value?.value).toEqual({ epochNo: 671 });
+  answer.body = '{"available":672}';
+  expect((await fetcher.read(url, 300)).value?.value).toEqual({ available: 671 });
   advance(1);
   expect((await fetcher.read(url, 300)).value).toEqual({
-    value: { epochNo: 672 },
+    value: { available: 672 },
     fetchedAt: "2026-12-03T14:05:00.000Z",
   });
   expect(requested).toHaveLength(2);
@@ -37,7 +37,7 @@ it("keeps the last good value when a fetch fails, and waits before trying again"
   advance(60);
   answer.status = 503;
   const failed = await fetcher.read(url, 60);
-  expect(failed.value?.value).toEqual({ epochNo: 671 });
+  expect(failed.value?.value).toEqual({ available: 671 });
   expect(failed.error).toMatchObject({ code: "fetch_failed", reason: "status" });
   advance(30);
   expect((await fetcher.read(url, 60)).error?.reason).toBe("status");
@@ -47,7 +47,7 @@ it("keeps the last good value when a fetch fails, and waits before trying again"
 it.each([
   [
     "a private address",
-    "https://internal.example/pool",
+    "https://internal.example/bookings",
     '{"a":1}',
     "url_not_allowed",
     "private_address",

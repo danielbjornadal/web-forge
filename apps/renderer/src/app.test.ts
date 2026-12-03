@@ -52,7 +52,7 @@ const document: SiteDocument = {
   rendered: { board: boardHtml },
 };
 
-/** A document whose data source `pool` the live content updates, with a key figure and a custom section reading it. */
+/** A document whose data source `bookings` the live content updates, with a key figure and a custom section reading it. */
 const liveDocument: SiteDocument = {
   ...document,
   pages: document.pages.map((page) =>
@@ -65,7 +65,7 @@ const liveDocument: SiteDocument = {
               type: "keyFigures",
               props: {
                 items: [
-                  { label: "Delegatorer", value: { source: "pool", path: "live_delegators" } },
+                  { label: "Ledige timer", value: { source: "bookings", path: "available_today" } },
                 ],
               },
             },
@@ -75,9 +75,9 @@ const liveDocument: SiteDocument = {
       : page,
   ),
   dataSources: [
-    { slug: "pool", name: "Pool", url: "https://pool.example/api", refreshSeconds: 60 },
+    { slug: "bookings", name: "Bookings", url: "https://bookings.example/api", refreshSeconds: 60 },
   ],
-  data: { pool: { value: { live_delegators: 46 }, fetchedAt: "2026-11-26T11:00:00.000Z" } },
+  data: { bookings: { value: { available_today: 46 }, fetchedAt: "2026-11-26T11:00:00.000Z" } },
 };
 
 const site = (id: string, status: RendererSite["status"]): RendererSite => ({
@@ -98,7 +98,7 @@ const hostTable: Record<string, ResolvedHost> = {
     [...fontSites.keys()].map((id) => [`${id}.test`, { site: site(id, "claimed"), via: "domain" }]),
   ),
   "bakeri.no": { site: site("claimed", "claimed"), via: "domain" },
-  "eldenpool.no": { site: site("live", "claimed"), via: "domain" },
+  "timebok.no": { site: site("live", "claimed"), via: "domain" },
   "draft-abcd2345.sites.test": {
     site: site("draft", "draft"),
     via: "preview-token",
@@ -164,7 +164,7 @@ const app = createApp({
       published.id === "live"
         ? {
             data: {
-              pool: { value: { live_delegators: 47 }, fetchedAt: "2026-11-26T11:59:00.000Z" },
+              bookings: { value: { available_today: 47 }, fetchedAt: "2026-11-26T11:59:00.000Z" },
             },
             rendered: { board: '<section id="board">Live board</section>' },
           }
@@ -555,7 +555,7 @@ it.each<{
 });
 
 it("serves a published page with its live data and custom sections", async () => {
-  const body = await (await request("eldenpool.no", "/")).text();
+  const body = await (await request("timebok.no", "/")).text();
   expect(body).toContain('<section id="board">Live board</section>');
   expect(body).toMatch(/<dd[^>]*>47<\/dd>/);
   expect(body).not.toMatch(/<dd[^>]*>46<\/dd>/);

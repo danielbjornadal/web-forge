@@ -66,7 +66,7 @@ function sample(def: FieldDef, mode: Mode, name: string): unknown {
     case "collectionRef":
       return "collection";
     case "dataRef":
-      return { source: "pool", path: "live_stake" };
+      return { source: "bookings", path: "price_ore" };
     case "list": {
       const count = mode === "rich" ? Math.min(def.maxItems ?? 3, 3) : (def.minItems ?? 0);
       return Array.from({ length: count }, () => sample(def.of, mode, name));
@@ -136,7 +136,12 @@ function documentWith(sections: Section[], mode: Mode): SiteDocument {
     ],
     customSections: [],
     dataSources: [
-      { slug: "pool", name: "Pool", url: "https://pool.example/api", refreshSeconds: 300 },
+      {
+        slug: "bookings",
+        name: "Bookings",
+        url: "https://bookings.example/api",
+        refreshSeconds: 300,
+      },
     ],
   };
   const result = validateSiteDocument(document);
@@ -144,13 +149,13 @@ function documentWith(sections: Section[], mode: Mode): SiteDocument {
   return result.document;
 }
 
-const poolData = {
-  pool: {
+const bookingData = {
+  bookings: {
     value: {
-      live_stake: "1807294340573",
-      live_delegators: 46,
+      price_ore: "129900",
+      available_today: 4,
       updatedAt: "2026-12-03T14:30:07.553Z",
-      blocks: [{ slotTime: "2026-12-03T00:00:00.000Z" }],
+      events: [{ startsAt: "2026-12-03T00:00:00.000Z" }],
     },
     fetchedAt: "2026-12-03T14:31:00.000Z",
   },
@@ -172,7 +177,7 @@ function context(document: SiteDocument, mode: RenderContextValue["mode"]): Rend
     renderedAt: 0,
     site: document.site,
     theme: document.site.theme,
-    data: poolData,
+    data: bookingData,
   };
 }
 
@@ -270,25 +275,29 @@ it.each<[string, Record<string, unknown>, string]>([
   [
     "a large amount sent as a string, divided, with a unit",
     {
-      value: { source: "pool", path: "live_stake" },
-      divideBy: 1_000_000,
+      value: { source: "bookings", path: "price_ore" },
+      divideBy: 100,
       decimals: 0,
-      suffix: "ADA",
+      suffix: "kr",
     },
-    "1\u00a0807\u00a0294\u00a0ADA",
+    "1\u00a0299\u00a0kr",
   ],
   [
     "an instant in Norwegian time",
-    { value: { source: "pool", path: "blocks.0.slotTime" }, format: "dateTime" },
+    { value: { source: "bookings", path: "events.0.startsAt" }, format: "dateTime" },
     "03.12.2026 kl. 01:00",
   ],
-  ["the length of a list", { value: { source: "pool", path: "blocks" }, format: "count" }, "1"],
+  ["the length of a list", { value: { source: "bookings", path: "events" }, format: "count" }, "1"],
   [
     "the fallback for a value the source lacks",
-    { value: { source: "pool", path: "pledge" }, fallback: "Ikke oppgitt" },
+    { value: { source: "bookings", path: "phone" }, fallback: "Ikke oppgitt" },
     "Ikke oppgitt",
   ],
-  ["a dash for a value that is not a number", { value: { source: "pool", path: "blocks" } }, "–"],
+  [
+    "a dash for a value that is not a number",
+    { value: { source: "bookings", path: "events" } },
+    "–",
+  ],
 ])("shows %s in key figures", (_name, figure, expected) => {
   const document = documentWith(
     [sectionOf("k", "keyFigures", { items: [{ label: "Tall", ...figure }] })],

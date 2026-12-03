@@ -35,7 +35,7 @@ Changing the fields keeps the sections already placed; those whose props no long
 | `useRenderContext`                                 | `useRenderContext()`: `{ locale, mode, currentPath, today, resolvePage(id), resolveMedia(id) }`                                                                                         |
 | `useData`                                          | `useData<T>(slug)`: `{ value: T, fetchedAt }` of a data source in `dataSources`, or `undefined` while it has no value                                                                   |
 | `useDataRef`                                       | `useDataRef(ref)`: `{ value, fetchedAt }` of the value a `dataRef` field points to, or `undefined`                                                                                      |
-| `readDataPath`                                     | `readDataPath(value, "blocks.0.slotTime")`: the value at a path of keys and indexes, or `undefined`                                                                                     |
+| `readDataPath`                                     | `readDataPath(value, "events.0.startsAt")`: the value at a path of keys and indexes, or `undefined`                                                                                     |
 | `formatDateTime`                                   | `formatDateTime(instant, locale, { style?, time? })`: an instant in Norwegian time, `03.12.2026 kl. 15:30`; `time: false` for the date only                                             |
 | `formatPrice`                                      | `formatPrice(amount, locale, { currency? })`: `kr 1 234`, `kr 49,50`                                                                                                                    |
 | `formatNumber`                                     | `formatNumber(value, locale, { decimals? })`: `1 234,5`                                                                                                                                 |
@@ -52,7 +52,7 @@ Take the locale from `useRenderContext().locale`, not a literal, so the section 
 
 A section shows values of the site's data sources (`forge_list_data_sources`) in two ways, and is rendered again whenever their values change, without a publish:
 
-- **The whole value.** List the slugs in `dataSources` when saving, and read them with `useData("pool")`. Use it for lists and tables, such as upcoming dates.
+- **The whole value.** List the slugs in `dataSources` when saving, and read them with `useData("events")`. Use it for lists and tables, such as upcoming dates.
 - **One value an editor picks.** A `dataRef` field holds `{ source, path }`; read it with `useDataRef(props.figure)`. Its sources need not be in `dataSources`.
 
 Values are JSON as the address sent them: check their type before use, and render a fallback when `useData` or `useDataRef` gives `undefined` (the source has no value yet) or the value has another shape. Large amounts often come as strings: `Number(value)`. Show instants with `formatDateTime`, which converts them to Norwegian time and takes RFC 3339 strings, milliseconds and Unix seconds. The save's test render runs with the sources' current values.
@@ -60,21 +60,23 @@ Values are JSON as the address sent them: check their type before use, and rende
 ```tsx
 import { Container, formatDateTime, useData, useRenderContext } from "@forge/kit";
 
-type Leaderlog = { epochNo: number; blocks: { slotTime: string }[] };
+type Calendar = { events: { title: string; startsAt: string }[] };
 
-export default function Blocks({ heading }: Props) {
+export default function Events({ heading }: Props) {
   const { locale } = useRenderContext();
-  const log = useData<Leaderlog>("leaderlogs")?.value;
-  const blocks = log && Array.isArray(log.blocks) ? log.blocks : [];
+  const calendar = useData<Calendar>("events")?.value;
+  const events = calendar && Array.isArray(calendar.events) ? calendar.events : [];
   return (
     <Container>
       <h2 className="font-heading text-3xl">{heading}</h2>
-      {blocks.length === 0 ? (
-        <p className="mt-4 text-muted">Ingen blokker i denne epoken ennå.</p>
+      {events.length === 0 ? (
+        <p className="mt-4 text-muted">Ingen kommende arrangementer.</p>
       ) : (
         <ul className="mt-6 space-y-2">
-          {blocks.map((block) => (
-            <li key={block.slotTime}>{formatDateTime(block.slotTime, locale)}</li>
+          {events.map((event) => (
+            <li key={`${event.startsAt}-${event.title}`}>
+              {formatDateTime(event.startsAt, locale)}: {event.title}
+            </li>
           ))}
         </ul>
       )}

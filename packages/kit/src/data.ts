@@ -3,7 +3,7 @@ import { useRenderContext } from "./context";
 
 /**
  * The value at `path` in a JSON value: dot-separated keys and array indexes, such as
- * `blocks.0.slotTime`; the whole value for an empty path. Only own properties are read,
+ * `events.0.startsAt`; the whole value for an empty path. Only own properties are read,
  * so a path never reaches a prototype. Undefined when nothing is there.
  */
 export function readDataPath(value: unknown, path: string): unknown {

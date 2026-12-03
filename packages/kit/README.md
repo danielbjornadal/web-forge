@@ -32,7 +32,7 @@
 | ----------------- | -------------------------------------------------------------------------------------------------------- |
 | `useData(slug)`   | `{ value, fetchedAt }` of a data source of the site, or `undefined` while it has no value                |
 | `useDataRef(ref)` | `{ value, fetchedAt }` of the value a `dataRef` field points to, or `undefined`                          |
-| `readDataPath`    | The value at a path of keys and array indexes (`blocks.0.slotTime`) in a JSON value; own properties only |
+| `readDataPath`    | The value at a path of keys and array indexes (`events.0.startsAt`) in a JSON value; own properties only |
 
 ## Calculators
 

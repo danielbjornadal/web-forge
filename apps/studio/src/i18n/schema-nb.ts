@@ -220,8 +220,8 @@ export const schemaNb: Record<string, string> = {
   "Files as cards in a grid.": "Filer som kort i rutenett.",
 
   // Key figures
-  "A few figures or facts read from the site's data sources, such as members, stake or the next date, each with a label; they follow the source without a publish.":
-    "Noen få tall eller fakta fra nettstedets datakilder, som medlemmer, innsats eller neste dato, hver med en etikett; de følger kilden uten publisering.",
+  "A few figures or facts read from the site's data sources, such as a count, a price or the next date, each with a label; they follow the source without a publish.":
+    "Noen få tall eller fakta fra nettstedets datakilder, som et antall, en pris eller neste dato, hver med en etikett; de følger kilden uten publisering.",
   "Figures side by side in a band.": "Tallene side om side i et bånd.",
   "Each figure on its own card.": "Hvert tall på sitt eget kort.",
   Figures: "Tall",
@@ -235,10 +235,10 @@ export const schemaNb: Record<string, string> = {
   "Number of items": "Antall elementer",
   Decimals: "Desimaler",
   "Divide by": "Del på",
-  "Such as 1000000 to show lovelace as ADA.": "For eksempel 1000000 for å vise lovelace som ADA.",
+  "Such as 60 to show seconds as minutes.": "For eksempel 60 for å vise sekunder som minutter.",
   "Before the value": "Foran verdien",
   "After the value": "Etter verdien",
-  "Such as ADA or %.": "For eksempel ADA eller %.",
+  "Such as kr, min or %.": "For eksempel kr, min eller %.",
   "Text while there is no value": "Tekst når verdien mangler",
   "Show when updated": "Vis når tallene ble oppdatert",
 };

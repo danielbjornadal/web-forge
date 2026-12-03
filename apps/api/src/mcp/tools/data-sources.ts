@@ -87,7 +87,7 @@ export function registerDataSourceTools(server: McpServer, ctx: ToolContext) {
         siteId,
         slug,
         name: saveDataSourceInputSchema.shape.name.describe(
-          "A name for the site's editors, such as Pool statistics.",
+          "A name for the site's editors, such as Booking statistics.",
         ),
         url: saveDataSourceInputSchema.shape.url.describe(
           "The address, such as https://example.com/api/pool. No credentials; it is fetched without headers or keys.",

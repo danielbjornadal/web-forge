@@ -13,12 +13,12 @@ const site: RendererSite = {
 };
 const document = {
   dataSources: [
-    { slug: "pool", name: "Pool", url: "https://pool.example/api", refreshSeconds: 60 },
+    { slug: "bookings", name: "Bookings", url: "https://bookings.example/api", refreshSeconds: 60 },
   ],
 } as SiteDocument;
 const answer = {
-  data: { pool: { value: { live_delegators: 47 }, fetchedAt: "2026-12-03T14:30:07Z" } },
-  rendered: { stake: "<section>47</section>" },
+  data: { bookings: { value: { available_today: 47 }, fetchedAt: "2026-12-03T14:30:07Z" } },
+  rendered: { availability: "<section>47</section>" },
   maxAgeSeconds: 60,
 };
 

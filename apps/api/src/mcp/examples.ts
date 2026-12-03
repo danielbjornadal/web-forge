@@ -3,7 +3,7 @@ import type { RichTextDocument, SectionInput, SectionType } from "@forge/schema"
 /**
  * One example props object per built-in section type, shown by `forge_get_section_type`.
  * `MEDIA_ID` and `PAGE_ID` stand for ids from forge_import_media and forge_get_site, and
- * `pool` for the slug of a data source from forge_save_data_source.
+ * `bookings` for the slug of a data source from forge_save_data_source.
  */
 
 const paragraphs = (...texts: string[]): RichTextDocument => ({
@@ -157,19 +157,19 @@ export const sectionExamples: { [K in SectionType]: SectionInput[K] } = {
     logos: [{ image: { mediaId: "MEDIA_ID", alt: "Logo for Davines" }, name: "Davines" }],
   },
   keyFigures: {
-    heading: "Poolen akkurat nå",
+    heading: "Akkurat nå",
     items: [
-      { label: "Delegatorer", value: { source: "pool", path: "live_delegators" } },
+      { label: "Ledige timer i dag", value: { source: "bookings", path: "available_today" } },
       {
-        label: "Aktiv stake",
-        value: { source: "pool", path: "live_stake" },
-        divideBy: 1_000_000,
+        label: "Ventetid på telefon",
+        value: { source: "bookings", path: "phone_wait_seconds" },
+        divideBy: 60,
         decimals: 0,
-        suffix: "ADA",
+        suffix: "min",
       },
       {
-        label: "Siste oppdatering",
-        value: { source: "pool", path: "updatedAt" },
+        label: "Neste ledige time",
+        value: { source: "bookings", path: "next_available" },
         format: "dateTime",
       },
     ],

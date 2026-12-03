@@ -150,15 +150,24 @@ describe("validateSiteDocument", () => {
       "dangling_data_ref",
       (doc) => {
         doc.customSections = [
-          { slug: "stake", name: "Stake", fields: { figure: f.dataRef({ label: "Figure" }) } },
+          {
+            slug: "availability",
+            name: "Availability",
+            fields: { figure: f.dataRef({ label: "Figure" }) },
+          },
         ];
         doc.dataSources = [
-          { slug: "blocks", name: "Blocks", url: "https://example.com/b", refreshSeconds: 300 },
+          {
+            slug: "events",
+            name: "Events",
+            url: "https://example.com/events",
+            refreshSeconds: 300,
+          },
         ];
         doc.pages[1]?.sections.push({
-          id: "stake",
-          type: "custom:stake",
-          props: { figure: { source: "pool", path: "live_stake" } },
+          id: "availability",
+          type: "custom:availability",
+          props: { figure: { source: "bookings", path: "available_today" } },
         });
       },
       ["pages", 1, "sections", 0, "props", "figure"],

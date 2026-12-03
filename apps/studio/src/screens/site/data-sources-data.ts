@@ -57,7 +57,7 @@ export function saveProblem(error: unknown): DataSourceProblem {
   return problemOf(error.code, reason);
 }
 
-/** A slug for a new source from its name, not one of `taken`: `Pool statistics` gives `pool-statistics`. */
+/** A slug for a new source from its name, not one of `taken`: `Booking statistics` gives `booking-statistics`. */
 export function slugFor(name: string, taken: readonly string[]): string {
   const base =
     name

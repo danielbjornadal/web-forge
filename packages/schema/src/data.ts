@@ -32,16 +32,16 @@ export const dataValuesSchema = z.record(slugSchema, dataValueSchema);
 
 export type DataValues = z.infer<typeof dataValuesSchema>;
 
-/** Dot-separated keys and array indexes, such as `meta_json.ticker` or `blocks.0.slotTime`; empty for the whole value. */
+/** Dot-separated keys and array indexes, such as `stock.available` or `events.0.startsAt`; empty for the whole value. */
 export const dataPathSchema = z
   .string()
   .max(300)
   .regex(
     /^(?:[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*)?$/,
-    "Keys and array indexes separated by dots, such as blocks.0.slotTime",
+    "Keys and array indexes separated by dots, such as events.0.startsAt",
   );
 
-/** Value of a `dataRef` field: one value of a data source, by path (`meta_json.ticker`, `blocks.0.slotTime`). */
+/** Value of a `dataRef` field: one value of a data source, by path (`stock.available`, `events.0.startsAt`). */
 export type DataRef = { source: string; path: string };
 
 export const dataRefSchema: z.ZodType<DataRef> = z.strictObject({
@@ -62,6 +62,8 @@ const MAX_PATHS = 300;
 const MAX_DEPTH = 8;
 const ARRAY_ITEMS = 3;
 const EXAMPLE_LENGTH = 80;
+/** A key a path can name: one segment, without the dot that separates segments. */
+const segmentPattern = /^[A-Za-z0-9_$-]+$/;
 
 function typeOf(value: unknown): DataPathType {
   if (Array.isArray(value)) return "array";
@@ -72,7 +74,8 @@ function typeOf(value: unknown): DataPathType {
 
 /**
  * The values of a JSON document a `dataRef` can point to: every scalar, and every array
- * with its length, at most 300. Of an array, the first three items are walked.
+ * with its length, at most 300. Of an array, the first three items are walked. Keys a path
+ * cannot name, such as one holding a dot or a space, are left out with what is under them.
  */
 export function listDataPaths(value: unknown): DataPath[] {
   const paths: DataPath[] = [];
@@ -82,7 +85,7 @@ export function listDataPaths(value: unknown): DataPath[] {
     if (type === "object") {
       if (depth >= MAX_DEPTH) return;
       for (const [key, child] of Object.entries(current as Record<string, unknown>))
-        visit(child, path ? `${path}.${key}` : key, depth + 1);
+        if (segmentPattern.test(key)) visit(child, path ? `${path}.${key}` : key, depth + 1);
       return;
     }
     if (type === "array") {

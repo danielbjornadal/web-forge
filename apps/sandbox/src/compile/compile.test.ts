@@ -125,16 +125,16 @@ describe("compile", () => {
 
   it("test-renders a dataRef field with a value of the data it is given", async () => {
     const result = await compiler.compile({
-      slug: "stake",
+      slug: "availability",
       fields: { figure: { kind: "dataRef", label: "Figure", required: true } },
       source: `import { useDataRef } from "@forge/kit";
-export default function Stake({ figure }: Props) {
+export default function Availability({ figure }: Props) {
   const found = useDataRef(figure);
   return <p>{figure.source}: {String(found?.value)}</p>;
 }`,
-      data: { pool: { value: { live_delegators: 46 }, fetchedAt: "2026-12-03T14:30:07Z" } },
+      data: { bookings: { value: { available_today: 46 }, fetchedAt: "2026-12-03T14:30:07Z" } },
     });
     expect(result).toMatchObject({ ok: true });
-    if (result.ok) expect(result.sampleHtml).toContain("pool: 46");
+    if (result.ok) expect(result.sampleHtml).toContain("bookings: 46");
   });
 });

@@ -130,11 +130,11 @@ describe("render engine", () => {
 
   it("gives a section the data of the render context", async () => {
     const reader = section(
-      "exports.default = () => jsx('p', { children: kit.useData('pool').value.live_delegators + ',' + kit.useDataRef({ source: 'pool', path: 'blocks.0.slot' }).value + ',' + String(kit.useData('other')) });",
+      "exports.default = () => jsx('p', { children: kit.useData('bookings').value.available_today + ',' + kit.useDataRef({ source: 'bookings', path: 'events.0.seats' }).value + ',' + String(kit.useData('other')) });",
     );
     const data = {
-      pool: {
-        value: { live_delegators: 46, blocks: [{ slot: 7 }] },
+      bookings: {
+        value: { available_today: 46, events: [{ seats: 7 }] },
         fetchedAt: "2026-12-03T14:30:07Z",
       },
     };

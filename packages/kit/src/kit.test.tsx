@@ -204,11 +204,11 @@ it.each([
 });
 
 it("reads data paths through own properties only", () => {
-  const value = { pool: { blocks: [{ slot: 7 }] } };
-  expect(readDataPath(value, "pool.blocks.0.slot")).toBe(7);
-  expect(readDataPath(value, "pool.toString")).toBeUndefined();
-  expect(readDataPath(value, "pool.blocks.length")).toBeUndefined();
-  expect(readDataPath(value, "pool.constructor.name")).toBeUndefined();
+  const value = { shop: { events: [{ seats: 7 }] } };
+  expect(readDataPath(value, "shop.events.0.seats")).toBe(7);
+  expect(readDataPath(value, "shop.toString")).toBeUndefined();
+  expect(readDataPath(value, "shop.events.length")).toBeUndefined();
+  expect(readDataPath(value, "shop.constructor.name")).toBeUndefined();
 });
 
 describe("calculators", () => {

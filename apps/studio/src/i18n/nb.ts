@@ -518,7 +518,7 @@ export const nb: Messages = {
     editButton: "Endre",
     none: "Ingen datakilder ennå.",
     name: "Navn",
-    namePlaceholder: "Poolstatistikk",
+    namePlaceholder: "Bookingstatistikk",
     url: "Adresse",
     refresh: "Les på nytt etter",
     minutes: "minutter",

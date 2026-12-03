@@ -511,7 +511,7 @@ export const en = {
     editButton: "Edit",
     none: "No data sources yet.",
     name: "Name",
-    namePlaceholder: "Pool statistics",
+    namePlaceholder: "Booking statistics",
     url: "Address",
     refresh: "Read again after",
     minutes: "minutes",

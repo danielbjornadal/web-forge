@@ -28,11 +28,11 @@ vi.mock("../../api/endpoints", () => ({
   api: {
     listMedia: async () => ({ media: [cake], total: 1 }),
     mediaContentPath: () => "/media/content",
-    listDataSources: async () => [{ slug: "pool", name: "Pool" }],
+    listDataSources: async () => [{ slug: "bookings", name: "Bookings" }],
     getDataSource: async () => ({
-      slug: "pool",
+      slug: "bookings",
       fields: [
-        { path: "live_delegators", type: "number", example: 46 },
+        { path: "available_today", type: "number", example: 46 },
         { path: "meta_json", type: "object", example: null },
       ],
     }),
@@ -140,13 +140,13 @@ const rows: { kind: string; def: FieldDef; valid: Step; invalid: Step; saves?: u
     kind: "dataRef",
     def: f.dataRef({ label: "Figure", required: true }),
     valid: async (user) => {
-      await screen.findByRole("option", { name: "Pool" });
-      await user.selectOptions(screen.getByLabelText("Data source"), "pool");
-      await screen.findByRole("option", { name: "live_delegators: 46" });
-      await user.selectOptions(screen.getByLabelText("Value"), "live_delegators");
+      await screen.findByRole("option", { name: "Bookings" });
+      await user.selectOptions(screen.getByLabelText("Data source"), "bookings");
+      await screen.findByRole("option", { name: "available_today: 46" });
+      await user.selectOptions(screen.getByLabelText("Value"), "available_today");
     },
     invalid: async () => {},
-    saves: { source: "pool", path: "live_delegators" },
+    saves: { source: "bookings", path: "available_today" },
   },
 ];
 

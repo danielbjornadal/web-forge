@@ -526,7 +526,7 @@ export const sectionTypes = {
   keyFigures: defineSectionType({
     label: "Key figures",
     description:
-      "A few figures or facts read from the site's data sources, such as members, stake or the next date, each with a label; they follow the source without a publish.",
+      "A few figures or facts read from the site's data sources, such as a count, a price or the next date, each with a label; they follow the source without a publish.",
     variants: [
       { id: "row", label: "Row", description: "Figures side by side in a band." },
       { id: "cards", label: "Cards", description: "Each figure on its own card." },
@@ -559,10 +559,14 @@ export const sectionTypes = {
             divideBy: f.number({
               label: "Divide by",
               min: 0.000001,
-              help: "Such as 1000000 to show lovelace as ADA.",
+              help: "Such as 60 to show seconds as minutes.",
             }),
             prefix: f.text({ label: "Before the value", maxLength: 20 }),
-            suffix: f.text({ label: "After the value", maxLength: 20, help: "Such as ADA or %." }),
+            suffix: f.text({
+              label: "After the value",
+              maxLength: 20,
+              help: "Such as kr, min or %.",
+            }),
             fallback: f.text({ label: "Text while there is no value", maxLength: 80 }),
           },
         }),
