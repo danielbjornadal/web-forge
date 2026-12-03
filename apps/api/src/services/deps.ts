@@ -3,6 +3,7 @@ import type { Logger } from "../logger";
 import type { CustomHostnames } from "./cloudflare";
 import type { CustomSectionRuntime } from "./custom-render";
 import type { DataFetcher } from "./data/fetcher";
+import type { Mailer } from "./forms/mailer";
 import type { UrlFetchTransport } from "./media/fetch-url";
 import type { MediaStorage } from "./media/storage";
 
@@ -40,6 +41,11 @@ export type DomainSettings = {
   resolveTxt: (hostname: string) => Promise<string[][]>;
 };
 
+export type BookingSettings = {
+  /** Days a customer is kept after their last booking, note or change. */
+  retentionDays: number;
+};
+
 export type SiteAddressSettings = {
   /** Slugs no site may have besides the built-in ones: `SITES_RESERVED_SLUGS` and the labels of the forge's own hostnames under the sites domain. */
   reservedSlugs: readonly string[];
@@ -65,6 +71,9 @@ export type ServiceDeps = {
   /** Reads the sites' data sources and keeps their values. */
   data: DataFetcher;
   domains: DomainSettings;
+  /** E-mail to the business, its employees and its customers. */
+  mailer: Mailer;
+  bookings: BookingSettings;
   /** DNS and HTTP used by imports by URL; tests replace them. */
   fetchTransport?: UrlFetchTransport;
 };

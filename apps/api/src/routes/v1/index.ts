@@ -3,6 +3,7 @@ import { authenticate } from "../../auth/middleware";
 import type { AuthSettings } from "../../auth/settings";
 import type { AppEnv } from "../../env";
 import type { ServiceDeps } from "../../services/deps";
+import { bookingRoutes } from "./bookings";
 import { collectionRoutes } from "./collections";
 import { contentRoutes } from "./content";
 import { customSectionRoutes } from "./custom-sections";
@@ -44,5 +45,6 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
   app.route("/", domainRoutes(deps));
   app.route("/", contentRoutes(deps));
   app.route("/", formSubmissionRoutes(deps));
+  app.route("/", bookingRoutes(deps));
   return app;
 }

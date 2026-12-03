@@ -5,6 +5,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
+import { scheduleBookingJobs } from "./services/bookings/jobs";
 import { cloudflareCustomHostnames } from "./services/cloudflare";
 import { createRenderCache } from "./services/custom-render";
 import { createDataFetcher } from "./services/data/fetcher";
@@ -46,6 +47,8 @@ const services: ServiceDeps = {
       : null,
     resolveTxt: dnsTxtResolver(),
   },
+  mailer,
+  bookings: config.bookings,
 };
 const stopDomainPoller = services.domains.cloudflare ? startDomainPoller(services) : null;
 
@@ -77,6 +80,8 @@ const app = createApp({
   },
 });
 
+const stopBookingJobs = scheduleBookingJobs(services);
+
 const stopRetention = scheduleFormRetention({
   db: database.db,
   logger,
@@ -105,6 +110,7 @@ let shuttingDown = false;
 
 async function stop() {
   stopRetention();
+  stopBookingJobs();
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );

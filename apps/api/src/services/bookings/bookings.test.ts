@@ -1,0 +1,255 @@
+import {
+  bookingSettings,
+  bookings,
+  createDb,
+  customerNotes,
+  customers,
+  eq,
+  siteMembers,
+  sites,
+  users,
+} from "@forge/db";
+import { truncateAll } from "@forge/db/testing";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import {
+  apiTestDatabaseUrl,
+  keyPrincipal,
+  seedSite,
+  seedWorkspace,
+  testMailer,
+  testServices,
+  userPrincipal,
+} from "../../../test/support";
+import type { Principal } from "../../auth/principal";
+import { AppError } from "../../errors";
+import type { ServiceDeps } from "../deps";
+import { createBooking, listBookings, updateBooking } from "./bookings";
+import { listCustomers } from "./customers";
+import { purgeCustomers, sendBookingReminders } from "./jobs";
+import { createEmployee, createService, updateBookingSettings } from "./setup";
+
+const { db, close } = createDb(apiTestDatabaseUrl(), { max: 4 });
+const mail = testMailer();
+let deps: ServiceDeps;
+const ids = { workspace: "", site: "", other: "", service: "", employee: "" };
+const people: Record<"owner" | "editor" | "staff", Principal> = {} as never;
+
+const outcomeOf = (promise: Promise<unknown>) =>
+  promise.then(
+    () => "allowed",
+    (error: unknown) => (error instanceof AppError ? error.code : error),
+  );
+
+beforeAll(async () => {
+  await truncateAll(db);
+  deps = testServices(db, { mailer: mail.mailer });
+  ids.workspace = await seedWorkspace(db, "bookings");
+  ids.site = (await seedSite(db, ids.workspace, "salong")).siteId;
+  ids.other = (await seedSite(db, ids.workspace, "other")).siteId;
+  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, ids.site));
+  for (const role of ["owner", "editor", "staff"] as const) {
+    const email = `${role}@example.com`;
+    const [user] = await db.insert(users).values({ googleSub: role, email }).returning();
+    if (!user) throw new Error("No user");
+    await db.insert(siteMembers).values({ siteId: ids.site, userId: user.id, roles: [role] });
+    people[role] = userPrincipal(user.id, email);
+  }
+  const service = await createService(deps, people.owner, ids.site, {
+    name: "Klipp",
+    durationMinutes: 30,
+    bufferMinutes: 15,
+  });
+  const employee = await createEmployee(deps, people.owner, ids.site, {
+    name: "Anna",
+    email: "anna@example.com",
+    serviceIds: [service.id],
+  });
+  ids.service = service.id;
+  ids.employee = employee.id;
+});
+beforeEach(async () => {
+  await db.delete(customers);
+  mail.sent.length = 0;
+});
+afterAll(() => close());
+
+let hour = 0;
+/** A start in the future no other test uses. */
+const nextStart = () => new Date(Date.UTC(2030, 0, 7, 8) + hour++ * 3_600_000).toISOString();
+
+const book = (principal: Principal, startsAt: string, email = "kari@example.com") =>
+  createBooking(deps, principal, ids.site, {
+    serviceId: ids.service,
+    employeeId: ids.employee,
+    startsAt,
+    customer: { name: "Kari", email },
+  });
+
+it.each([
+  { who: "staff", principal: () => people.staff, call: "bookings", expected: "allowed" },
+  { who: "an editor", principal: () => people.editor, call: "bookings", expected: "forbidden" },
+  {
+    who: "a key with bookings",
+    principal: () => keyPrincipal(ids.workspace, ["bookings"]),
+    call: "customers",
+    expected: "allowed",
+  },
+  {
+    who: "a key with sites:write",
+    principal: () => keyPrincipal(ids.workspace, ["sites:write"]),
+    call: "customers",
+    expected: "forbidden",
+  },
+  { who: "an editor", principal: () => people.editor, call: "setup", expected: "allowed" },
+  { who: "staff", principal: () => people.staff, call: "setup", expected: "forbidden" },
+  {
+    who: "a key with bookings of another site",
+    principal: () => keyPrincipal(ids.workspace, ["bookings"], ids.other),
+    call: "bookings",
+    expected: "not_found",
+  },
+])("$who calling $call: $expected", async ({ principal, call, expected }) => {
+  const calls = {
+    bookings: () => listBookings(deps, principal(), ids.site, {}),
+    customers: () => listCustomers(deps, principal(), ids.site, {}),
+    setup: () => updateBookingSettings(deps, principal(), ids.site, { reminderHours: 24 }),
+  };
+  expect(await outcomeOf(calls[call as keyof typeof calls]())).toBe(expected);
+});
+
+it("gives a time to only one of two bookings made at once", async () => {
+  const startsAt = nextStart();
+  const outcomes = await Promise.all([
+    outcomeOf(book(people.staff, startsAt, "kari@example.com")),
+    outcomeOf(book(people.owner, startsAt, "ola@example.com")),
+  ]);
+  expect(outcomes.sort()).toEqual(["allowed", "slot_taken"]);
+});
+
+it("refuses a time that runs into another booking's buffer", async () => {
+  const first = new Date(nextStart());
+  hour++;
+  await book(people.staff, first.toISOString());
+  const inBuffer = new Date(first.getTime() + 40 * 60_000).toISOString();
+  expect(await outcomeOf(book(people.staff, inBuffer, "ola@example.com"))).toBe("slot_taken");
+});
+
+it.each([
+  { stored: null, booked: "+47 900 00 000", expected: "+47 900 00 000" },
+  { stored: "+47 911 11 111", booked: "+47 900 00 000", expected: "+47 911 11 111" },
+])(
+  "a booking from a known address keeps its customer, with phone $expected",
+  async ({ stored, booked, expected }) => {
+    const [known] = await db
+      .insert(customers)
+      .values({ siteId: ids.site, name: "Kari Nordmann", email: "kari@example.com", phone: stored })
+      .returning();
+    const booking = await createBooking(deps, people.staff, ids.site, {
+      serviceId: ids.service,
+      employeeId: ids.employee,
+      startsAt: nextStart(),
+      customer: { name: "K", email: "Kari@Example.com", phone: booked },
+    });
+    expect(booking.customer).toMatchObject({
+      id: known?.id,
+      name: "Kari Nordmann",
+      phone: expected,
+    });
+  },
+);
+
+it.each([
+  { from: "requested", to: "confirmed", expected: "allowed" },
+  { from: "requested", to: "declined", expected: "allowed" },
+  { from: "confirmed", to: "declined", expected: "conflict" },
+  { from: "cancelled", to: "confirmed", expected: "conflict" },
+  { from: "completed", to: "confirmed", expected: "allowed" },
+] as const)("a $from booking becoming $to: $expected", async ({ from, to, expected }) => {
+  const booking = await book(people.staff, nextStart());
+  await db.update(bookings).set({ status: from }).where(eq(bookings.id, booking.id));
+  expect(
+    await outcomeOf(updateBooking(deps, people.staff, ids.site, booking.id, { status: to })),
+  ).toBe(expected);
+});
+
+it("refuses to confirm a completed booking again once another holds its time", async () => {
+  const startsAt = nextStart();
+  const first = await book(people.staff, startsAt);
+  await updateBooking(deps, people.staff, ids.site, first.id, { status: "completed" });
+  await book(people.staff, startsAt, "ola@example.com");
+  expect(
+    await outcomeOf(updateBooking(deps, people.staff, ids.site, first.id, { status: "confirmed" })),
+  ).toBe("slot_taken");
+});
+
+it("tells the customer once that their booking is soon", async () => {
+  await db.delete(bookingSettings);
+  const startsAt = new Date(Date.UTC(2031, 0, 1, 9));
+  await book(people.staff, startsAt.toISOString());
+  mail.sent.length = 0;
+  const now = new Date(startsAt.getTime() - 2 * 3_600_000);
+
+  await sendBookingReminders(deps, now);
+  await sendBookingReminders(deps, now);
+
+  expect(mail.sent.map((m) => m.to)).toEqual(["kari@example.com"]);
+});
+
+it("tries a reminder again on the next run when its e-mail failed", async () => {
+  const startsAt = new Date(Date.UTC(2031, 1, 1, 9));
+  await book(people.staff, startsAt.toISOString(), "per@example.com");
+  const now = new Date(startsAt.getTime() - 2 * 3_600_000);
+  const failing = { send: async () => Promise.reject(new Error("421 try later")) };
+
+  await sendBookingReminders({ ...deps, mailer: failing }, now);
+  mail.sent.length = 0;
+  await sendBookingReminders(deps, now);
+
+  expect(mail.sent.map((m) => m.to)).toEqual(["per@example.com"]);
+});
+
+it("purges only customers nothing has touched within the retention period", async () => {
+  const now = new Date("2030-06-01T00:00:00Z");
+  const old = new Date("2027-01-01T00:00:00Z");
+  const seed = async (name: string) => {
+    const [row] = await db
+      .insert(customers)
+      .values({ siteId: ids.site, name, updatedAt: old, createdAt: old })
+      .returning();
+    if (!row) throw new Error("No customer");
+    return row.id;
+  };
+  const untouched = await seed("Untouched");
+  const booked = await seed("Booked lately");
+  const noted = await seed("Noted lately");
+  await db.insert(bookings).values({
+    siteId: ids.site,
+    customerId: booked,
+    serviceName: "Klipp",
+    employeeName: "Anna",
+    startsAt: new Date("2030-05-01T08:00:00Z"),
+    endsAt: new Date("2030-05-01T08:30:00Z"),
+    busyUntil: new Date("2030-05-01T08:30:00Z"),
+    status: "completed",
+    source: "studio",
+    createdBy: "test",
+    createdAt: old,
+    updatedAt: old,
+  });
+  await db.insert(customerNotes).values({
+    siteId: ids.site,
+    customerId: noted,
+    body: "Prefers mornings",
+    authorId: "test",
+    authorName: "Test",
+    createdAt: new Date("2030-05-01T08:00:00Z"),
+    updatedAt: new Date("2030-05-01T08:00:00Z"),
+  });
+  await db.update(customers).set({ updatedAt: old });
+
+  await purgeCustomers(db, { retentionDays: 730, now, actor: { kind: "system", name: "test" } });
+
+  const left = (await db.select({ id: customers.id }).from(customers)).map((c) => c.id);
+  expect(left.sort()).toEqual([booked, noted].sort());
+  expect(left).not.toContain(untouched);
+});

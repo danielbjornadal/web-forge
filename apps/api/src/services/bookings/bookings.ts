@@ -1,0 +1,596 @@
+import {
+  and,
+  asc,
+  type Booking,
+  type BookingEmployee,
+  type BookingService,
+  bookingEmployeeServices,
+  bookingEmployees,
+  bookingServices,
+  bookingStatuses,
+  bookings,
+  type Customer,
+  count,
+  customers,
+  eq,
+  gte,
+  inArray,
+  lt,
+  type Site,
+  type SQL,
+} from "@forge/db";
+import type { SiteSettings } from "@forge/schema";
+import { z } from "zod";
+import { authorizeSite } from "../../auth/authorize";
+import { actorLabel, type Principal } from "../../auth/principal";
+import { AppError } from "../../errors";
+import { recordAudit } from "../audit";
+import { type DbOrTx, isUuid } from "../db";
+import type { ServiceDeps } from "../deps";
+import { mailErrorCode } from "../forms/mailer";
+import {
+  type BookingSettingsView,
+  type BookingStatus,
+  type BookingView,
+  bookingView,
+  busyStatuses,
+  busyTimes,
+  employeeHours,
+  lockSiteBookings,
+  publishedOpeningHours,
+  readBookingSettings,
+} from "./common";
+import { type ContactDetails, customerForBooking } from "./customers";
+import {
+  type BookingMailFacts,
+  type CustomerMailKind,
+  customerMail,
+  type StaffMailKind,
+  staffMail,
+} from "./mail";
+import { type DaySlots, freeSlots, type SlotRules } from "./slots";
+import { addDays, daysBetween, osloInstant } from "./time";
+
+/**
+ * Bookings of a site as staff handle them: the calendar, booking for a customer, moving,
+ * confirming, declining, cancelling and marking them completed or no-show. Everything
+ * needs `bookings`.
+ */
+
+const bookingNotFound = () => new AppError("not_found", "Booking not found");
+
+/** The statuses a booking may change to from each status. */
+const transitions: Record<BookingStatus, readonly BookingStatus[]> = {
+  requested: ["confirmed", "declined", "cancelled"],
+  confirmed: ["cancelled", "completed", "no_show"],
+  completed: ["confirmed"],
+  no_show: ["confirmed"],
+  declined: [],
+  cancelled: [],
+};
+
+const contactOf = (c: Customer) => ({ id: c.id, name: c.name, email: c.email, phone: c.phone });
+
+const isoInstant = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
+
+export const listBookingsQuerySchema = z.strictObject({
+  from: isoInstant.optional(),
+  to: isoInstant.optional(),
+  status: z
+    .string()
+    .transform((v) => v.split(","))
+    .pipe(z.array(z.enum(bookingStatuses)))
+    .optional(),
+  employeeId: z.string().optional(),
+  customerId: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type ListBookingsQuery = z.input<typeof listBookingsQuerySchema>;
+
+/** Bookings starting from `from` until before `to`, earliest first. */
+export async function listBookings(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  query: ListBookingsQuery,
+): Promise<{ items: BookingView[]; total: number }> {
+  const q = listBookingsQuerySchema.parse(query);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  if ((q.employeeId && !isUuid(q.employeeId)) || (q.customerId && !isUuid(q.customerId)))
+    return { items: [], total: 0 };
+  const conditions: (SQL | undefined)[] = [
+    eq(bookings.siteId, site.id),
+    q.from && gte(bookings.startsAt, q.from),
+    q.to && lt(bookings.startsAt, q.to),
+    q.status && inArray(bookings.status, q.status),
+    q.employeeId ? eq(bookings.employeeId, q.employeeId) : undefined,
+    q.customerId ? eq(bookings.customerId, q.customerId) : undefined,
+  ];
+  const where = and(...conditions);
+  const rows = await deps.db
+    .select({ booking: bookings, customer: customers })
+    .from(bookings)
+    .innerJoin(customers, eq(customers.id, bookings.customerId))
+    .where(where)
+    .orderBy(asc(bookings.startsAt), asc(bookings.id))
+    .limit(q.limit)
+    .offset(q.offset);
+  const [total] = await deps.db.select({ n: count() }).from(bookings).where(where);
+  return {
+    items: rows.map((r) => bookingView(r.booking, contactOf(r.customer))),
+    total: total?.n ?? 0,
+  };
+}
+
+async function findBooking(db: DbOrTx, siteId: string, bookingId: string, lock = false) {
+  if (!isUuid(bookingId)) throw bookingNotFound();
+  const query = db
+    .select({ booking: bookings, customer: customers })
+    .from(bookings)
+    .innerJoin(customers, eq(customers.id, bookings.customerId))
+    .where(and(eq(bookings.id, bookingId), eq(bookings.siteId, siteId)))
+    .limit(1);
+  const [row] = lock ? await query.for("update", { of: bookings }) : await query;
+  if (!row) throw bookingNotFound();
+  return row;
+}
+
+export async function getBooking(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  bookingId: string,
+): Promise<BookingView> {
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  const { booking, customer } = await findBooking(deps.db, site.id, bookingId);
+  return bookingView(booking, contactOf(customer));
+}
+
+/** The service of the site, refused when there is none or, with `active`, when it is inactive. */
+export async function findService(
+  db: DbOrTx,
+  siteId: string,
+  serviceId: string,
+  active: boolean,
+): Promise<BookingService> {
+  const notFound = () => new AppError("not_found", "Service not found");
+  if (!isUuid(serviceId)) throw notFound();
+  const [row] = await db
+    .select()
+    .from(bookingServices)
+    .where(and(eq(bookingServices.id, serviceId), eq(bookingServices.siteId, siteId)))
+    .limit(1);
+  if (!row || (active && !row.active)) throw notFound();
+  return row;
+}
+
+/** The active employees of the site who do the service, in order, or the one asked for. */
+export async function employeesFor(
+  db: DbOrTx,
+  siteId: string,
+  serviceId: string,
+  employeeId?: string,
+): Promise<BookingEmployee[]> {
+  if (employeeId !== undefined && !isUuid(employeeId)) return [];
+  return db
+    .select({ employee: bookingEmployees })
+    .from(bookingEmployees)
+    .innerJoin(
+      bookingEmployeeServices,
+      and(
+        eq(bookingEmployeeServices.employeeId, bookingEmployees.id),
+        eq(bookingEmployeeServices.serviceId, serviceId),
+      ),
+    )
+    .where(
+      and(
+        eq(bookingEmployees.siteId, siteId),
+        eq(bookingEmployees.active, true),
+        employeeId ? eq(bookingEmployees.id, employeeId) : undefined,
+      ),
+    )
+    .orderBy(asc(bookingEmployees.position), asc(bookingEmployees.createdAt))
+    .then((rows) => rows.map((r) => r.employee));
+}
+
+/** The free times of the service with the employees, from `from` to `to` (ISO dates). */
+export async function slotsFor(
+  db: DbOrTx,
+  site: Site,
+  settings: BookingSettingsView,
+  service: BookingService,
+  employees: BookingEmployee[],
+  range: { from: string; to: string },
+  rules: SlotRules,
+  now: Date,
+  except?: string,
+): Promise<DaySlots[]> {
+  const openingHours = await publishedOpeningHours(db, site);
+  const busy = await busyTimes(
+    db,
+    site.id,
+    employees.map((e) => e.id),
+    osloInstant(range.from, 0),
+    osloInstant(addDays(range.to, 1), 0),
+    except,
+  );
+  return freeSlots({
+    ...rules,
+    service,
+    employees: employees.map((e) => ({
+      id: e.id,
+      hours: employeeHours(e, settings, openingHours),
+    })),
+    busy,
+    now,
+    ...range,
+  });
+}
+
+/** Staff book at any free time of the coming year, however soon. */
+const staffRules = (settings: BookingSettingsView): SlotRules => ({
+  intervalMinutes: settings.slotIntervalMinutes,
+  minNoticeMinutes: 0,
+  horizonDays: 366,
+});
+
+const MAX_SLOT_DAYS = 42;
+
+export const slotsQuerySchema = z
+  .strictObject({
+    serviceId: z.string(),
+    employeeId: z.string().optional(),
+    from: z.iso.date(),
+    to: z.iso.date(),
+  })
+  .refine((q) => q.from <= q.to && daysBetween(q.from, q.to) < MAX_SLOT_DAYS, {
+    message: `From must not be after to, and at most ${MAX_SLOT_DAYS} days apart`,
+    path: ["to"],
+  });
+
+export type SlotsQuery = z.input<typeof slotsQuerySchema>;
+
+/** The free times of a service for staff booking for a customer. */
+export async function bookingSlots(
+  deps: Pick<ServiceDeps, "db" | "clock">,
+  principal: Principal,
+  siteId: string,
+  query: SlotsQuery,
+): Promise<{ days: DaySlots[] }> {
+  const q = slotsQuerySchema.parse(query);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  const service = await findService(deps.db, site.id, q.serviceId, false);
+  const employees = await employeesFor(deps.db, site.id, service.id, q.employeeId);
+  const settings = await readBookingSettings(deps.db, site.id);
+  const days = await slotsFor(
+    deps.db,
+    site,
+    settings,
+    service,
+    employees,
+    q,
+    staffRules(settings),
+    deps.clock.now(),
+  );
+  return { days };
+}
+
+/** Throws `slot_taken` when a booking or time off overlaps the time the booking holds. */
+async function refuseOverlap(
+  tx: DbOrTx,
+  siteId: string,
+  employeeId: string,
+  startsAt: Date,
+  busyUntil: Date,
+  except?: string,
+) {
+  const busy = await busyTimes(tx, siteId, [employeeId], startsAt, busyUntil, except);
+  if (busy.length > 0) throw new AppError("slot_taken", "The time is no longer free");
+}
+
+const contactSchema = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  email: z.email().max(320).nullable().optional(),
+  phone: z.string().trim().max(50).nullable().optional(),
+});
+
+export const createBookingInputSchema = z
+  .strictObject({
+    serviceId: z.string(),
+    employeeId: z.string(),
+    startsAt: isoInstant,
+    customerId: z.string().optional(),
+    customer: contactSchema.optional(),
+    comment: z.string().trim().max(1000).nullable().optional(),
+    /** E-mail the customer a confirmation; default true. */
+    notify: z.boolean().optional(),
+  })
+  .refine((v) => (v.customerId === undefined) !== (v.customer === undefined), {
+    message: "Send either customerId or customer",
+    path: ["customer"],
+  });
+
+export type CreateBookingInput = z.input<typeof createBookingInputSchema>;
+
+export type NewBooking = {
+  service: BookingService;
+  employee: BookingEmployee;
+  startsAt: Date;
+  customer: Customer;
+  status: "requested" | "confirmed";
+  source: Booking["source"];
+  comment: string | null;
+  createdBy: string;
+};
+
+/** Stores a booking once the time is free; run under the site's booking lock. */
+export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBooking) {
+  const endsAt = new Date(input.startsAt.getTime() + input.service.durationMinutes * 60_000);
+  const busyUntil = new Date(endsAt.getTime() + input.service.bufferMinutes * 60_000);
+  await refuseOverlap(tx, siteId, input.employee.id, input.startsAt, busyUntil);
+  const [row] = await tx
+    .insert(bookings)
+    .values({
+      siteId,
+      customerId: input.customer.id,
+      serviceId: input.service.id,
+      employeeId: input.employee.id,
+      serviceName: input.service.name,
+      employeeName: input.employee.name,
+      startsAt: input.startsAt,
+      endsAt,
+      busyUntil,
+      status: input.status,
+      source: input.source,
+      comment: input.comment,
+      createdBy: input.createdBy,
+    })
+    .returning();
+  if (!row) throw new Error("Insert returned no row");
+  return row;
+}
+
+/** A booking staff make for a customer: confirmed at once, at a free time of the employee. */
+export async function createBooking(
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger">,
+  principal: Principal,
+  siteId: string,
+  input: CreateBookingInput,
+): Promise<BookingView> {
+  const data = createBookingInputSchema.parse(input);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  const { booking, customer } = await deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
+    const service = await findService(tx, site.id, data.serviceId, false);
+    const [employee] = await employeesFor(tx, site.id, service.id, data.employeeId);
+    if (!employee)
+      throw new AppError("validation_failed", "The employee does not do this service", [
+        { path: ["employeeId"], message: "The employee does not do this service" },
+      ]);
+    const customer = data.customerId
+      ? await customerById(tx, site.id, data.customerId)
+      : await customerForBooking(tx, site.id, data.customer as ContactDetails);
+    const booking = await insertBooking(tx, site.id, {
+      service,
+      employee,
+      startsAt: data.startsAt,
+      customer,
+      status: "confirmed",
+      source: "studio",
+      comment: data.comment ?? null,
+      createdBy: actorLabel(principal),
+    });
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking.create",
+      details: { bookingId: booking.id, customerId: customer.id },
+    });
+    return { booking, customer };
+  });
+  await sendBookingMails(deps, site, booking, customer, {
+    customer: data.notify === false ? undefined : "confirmed",
+    employee: "new",
+    actor: principal,
+  });
+  return bookingView(booking, contactOf(customer));
+}
+
+async function customerById(tx: DbOrTx, siteId: string, customerId: string): Promise<Customer> {
+  const notFound = () => new AppError("not_found", "Customer not found");
+  if (!isUuid(customerId)) throw notFound();
+  const [row] = await tx
+    .select()
+    .from(customers)
+    .where(and(eq(customers.id, customerId), eq(customers.siteId, siteId)))
+    .limit(1);
+  if (!row) throw notFound();
+  return row;
+}
+
+export const updateBookingInputSchema = z
+  .strictObject({
+    status: z.enum(bookingStatuses).optional(),
+    startsAt: isoInstant.optional(),
+    employeeId: z.string().optional(),
+    /** E-mail the customer about the change; default true. */
+    notify: z.boolean().optional(),
+  })
+  .refine((v) => v.status !== undefined || v.startsAt !== undefined || v.employeeId !== undefined, {
+    message: "Send a status, a start or an employee",
+  });
+
+export type UpdateBookingInput = z.input<typeof updateBookingInputSchema>;
+
+const customerKindFor: Partial<Record<BookingStatus, CustomerMailKind>> = {
+  confirmed: "confirmed",
+  declined: "declined",
+  cancelled: "cancelled",
+};
+
+/** Changes a booking's status, or moves it to another start or employee. */
+export async function updateBooking(
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger">,
+  principal: Principal,
+  siteId: string,
+  bookingId: string,
+  input: UpdateBookingInput,
+): Promise<BookingView> {
+  const data = updateBookingInputSchema.parse(input);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  const result = await deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
+    const { booking, customer } = await findBooking(tx, site.id, bookingId, true);
+    const moving = data.startsAt !== undefined || data.employeeId !== undefined;
+    const status = data.status ?? booking.status;
+    if (status !== booking.status && !transitions[booking.status].includes(status))
+      throw new AppError("conflict", `A ${booking.status} booking cannot become ${status}`, {
+        reason: "status",
+        from: booking.status,
+        to: status,
+      });
+    let changes: Partial<Booking> = { status };
+    const holds = (s: BookingStatus) => (busyStatuses as readonly string[]).includes(s);
+    if (!moving && holds(status) && !holds(booking.status) && booking.employeeId)
+      await refuseOverlap(
+        tx,
+        site.id,
+        booking.employeeId,
+        booking.startsAt,
+        booking.busyUntil,
+        booking.id,
+      );
+    if (moving) {
+      if (status !== "requested" && status !== "confirmed")
+        throw new AppError("conflict", `A ${status} booking cannot be moved`, {
+          reason: "status",
+          from: booking.status,
+          to: status,
+        });
+      if (!booking.serviceId)
+        throw new AppError("conflict", "The service no longer exists", {
+          reason: "service_gone",
+        });
+      const [employee] = await employeesFor(
+        tx,
+        site.id,
+        booking.serviceId,
+        data.employeeId ?? booking.employeeId ?? undefined,
+      );
+      if (!employee)
+        throw new AppError("validation_failed", "The employee does not do this service", [
+          { path: ["employeeId"], message: "The employee does not do this service" },
+        ]);
+      const startsAt = data.startsAt ?? booking.startsAt;
+      const length = booking.endsAt.getTime() - booking.startsAt.getTime();
+      const hold = booking.busyUntil.getTime() - booking.startsAt.getTime();
+      const busyUntil = new Date(startsAt.getTime() + hold);
+      await refuseOverlap(tx, site.id, employee.id, startsAt, busyUntil, booking.id);
+      changes = {
+        ...changes,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + length),
+        busyUntil,
+        employeeId: employee.id,
+        employeeName: employee.name,
+        reminderSentAt: null,
+      };
+    }
+    const [row] = await tx
+      .update(bookings)
+      .set(changes)
+      .where(eq(bookings.id, booking.id))
+      .returning();
+    if (!row) throw bookingNotFound();
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: moving ? "booking.move" : "booking.update_status",
+      details: {
+        bookingId: booking.id,
+        ...(status !== booking.status && { from: booking.status, to: status }),
+        ...(moving && { employeeChanged: row.employeeId !== booking.employeeId }),
+      },
+    });
+    return { before: booking, booking: row, customer };
+  });
+  const { before, booking, customer } = result;
+  const statusChanged = booking.status !== before.status;
+  const moved =
+    booking.startsAt.getTime() !== before.startsAt.getTime() ||
+    booking.employeeId !== before.employeeId;
+  const customerKind = statusChanged
+    ? customerKindFor[booking.status]
+    : moved
+      ? "moved"
+      : undefined;
+  const employeeKind: StaffMailKind | undefined =
+    statusChanged && (booking.status === "cancelled" || booking.status === "declined")
+      ? "cancelled"
+      : moved
+        ? "moved"
+        : undefined;
+  await sendBookingMails(deps, site, booking, customer, {
+    customer: data.notify === false ? undefined : customerKind,
+    employee: employeeKind,
+    actor: principal,
+  });
+  return bookingView(booking, contactOf(customer));
+}
+
+/** The facts every e-mail about a booking states, from the site's settings and the booking. */
+export function mailFacts(site: Site, booking: Booking, customer: Customer): BookingMailFacts {
+  const settings: SiteSettings = site.settings;
+  return {
+    siteName: settings.business?.name || settings.name,
+    locale: settings.locale,
+    serviceName: booking.serviceName,
+    employeeName: booking.employeeName,
+    startsAt: booking.startsAt,
+    customerName: customer.name,
+    business: {
+      ...(settings.business?.phone && { phone: settings.business.phone }),
+      ...(settings.business?.email && { email: settings.business.email }),
+    },
+  };
+}
+
+/**
+ * Sends the customer and the employee their e-mail about the booking, when the site is
+ * claimed and they have an address. An employee is not told about their own change. A
+ * failed e-mail is logged with the booking's id and does not undo the change.
+ */
+export async function sendBookingMails(
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger">,
+  site: Site,
+  booking: Booking,
+  customer: Customer,
+  kinds: { customer?: CustomerMailKind; employee?: StaffMailKind; actor?: Principal },
+  facts: BookingMailFacts = mailFacts(site, booking, customer),
+): Promise<void> {
+  if (site.status !== "claimed") return;
+  const messages = [];
+  if (kinds.customer && customer.email)
+    messages.push(customerMail(kinds.customer, customer.email, facts));
+  if (kinds.employee && booking.employeeId) {
+    const [employee] = await deps.db
+      .select({ email: bookingEmployees.email })
+      .from(bookingEmployees)
+      .where(eq(bookingEmployees.id, booking.employeeId))
+      .limit(1);
+    const actorEmail = kinds.actor?.kind === "user" ? kinds.actor.email.toLowerCase() : null;
+    if (employee?.email && employee.email !== actorEmail)
+      messages.push(staffMail(kinds.employee, employee.email, facts));
+  }
+  for (const mail of messages)
+    await deps.mailer.send(mail).catch((error: unknown) => {
+      deps.logger.warn(
+        { siteId: site.id, bookingId: booking.id, code: mailErrorCode(error) },
+        "Booking e-mail failed",
+      );
+    });
+}

@@ -2,6 +2,7 @@ import {
   type FieldsDescriptor,
   type MediaVariant,
   mediaKinds,
+  type OpeningHours,
   type PageDoc,
   type SiteDocument,
   type SiteSettings,
@@ -67,6 +68,18 @@ export const domainStatuses = ["pending", "active", "failed"] as const;
 export const submissionStatuses = ["new", "read", "spam"] as const;
 /** `pending` until the e-mail to the site is tried; `skipped` when the site has no address to send to. */
 export const submissionMailStatuses = ["pending", "sent", "failed", "skipped"] as const;
+/** `automatic` bookings are confirmed at once; `manual` ones wait as `requested` for the business. */
+export const bookingConfirmations = ["automatic", "manual"] as const;
+/** `requested` and `confirmed` bookings hold their time; the others free it. */
+export const bookingStatuses = [
+  "requested",
+  "confirmed",
+  "declined",
+  "cancelled",
+  "completed",
+  "no_show",
+] as const;
+export const bookingSources = ["website", "studio"] as const;
 
 /** An operator of agents. Sites and API keys belong to a workspace. */
 export const workspaces = pgTable("workspaces", {
@@ -142,8 +155,6 @@ export const siteMembers = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     /** In the order of `memberRoles`, each once. */
     roles: text("roles", { enum: memberRoles }).array().notNull(),
-    /** Read only by API versions that predate `roles`, during their rollout; nothing sets it. */
-    role: text("role"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -436,8 +447,6 @@ export const siteInvites = pgTable(
     email: text("email").notNull(),
     /** The roles accepting gives, in the order of `memberRoles`, each once. */
     roles: text("roles", { enum: memberRoles }).array().notNull(),
-    /** Read only by API versions that predate `roles`, during their rollout; nothing sets it. */
-    role: text("role"),
     /** Hex SHA-256 of the token in the link. */
     tokenHash: text("token_hash").notNull().unique(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -455,6 +464,197 @@ export const siteInvites = pgTable(
       .where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
     someOf("site_invites_roles_check", t.roles, memberRoles),
     check("site_invites_email_lowercase", sql`${t.email} = lower(${t.email})`),
+  ],
+);
+
+/** How a site takes bookings. A site without a row takes none. */
+export const bookingSettings = pgTable("booking_settings", {
+  siteId: uuid("site_id")
+    .primaryKey()
+    .references((): AnyPgColumn => sites.id, { onDelete: "cascade" }),
+  /** Visitors can book on the site once it is claimed and this is on. */
+  enabled: boolean("enabled").notNull().default(false),
+  /** Minutes between the start times offered. */
+  slotIntervalMinutes: integer("slot_interval_minutes").notNull().default(15),
+  /** How long before its start a time can still be booked. */
+  minNoticeMinutes: integer("min_notice_minutes").notNull().default(120),
+  /** How many days ahead times are offered. */
+  horizonDays: integer("horizon_days").notNull().default(60),
+  /** Until how many hours before its start a customer may cancel with the link in their e-mail. */
+  cancelNoticeHours: integer("cancel_notice_hours").notNull().default(24),
+  /** Hours before its start a confirmed booking's reminder goes out; 0 sends none. */
+  reminderHours: integer("reminder_hours").notNull().default(24),
+  /** Where new bookings and cancellations are announced; null uses the business e-mail. */
+  notifyEmail: text("notify_email"),
+  /** When the business takes bookings, in Norwegian time; null uses the published opening hours. */
+  hours: jsonb("hours").$type<OpeningHours>(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Something a customer can book, such as a haircut of 30 minutes. */
+export const bookingServices = pgTable(
+  "booking_services",
+  {
+    id: id(),
+    siteId: siteId(),
+    name: text("name").notNull(),
+    description: text("description"),
+    durationMinutes: integer("duration_minutes").notNull(),
+    /** Time after the service during which the employee takes no other booking. */
+    bufferMinutes: integer("buffer_minutes").notNull().default(0),
+    /** Free text, as on a price list: `kr 450`, `fra kr 300`. */
+    price: text("price"),
+    confirmation: text("confirmation", { enum: bookingConfirmations })
+      .notNull()
+      .default("automatic"),
+    active: boolean("active").notNull().default(true),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("booking_services_site_idx").on(t.siteId, t.position),
+    oneOf("booking_services_confirmation_check", t.confirmation, bookingConfirmations),
+  ],
+);
+
+/** A person customers book: with their own hours, or the business's, and the services they do. */
+export const bookingEmployees = pgTable(
+  "booking_employees",
+  {
+    id: id(),
+    siteId: siteId(),
+    name: text("name").notNull(),
+    title: text("title"),
+    /** Where the employee's bookings are announced; matched to a member's sign-in address. */
+    email: text("email"),
+    /** Null uses the site's booking hours. */
+    hours: jsonb("hours").$type<OpeningHours>(),
+    active: boolean("active").notNull().default(true),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("booking_employees_site_idx").on(t.siteId, t.position)],
+);
+
+export const bookingEmployeeServices = pgTable(
+  "booking_employee_services",
+  {
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => bookingEmployees.id, { onDelete: "cascade" }),
+    serviceId: uuid("service_id")
+      .notNull()
+      .references(() => bookingServices.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.employeeId, t.serviceId] }),
+    index("booking_employee_services_service_idx").on(t.serviceId),
+  ],
+);
+
+/** Time off: of one employee, or of the whole business when `employee_id` is null. */
+export const bookingBlocks = pgTable(
+  "booking_blocks",
+  {
+    id: id(),
+    siteId: siteId(),
+    employeeId: uuid("employee_id").references(() => bookingEmployees.id, {
+      onDelete: "cascade",
+    }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    note: text("note"),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("booking_blocks_site_starts_idx").on(t.siteId, t.startsAt),
+    check("booking_blocks_order", sql`${t.startsAt} < ${t.endsAt}`),
+  ],
+);
+
+/** A customer of the business: created from their first booking or by staff. */
+export const customers = pgTable(
+  "customers",
+  {
+    id: id(),
+    siteId: siteId(),
+    name: text("name").notNull(),
+    /** Lowercase; bookings with the same address belong to the customer. */
+    email: text("email"),
+    phone: text("phone"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("customers_site_name_idx").on(t.siteId, t.name),
+    uniqueIndex("customers_site_email_unique")
+      .on(t.siteId, t.email)
+      .where(sql`${t.email} is not null`),
+    check("customers_email_lowercase", sql`${t.email} = lower(${t.email})`),
+  ],
+);
+
+/** What staff write down about a customer; only people of the business read it. */
+export const customerNotes = pgTable(
+  "customer_notes",
+  {
+    id: id(),
+    siteId: siteId(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customers.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    /** `user:<id>`, `api_key:<id>` or `system:<name>`. */
+    authorId: text("author_id").notNull(),
+    authorName: text("author_name").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("customer_notes_customer_idx").on(t.customerId, t.createdAt)],
+);
+
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: id(),
+    siteId: siteId(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customers.id, { onDelete: "cascade" }),
+    serviceId: uuid("service_id").references(() => bookingServices.id, { onDelete: "set null" }),
+    employeeId: uuid("employee_id").references(() => bookingEmployees.id, {
+      onDelete: "set null",
+    }),
+    /** The service's and employee's names when booked, kept when they change or go. */
+    serviceName: text("service_name").notNull(),
+    employeeName: text("employee_name").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    /** The end and the service's buffer: until then the employee takes no other booking. */
+    busyUntil: timestamp("busy_until", { withTimezone: true }).notNull(),
+    status: text("status", { enum: bookingStatuses }).notNull(),
+    source: text("source", { enum: bookingSources }).notNull(),
+    /** What the customer wrote when booking. */
+    comment: text("comment"),
+    reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("bookings_site_starts_idx").on(t.siteId, t.startsAt),
+    index("bookings_employee_starts_idx").on(t.employeeId, t.startsAt),
+    index("bookings_customer_idx").on(t.customerId, t.startsAt),
+    /** Reminders look for confirmed bookings starting soon. */
+    index("bookings_status_starts_idx").on(t.status, t.startsAt),
+    oneOf("bookings_status_check", t.status, bookingStatuses),
+    oneOf("bookings_source_check", t.source, bookingSources),
+    check("bookings_order", sql`${t.startsAt} < ${t.endsAt} and ${t.endsAt} <= ${t.busyUntil}`),
   ],
 );
 
@@ -476,3 +676,10 @@ export type FormSubmission = typeof formSubmissions.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type ClaimLink = typeof claimLinks.$inferSelect;
 export type SiteInvite = typeof siteInvites.$inferSelect;
+export type BookingSettingsRow = typeof bookingSettings.$inferSelect;
+export type BookingService = typeof bookingServices.$inferSelect;
+export type BookingEmployee = typeof bookingEmployees.$inferSelect;
+export type BookingBlock = typeof bookingBlocks.$inferSelect;
+export type Customer = typeof customers.$inferSelect;
+export type CustomerNote = typeof customerNotes.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;

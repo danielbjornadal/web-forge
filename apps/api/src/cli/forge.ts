@@ -13,10 +13,12 @@ import {
 import { type Actor, type Scope, scopes } from "../auth/principal";
 import { loadCloudflareConfig } from "../config";
 import { AppError } from "../errors";
+import { purgeCustomers, sendBookingReminders } from "../services/bookings/jobs";
 import { createClaimLink } from "../services/claims";
 import { cloudflareCustomHostnames } from "../services/cloudflare";
 import { systemClock } from "../services/deps";
 import { dnsTxtResolver, refreshDomainsExclusively } from "../services/domains";
+import { smtpMailer } from "../services/forms/mailer";
 import { purgeFormSubmissions } from "../services/forms/retention";
 
 const usage = `Usage: npm run forge -w @forge/api -- <command>
@@ -28,6 +30,8 @@ Commands:
   revoke-key <id>
   create-claim-link --site <siteId> [--email <address>] [--ttl-days <1-30>]
   purge-form-submissions
+  purge-customers
+  send-booking-reminders
   refresh-domains
 
 Scopes: ${scopes.join(", ")}`;
@@ -40,6 +44,15 @@ const studioSchema = z.object({
 
 const retentionSchema = z.object({
   FORMS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
+});
+
+const customerRetentionSchema = z.object({
+  BOOKINGS_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
+});
+
+const mailSchema = z.object({
+  SMTP_URL: z.url({ protocol: /^smtps?$/ }),
+  MAIL_FROM: z.string().min(1).max(200),
 });
 
 class UsageError extends Error {}
@@ -138,6 +151,32 @@ async function main(argv: string[]): Promise<void> {
           actor,
         });
         console.log(JSON.stringify({ ...result, retentionDays: FORMS_RETENTION_DAYS }, null, 2));
+        return;
+      }
+      case "purge-customers": {
+        const { BOOKINGS_RETENTION_DAYS } = loadConfigOrExit(() =>
+          loadConfig(customerRetentionSchema),
+        );
+        const result = await purgeCustomers(db, {
+          retentionDays: BOOKINGS_RETENTION_DAYS,
+          now: systemClock.now(),
+          actor,
+        });
+        console.log(JSON.stringify({ ...result, retentionDays: BOOKINGS_RETENTION_DAYS }, null, 2));
+        return;
+      }
+      case "send-booking-reminders": {
+        const { SMTP_URL, MAIL_FROM } = loadConfigOrExit(() => loadConfig(mailSchema));
+        const mailer = smtpMailer(SMTP_URL, MAIL_FROM);
+        try {
+          const result = await sendBookingReminders(
+            { db, mailer, logger: pino({ level: "warn" }, pino.destination(2)) },
+            systemClock.now(),
+          );
+          console.log(JSON.stringify(result, null, 2));
+        } finally {
+          mailer.close();
+        }
         return;
       }
       case "refresh-domains": {

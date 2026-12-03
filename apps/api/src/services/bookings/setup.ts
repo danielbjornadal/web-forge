@@ -1,0 +1,439 @@
+import {
+  and,
+  asc,
+  type BookingEmployee,
+  type BookingService,
+  bookingEmployeeServices,
+  bookingEmployees,
+  bookingServices,
+  bookingSettings,
+  bookings,
+  count,
+  eq,
+  gt,
+  inArray,
+  max,
+} from "@forge/db";
+import { openingHoursSchema } from "@forge/schema";
+import { z } from "zod";
+import { authorizeSite } from "../../auth/authorize";
+import type { Principal } from "../../auth/principal";
+import { AppError } from "../../errors";
+import { recordAudit } from "../audit";
+import { type DbOrTx, isUuid } from "../db";
+import type { ServiceDeps } from "../deps";
+import { type BookingSettingsView, busyStatuses, readBookingSettings } from "./common";
+
+/**
+ * Booking setup of a site: the rules, the services customers book and the employees who
+ * do them. Anyone who may read the site reads it; changing it needs `bookings_setup`.
+ */
+
+export type ServiceView = {
+  id: string;
+  name: string;
+  description: string | null;
+  durationMinutes: number;
+  bufferMinutes: number;
+  price: string | null;
+  confirmation: BookingService["confirmation"];
+  active: boolean;
+  position: number;
+};
+
+export type EmployeeView = {
+  id: string;
+  name: string;
+  title: string | null;
+  email: string | null;
+  hours: BookingEmployee["hours"];
+  active: boolean;
+  position: number;
+  serviceIds: string[];
+};
+
+export type BookingSetup = {
+  settings: BookingSettingsView;
+  services: ServiceView[];
+  employees: EmployeeView[];
+};
+
+function serviceView(row: BookingService): ServiceView {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    durationMinutes: row.durationMinutes,
+    bufferMinutes: row.bufferMinutes,
+    price: row.price,
+    confirmation: row.confirmation,
+    active: row.active,
+    position: row.position,
+  };
+}
+
+function employeeView(row: BookingEmployee, serviceIds: string[]): EmployeeView {
+  return {
+    id: row.id,
+    name: row.name,
+    title: row.title,
+    email: row.email,
+    hours: row.hours,
+    active: row.active,
+    position: row.position,
+    serviceIds,
+  };
+}
+
+/** The site's services and employees in order, with the services of each employee. */
+export async function loadSetup(db: DbOrTx, siteId: string): Promise<BookingSetup> {
+  const services = await db
+    .select()
+    .from(bookingServices)
+    .where(eq(bookingServices.siteId, siteId))
+    .orderBy(asc(bookingServices.position), asc(bookingServices.createdAt));
+  const employees = await db
+    .select()
+    .from(bookingEmployees)
+    .where(eq(bookingEmployees.siteId, siteId))
+    .orderBy(asc(bookingEmployees.position), asc(bookingEmployees.createdAt));
+  const links =
+    employees.length === 0
+      ? []
+      : await db
+          .select()
+          .from(bookingEmployeeServices)
+          .where(
+            inArray(
+              bookingEmployeeServices.employeeId,
+              employees.map((e) => e.id),
+            ),
+          );
+  const order = new Map(services.map((s, i) => [s.id, i]));
+  const servicesOf = (employeeId: string) =>
+    links
+      .filter((l) => l.employeeId === employeeId)
+      .map((l) => l.serviceId)
+      .sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  return {
+    settings: await readBookingSettings(db, siteId),
+    services: services.map(serviceView),
+    employees: employees.map((e) => employeeView(e, servicesOf(e.id))),
+  };
+}
+
+export async function getBookingSetup(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<BookingSetup> {
+  const site = await authorizeSite(deps.db, principal, siteId, "read");
+  return loadSetup(deps.db, site.id);
+}
+
+const nullableText = (maxLength: number) => z.string().trim().max(maxLength).nullable();
+
+export const updateBookingSettingsInputSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  slotIntervalMinutes: z.number().int().min(5).max(240).optional(),
+  minNoticeMinutes: z.number().int().min(0).max(43_200).optional(),
+  horizonDays: z.number().int().min(1).max(365).optional(),
+  cancelNoticeHours: z.number().int().min(0).max(720).optional(),
+  reminderHours: z.number().int().min(0).max(168).optional(),
+  notifyEmail: z.email().max(254).nullable().optional(),
+  hours: openingHoursSchema.nullable().optional(),
+});
+
+export type UpdateBookingSettingsInput = z.input<typeof updateBookingSettingsInputSchema>;
+
+/** Changes the fields sent; `null` clears `notifyEmail` and `hours`. */
+export async function updateBookingSettings(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  input: UpdateBookingSettingsInput,
+): Promise<BookingSettingsView> {
+  const data = updateBookingSettingsInputSchema.parse(input);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  return deps.db.transaction(async (tx) => {
+    await tx
+      .insert(bookingSettings)
+      .values({ siteId: site.id, ...data })
+      .onConflictDoUpdate({
+        target: bookingSettings.siteId,
+        set: { ...data, updatedAt: new Date() },
+      });
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_settings.update",
+      details: { fields: Object.keys(data) },
+    });
+    return readBookingSettings(tx, site.id);
+  });
+}
+
+export const serviceInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  description: nullableText(500).optional(),
+  durationMinutes: z.number().int().min(5).max(720),
+  bufferMinutes: z.number().int().min(0).max(240).optional(),
+  price: nullableText(40).optional(),
+  confirmation: z.enum(["automatic", "manual"]).optional(),
+  active: z.boolean().optional(),
+  position: z.number().int().min(0).max(10_000).optional(),
+});
+
+export type ServiceInput = z.input<typeof serviceInputSchema>;
+
+const serviceNotFound = () => new AppError("not_found", "Service not found");
+const employeeNotFound = () => new AppError("not_found", "Employee not found");
+
+/** The next position after the last of `table` on the site. */
+async function nextPosition(
+  tx: DbOrTx,
+  table: typeof bookingServices | typeof bookingEmployees,
+  siteId: string,
+) {
+  const [row] = await tx
+    .select({ last: max(table.position) })
+    .from(table)
+    .where(eq(table.siteId, siteId));
+  return row?.last === null || row?.last === undefined ? 0 : row.last + 1;
+}
+
+export async function createService(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  input: ServiceInput,
+): Promise<ServiceView> {
+  const data = serviceInputSchema.parse(input);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  return deps.db.transaction(async (tx) => {
+    const position = data.position ?? (await nextPosition(tx, bookingServices, site.id));
+    const [row] = await tx
+      .insert(bookingServices)
+      .values({ ...data, siteId: site.id, position })
+      .returning();
+    if (!row) throw new Error("Insert returned no row");
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_service.create",
+      details: { serviceId: row.id },
+    });
+    return serviceView(row);
+  });
+}
+
+export async function updateService(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  serviceId: string,
+  input: Partial<ServiceInput>,
+): Promise<ServiceView> {
+  const data = serviceInputSchema.partial().parse(input);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  if (!isUuid(serviceId)) throw serviceNotFound();
+  return deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(bookingServices)
+      .set(data)
+      .where(and(eq(bookingServices.id, serviceId), eq(bookingServices.siteId, site.id)))
+      .returning();
+    if (!row) throw serviceNotFound();
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_service.update",
+      details: { serviceId, fields: Object.keys(data) },
+    });
+    return serviceView(row);
+  });
+}
+
+/** Refuses to delete what upcoming bookings still hold; deactivating keeps it off the site. */
+async function refuseUpcoming(
+  tx: DbOrTx,
+  column: typeof bookings.serviceId | typeof bookings.employeeId,
+  id: string,
+  now: Date,
+) {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(bookings)
+    .where(
+      and(eq(column, id), inArray(bookings.status, [...busyStatuses]), gt(bookings.startsAt, now)),
+    );
+  if ((row?.n ?? 0) > 0)
+    throw new AppError("conflict", "Upcoming bookings use it; deactivate it instead", {
+      reason: "has_bookings",
+      bookings: row?.n,
+    });
+}
+
+export async function deleteService(
+  deps: Pick<ServiceDeps, "db" | "clock">,
+  principal: Principal,
+  siteId: string,
+  serviceId: string,
+): Promise<void> {
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  if (!isUuid(serviceId)) throw serviceNotFound();
+  await deps.db.transaction(async (tx) => {
+    await refuseUpcoming(tx, bookings.serviceId, serviceId, deps.clock.now());
+    const [row] = await tx
+      .delete(bookingServices)
+      .where(and(eq(bookingServices.id, serviceId), eq(bookingServices.siteId, site.id)))
+      .returning({ id: bookingServices.id });
+    if (!row) throw serviceNotFound();
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_service.delete",
+      details: { serviceId },
+    });
+  });
+}
+
+export const employeeInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  title: nullableText(120).optional(),
+  email: z.email().max(254).nullable().optional(),
+  hours: openingHoursSchema.nullable().optional(),
+  active: z.boolean().optional(),
+  position: z.number().int().min(0).max(10_000).optional(),
+  serviceIds: z.array(z.string()).max(200).optional(),
+});
+
+export type EmployeeInput = z.input<typeof employeeInputSchema>;
+
+/** Replaces the employee's services; every id must be a service of the site. */
+async function setEmployeeServices(
+  tx: DbOrTx,
+  siteId: string,
+  employeeId: string,
+  serviceIds: string[],
+): Promise<string[]> {
+  const ids = [...new Set(serviceIds)];
+  const known =
+    ids.length === 0 || !ids.every(isUuid)
+      ? []
+      : await tx
+          .select({ id: bookingServices.id })
+          .from(bookingServices)
+          .where(and(eq(bookingServices.siteId, siteId), inArray(bookingServices.id, ids)));
+  const unknown = ids.filter((id) => !known.some((k) => k.id === id));
+  if (unknown.length > 0)
+    throw new AppError(
+      "validation_failed",
+      "No such service",
+      unknown.map((id) => ({ path: ["serviceIds", ids.indexOf(id)], message: "No such service" })),
+    );
+  await tx
+    .delete(bookingEmployeeServices)
+    .where(eq(bookingEmployeeServices.employeeId, employeeId));
+  if (ids.length > 0)
+    await tx
+      .insert(bookingEmployeeServices)
+      .values(ids.map((serviceId) => ({ employeeId, serviceId })));
+  return ids;
+}
+
+async function servicesOf(tx: DbOrTx, employeeId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: bookingEmployeeServices.serviceId })
+    .from(bookingEmployeeServices)
+    .where(eq(bookingEmployeeServices.employeeId, employeeId));
+  return rows.map((r) => r.id);
+}
+
+export async function createEmployee(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  input: EmployeeInput,
+): Promise<EmployeeView> {
+  const { serviceIds = [], email, ...data } = employeeInputSchema.parse(input);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  return deps.db.transaction(async (tx) => {
+    const position = data.position ?? (await nextPosition(tx, bookingEmployees, site.id));
+    const [row] = await tx
+      .insert(bookingEmployees)
+      .values({ ...data, email: email?.toLowerCase() ?? null, siteId: site.id, position })
+      .returning();
+    if (!row) throw new Error("Insert returned no row");
+    const ids = await setEmployeeServices(tx, site.id, row.id, serviceIds);
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_employee.create",
+      details: { employeeId: row.id },
+    });
+    return employeeView(row, ids);
+  });
+}
+
+export async function updateEmployee(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+  employeeId: string,
+  input: Partial<EmployeeInput>,
+): Promise<EmployeeView> {
+  const { serviceIds, email, ...data } = employeeInputSchema.partial().parse(input);
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  if (!isUuid(employeeId)) throw employeeNotFound();
+  return deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(bookingEmployees)
+      .set({ ...data, ...(email !== undefined && { email: email?.toLowerCase() ?? null }) })
+      .where(and(eq(bookingEmployees.id, employeeId), eq(bookingEmployees.siteId, site.id)))
+      .returning();
+    if (!row) throw employeeNotFound();
+    const ids =
+      serviceIds === undefined
+        ? await servicesOf(tx, row.id)
+        : await setEmployeeServices(tx, site.id, row.id, serviceIds);
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_employee.update",
+      details: { employeeId, fields: Object.keys(input) },
+    });
+    return employeeView(row, ids);
+  });
+}
+
+export async function deleteEmployee(
+  deps: Pick<ServiceDeps, "db" | "clock">,
+  principal: Principal,
+  siteId: string,
+  employeeId: string,
+): Promise<void> {
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  if (!isUuid(employeeId)) throw employeeNotFound();
+  await deps.db.transaction(async (tx) => {
+    await refuseUpcoming(tx, bookings.employeeId, employeeId, deps.clock.now());
+    const [row] = await tx
+      .delete(bookingEmployees)
+      .where(and(eq(bookingEmployees.id, employeeId), eq(bookingEmployees.siteId, site.id)))
+      .returning({ id: bookingEmployees.id });
+    if (!row) throw employeeNotFound();
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_employee.delete",
+      details: { employeeId },
+    });
+  });
+}

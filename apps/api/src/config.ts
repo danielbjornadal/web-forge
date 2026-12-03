@@ -201,6 +201,7 @@ const schema = z
     FORMS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
     FORMS_RATE_LIMIT_PER_IP: z.coerce.number().int().min(1).default(5),
     FORMS_RATE_LIMIT_PER_SITE: z.coerce.number().int().min(1).default(100),
+    BOOKINGS_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
     SMTP_URL: z.url({ protocol: /^smtps?$/ }),
     MAIL_FROM: z
       .string()
@@ -338,6 +339,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
       mailFrom: c.MAIL_FROM,
       turnstileSecretKey: c.TURNSTILE_SECRET_KEY ?? null,
     },
+    bookings: { retentionDays: c.BOOKINGS_RETENTION_DAYS },
     media: {
       maxBytes: {
         image: c.MEDIA_MAX_IMAGE_BYTES,

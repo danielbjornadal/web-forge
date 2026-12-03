@@ -1,0 +1,217 @@
+import type { SiteLocale } from "@forge/schema";
+import type { MailMessage } from "../forms/mailer";
+import { bookingZone } from "./time";
+
+/** What a customer is told about their booking. */
+export type CustomerMailKind =
+  | "requested"
+  | "confirmed"
+  | "declined"
+  | "cancelled"
+  | "moved"
+  | "reminder";
+
+/** What an employee or the business is told about a booking. */
+export type StaffMailKind = "new" | "cancelled" | "moved";
+
+export type BookingMailFacts = {
+  siteName: string;
+  locale: SiteLocale;
+  serviceName: string;
+  employeeName: string;
+  startsAt: Date;
+  customerName: string;
+  /** How the customer reaches the business: its phone and e-mail, when the site has them. */
+  business: { phone?: string; email?: string };
+  /** Where the customer sees and cancels the booking, when they can. */
+  manageUrl?: string;
+};
+
+const texts = {
+  nb: {
+    customerSubject: {
+      requested: (site: string) => `Vi har fått bestillingen din – ${site}`,
+      confirmed: (site: string) => `Timen din er bekreftet – ${site}`,
+      declined: (site: string) => `Vi kan dessverre ikke ta imot bestillingen – ${site}`,
+      cancelled: (site: string) => `Timen din er avlyst – ${site}`,
+      moved: (site: string) => `Timen din er flyttet – ${site}`,
+      reminder: (site: string) => `Påminnelse om timen din – ${site}`,
+    },
+    customerIntro: {
+      requested: "Takk for bestillingen. Vi sender en ny e-post når timen er bekreftet.",
+      confirmed: "Timen din er bekreftet.",
+      declined: "Vi kan dessverre ikke ta imot denne bestillingen. Ta kontakt for en annen tid.",
+      cancelled: "Timen din er avlyst.",
+      moved: "Timen din er flyttet til et nytt tidspunkt.",
+      reminder: "Dette er en påminnelse om timen din.",
+    },
+    staffSubject: {
+      new: (service: string, when: string) => `Ny time: ${service} ${when}`,
+      cancelled: (service: string, when: string) => `Avlyst: ${service} ${when}`,
+      moved: (service: string, when: string) => `Flyttet: ${service} til ${when}`,
+    },
+    staffIntro: {
+      new: (customer: string) => `${customer} har fått en time.`,
+      cancelled: (customer: string) => `Timen til ${customer} er avlyst.`,
+      moved: (customer: string) => `Timen til ${customer} er flyttet.`,
+    },
+    labels: { service: "Tjeneste", employee: "Hos", when: "Tid", customer: "Kunde" },
+    manage: "Se eller avbestill timen:",
+    contact: "Spørsmål? Kontakt oss:",
+    at: " kl. ",
+  },
+  en: {
+    customerSubject: {
+      requested: (site: string) => `We have received your booking – ${site}`,
+      confirmed: (site: string) => `Your booking is confirmed – ${site}`,
+      declined: (site: string) => `We cannot take your booking – ${site}`,
+      cancelled: (site: string) => `Your booking is cancelled – ${site}`,
+      moved: (site: string) => `Your booking has moved – ${site}`,
+      reminder: (site: string) => `A reminder of your booking – ${site}`,
+    },
+    customerIntro: {
+      requested: "Thank you for your booking. We will e-mail you again once it is confirmed.",
+      confirmed: "Your booking is confirmed.",
+      declined: "Unfortunately we cannot take this booking. Get in touch for another time.",
+      cancelled: "Your booking is cancelled.",
+      moved: "Your booking has moved to a new time.",
+      reminder: "This is a reminder of your booking.",
+    },
+    staffSubject: {
+      new: (service: string, when: string) => `New booking: ${service} ${when}`,
+      cancelled: (service: string, when: string) => `Cancelled: ${service} ${when}`,
+      moved: (service: string, when: string) => `Moved: ${service} to ${when}`,
+    },
+    staffIntro: {
+      new: (customer: string) => `${customer} has a new booking.`,
+      cancelled: (customer: string) => `The booking of ${customer} is cancelled.`,
+      moved: (customer: string) => `The booking of ${customer} has moved.`,
+    },
+    labels: { service: "Service", employee: "With", when: "Time", customer: "Customer" },
+    manage: "See or cancel the booking:",
+    contact: "Questions? Get in touch:",
+    at: ", ",
+  },
+} as const;
+
+const textsFor = (locale: SiteLocale) => texts[locale === "en-GB" ? "en" : "nb"];
+
+const dateFormats = {
+  nb: new Intl.DateTimeFormat("nb-NO", {
+    timeZone: bookingZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }),
+  en: new Intl.DateTimeFormat("en-GB", {
+    timeZone: bookingZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }),
+};
+
+const timeFormat = new Intl.DateTimeFormat("nb-NO", {
+  timeZone: bookingZone,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** `fredag 4. desember 2026 kl. 10:00` or `Friday 4 December 2026, 10:00`, in Norwegian time. */
+export function bookingWhen(date: Date, locale: SiteLocale): string {
+  const lang = locale === "en-GB" ? "en" : "nb";
+  const day = dateFormats[lang].format(date).replace(/,/g, "");
+  return `${day}${texts[lang].at}${timeFormat.format(date)}`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+
+/** Plain text and HTML of paragraphs, a table of facts and a closing line or two. */
+function message(
+  to: string,
+  subject: string,
+  intro: string,
+  facts: { label: string; value: string }[],
+  closing: { text: string; link?: string }[],
+  replyTo?: string,
+): MailMessage {
+  const plain = [
+    intro,
+    "",
+    ...facts.map((f) => `${f.label}: ${f.value}`),
+    ...closing.flatMap((c) => ["", c.link ? `${c.text}\n${c.link}` : c.text]),
+  ].join("\n");
+  const html = [
+    '<div style="font-family:system-ui,sans-serif;font-size:16px;line-height:1.5;color:#1b1f24">',
+    `<p style="margin:0 0 16px">${escapeHtml(intro)}</p>`,
+    `<table style="border-collapse:collapse;margin:0 0 16px">${facts
+      .map(
+        (f) =>
+          `<tr><th style="text-align:left;padding:2px 16px 2px 0;vertical-align:top">${escapeHtml(f.label)}</th><td style="padding:2px 0">${escapeHtml(f.value)}</td></tr>`,
+      )
+      .join("")}</table>`,
+    ...closing.map(
+      (c) =>
+        `<p style="margin:0 0 16px">${escapeHtml(c.text)}${c.link ? `<br><a href="${escapeHtml(c.link)}">${escapeHtml(c.link)}</a>` : ""}</p>`,
+    ),
+    "</div>",
+  ].join("");
+  return { to, ...(replyTo && { replyTo }), subject: oneLine(subject), text: plain, html };
+}
+
+/** The e-mail to the customer about their booking, in the site's language. */
+export function customerMail(
+  kind: CustomerMailKind,
+  to: string,
+  facts: BookingMailFacts,
+): MailMessage {
+  const text = textsFor(facts.locale);
+  const site = oneLine(facts.siteName);
+  const contact = [facts.business.phone, facts.business.email].filter(Boolean).join(" · ");
+  const holds = kind !== "declined" && kind !== "cancelled";
+  return message(
+    to,
+    text.customerSubject[kind](site),
+    text.customerIntro[kind],
+    [
+      { label: text.labels.service, value: facts.serviceName },
+      { label: text.labels.employee, value: facts.employeeName },
+      { label: text.labels.when, value: bookingWhen(facts.startsAt, facts.locale) },
+    ],
+    [
+      ...(holds && facts.manageUrl ? [{ text: text.manage, link: facts.manageUrl }] : []),
+      ...(contact ? [{ text: `${text.contact} ${contact}` }] : []),
+    ],
+    facts.business.email,
+  );
+}
+
+/** The e-mail to an employee or the business about a booking, in the site's language. */
+export function staffMail(kind: StaffMailKind, to: string, facts: BookingMailFacts): MailMessage {
+  const text = textsFor(facts.locale);
+  const when = bookingWhen(facts.startsAt, facts.locale);
+  return message(
+    to,
+    text.staffSubject[kind](facts.serviceName, when),
+    text.staffIntro[kind](oneLine(facts.customerName)),
+    [
+      { label: text.labels.customer, value: facts.customerName },
+      { label: text.labels.service, value: facts.serviceName },
+      { label: text.labels.employee, value: facts.employeeName },
+      { label: text.labels.when, value: when },
+    ],
+    [],
+  );
+}

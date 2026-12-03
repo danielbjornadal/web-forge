@@ -19,6 +19,7 @@ import { loadApiConfig } from "../src/config";
 import { createRenderCache } from "../src/services/custom-render";
 import { createDataFetcher } from "../src/services/data/fetcher";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
+import type { Mailer, MailMessage } from "../src/services/forms/mailer";
 import type { UrlFetchTransport } from "../src/services/media/fetch-url";
 import { memoryMediaStorage } from "../src/services/media/storage";
 import type {
@@ -142,6 +143,17 @@ export function testDataFetcher(
   });
 }
 
+/** A mailer that keeps what it sends in `sent`. */
+export function testMailer() {
+  const sent: MailMessage[] = [];
+  const mailer: Mailer = {
+    async send(message) {
+      sent.push(message);
+    },
+  };
+  return { mailer, sent };
+}
+
 /** Service dependencies for tests: the given database, files in memory, a silent logger. */
 export function testServices(db: Database, overrides: Partial<ServiceDeps> = {}): ServiceDeps {
   return {
@@ -170,6 +182,8 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       cloudflare: null,
       resolveTxt: async () => [],
     },
+    mailer: testMailer().mailer,
+    bookings: { retentionDays: 730 },
     ...overrides,
   };
 }

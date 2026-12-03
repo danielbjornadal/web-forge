@@ -24,6 +24,7 @@ export const errorStatus = {
   media_in_use: 409,
   custom_section_in_use: 409,
   last_owner: 409,
+  slot_taken: 409,
   claim_expired: 410,
   claim_used: 410,
   invite_expired: 410,
