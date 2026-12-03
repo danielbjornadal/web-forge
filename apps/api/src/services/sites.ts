@@ -77,6 +77,12 @@ const homeTitles: Record<SiteLocale, string> = {
   "nb-NO": "Hjem",
   "nn-NO": "Heim",
   "en-GB": "Home",
+  "sv-SE": "Hem",
+  "da-DK": "Hjem",
+  "de-DE": "Startseite",
+  "fr-FR": "Accueil",
+  "es-ES": "Inicio",
+  "pl-PL": "Strona główna",
 };
 
 /** 63 characters of a hostname label, less `-<preview token>`. */

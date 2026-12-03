@@ -1,6 +1,7 @@
 import type { SiteLocale } from "@forge/schema";
 import { bookingZone } from "@forge/schema";
 import type { MailMessage } from "../forms/mailer";
+import { mailLanguage } from "../forms/message";
 
 /** What a customer is told about their booking. */
 export type CustomerMailKind =
@@ -94,7 +95,7 @@ const texts = {
   },
 } as const;
 
-const textsFor = (locale: SiteLocale) => texts[locale === "en-GB" ? "en" : "nb"];
+const textsFor = (locale: SiteLocale) => texts[mailLanguage(locale)];
 
 const dateFormats = {
   nb: new Intl.DateTimeFormat("nb-NO", {
@@ -122,7 +123,7 @@ const timeFormat = new Intl.DateTimeFormat("nb-NO", {
 
 /** `fredag 4. desember 2026 kl. 10:00` or `Friday 4 December 2026, 10:00`, in Norwegian time. */
 export function bookingWhen(date: Date, locale: SiteLocale): string {
-  const lang = locale === "en-GB" ? "en" : "nb";
+  const lang = mailLanguage(locale);
   const day = dateFormats[lang].format(date).replace(/,/g, "");
   return `${day}${texts[lang].at}${timeFormat.format(date)}`;
 }

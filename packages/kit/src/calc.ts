@@ -1,5 +1,6 @@
 import type { SiteLocale } from "@forge/schema";
 import { formatNumber } from "./format";
+import { localeFormats } from "./locales";
 
 /*
  * The arithmetic and number format of calculators, shared by the server render
@@ -22,7 +23,6 @@ export type CalcOutputSpec = { terms: CalcTerms; base?: number; decimals?: numbe
 
 export const MAX_CALC_TERMS = 50;
 const MAX_DECIMALS = 6;
-const calcLocales: readonly SiteLocale[] = ["nb-NO", "nn-NO", "en-GB"];
 const termKey = /^[A-Za-z][\w-]{0,39}(?:\*[A-Za-z][\w-]{0,39}){0,3}$/;
 
 /** Shown for a result that cannot be computed, such as with an empty input. */
@@ -109,5 +109,7 @@ export function readCalcOutput(attributes: {
 
 /** A site locale from an attribute; `en-GB` for anything else. */
 export function readCalcLocale(value: string | undefined): SiteLocale {
-  return calcLocales.find((locale) => locale === value) ?? "en-GB";
+  return value !== undefined && Object.hasOwn(localeFormats, value)
+    ? (value as SiteLocale)
+    : "en-GB";
 }

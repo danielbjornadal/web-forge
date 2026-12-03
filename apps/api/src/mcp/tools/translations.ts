@@ -1,6 +1,7 @@
 import { pagePathSchema, siteLocales, type TextUse, translatableTextSchema } from "@forge/schema";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { AppError } from "../../errors";
 import {
   getTranslations,
   type TranslationsView,
@@ -57,6 +58,10 @@ export function registerTranslationTools(server: McpServer, ctx: ToolContext) {
       annotations: annotations.read,
     },
     async ({ siteId: site, locale: only, missing }) => {
+      if (missing && !only)
+        throw new AppError("validation_failed", "missing needs a locale", [
+          { path: ["locale"], message: "Name the language whose missing translations to list" },
+        ]);
       const view = await getTranslations(deps, principal, site);
       const paths = new Map(view.pages.map((page) => [page.id, page.path]));
       const texts = view.texts

@@ -1,0 +1,45 @@
+import { type LocaleFormat, NBSP } from "./types";
+
+export const de: LocaleFormat = {
+  weekdays: {
+    long: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
+    short: ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."],
+  },
+  months: {
+    long: [
+      "Januar",
+      "Februar",
+      "März",
+      "April",
+      "Mai",
+      "Juni",
+      "Juli",
+      "August",
+      "September",
+      "Oktober",
+      "November",
+      "Dezember",
+    ],
+    short: [
+      "Jan.",
+      "Feb.",
+      "März",
+      "Apr.",
+      "Mai",
+      "Juni",
+      "Juli",
+      "Aug.",
+      "Sept.",
+      "Okt.",
+      "Nov.",
+      "Dez.",
+    ],
+  },
+  date: (day, month, year) => `${day}. ${month}${year === undefined ? "" : ` ${year}`}`,
+  weekdaySeparator: ", ",
+  dateTimeSeparator: ", ",
+  decimal: ",",
+  group: ".",
+  minus: "-",
+  price: (amount, currency) => `${amount}${NBSP}${currency === "EUR" ? "€" : currency}`,
+};

@@ -1,80 +1,12 @@
 import type { SiteLocale, Weekday } from "@forge/schema";
+import { localeFormats, NBSP } from "./locales";
 
 /*
  * Formatters for the site locales, written without `Intl` so they also run where
  * it is missing (the sandbox of custom sections). Dates put the day first and
- * times use the 24-hour clock in every locale.
+ * times use the 24-hour clock in every locale. How each language writes them is
+ * one module of `./locales`.
  */
-
-type Names = { long: readonly string[]; short: readonly string[] };
-
-const weekdayNames: Record<SiteLocale, Names> = {
-  "nb-NO": {
-    long: ["mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag"],
-    short: ["man.", "tir.", "ons.", "tor.", "fre.", "lør.", "søn."],
-  },
-  "nn-NO": {
-    long: ["måndag", "tysdag", "onsdag", "torsdag", "fredag", "laurdag", "sundag"],
-    short: ["mån.", "tys.", "ons.", "tor.", "fre.", "lau.", "sun."],
-  },
-  "en-GB": {
-    long: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-    short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  },
-};
-
-const norwegianMonths: Names = {
-  long: [
-    "januar",
-    "februar",
-    "mars",
-    "april",
-    "mai",
-    "juni",
-    "juli",
-    "august",
-    "september",
-    "oktober",
-    "november",
-    "desember",
-  ],
-  short: [
-    "jan.",
-    "feb.",
-    "mars",
-    "apr.",
-    "mai",
-    "juni",
-    "juli",
-    "aug.",
-    "sep.",
-    "okt.",
-    "nov.",
-    "des.",
-  ],
-};
-
-const monthNames: Record<SiteLocale, Names> = {
-  "nb-NO": norwegianMonths,
-  "nn-NO": norwegianMonths,
-  "en-GB": {
-    long: [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ],
-    short: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-  },
-};
 
 const weekdayOrder: readonly Weekday[] = [
   "monday",
@@ -87,8 +19,6 @@ const weekdayOrder: readonly Weekday[] = [
 ];
 
 const pad = (n: number) => String(n).padStart(2, "0");
-
-const isNorwegian = (locale: SiteLocale) => locale !== "en-GB";
 
 /**
  * A time of day as `HH:MM`. Takes `"8:00"`, `"08:00"` or `"24:00"` (closing at
@@ -125,12 +55,12 @@ export function weekdayOf(date: string): Weekday | undefined {
 /**
  * An ISO date (`2026-10-30`) for people:
  * - `numeric`: `30.10.2026` in every locale
- * - `long`: `30. oktober 2026` / `30 October 2026`
+ * - `long`: `30. oktober 2026` / `30 October 2026` / `30 de octubre de 2026`
  * - `short`: `30. okt. 2026` / `30 Oct 2026`
  * - `dayMonth`: `30. okt.` / `30 Oct`
  *
- * With `weekday`, the long weekday comes first: `fredag 30. oktober 2026`.
- * Returns the input unchanged when it is no ISO date.
+ * With `weekday`, the long weekday comes first: `fredag 30. oktober 2026`,
+ * `Freitag, 30. Oktober 2026`. Returns the input unchanged when it is no ISO date.
  */
 export function formatDate(
   date: string,
@@ -141,18 +71,16 @@ export function formatDate(
   if (!parts) return date;
   const { year, month, day } = parts;
   const style = options.style ?? "numeric";
-  const norwegian = isNorwegian(locale);
+  const format = localeFormats[locale];
   let text: string;
   if (style === "numeric") text = `${pad(day)}.${pad(month)}.${year}`;
   else {
-    const names = monthNames[locale][style === "long" ? "long" : "short"];
-    const name = names[month - 1] ?? "";
-    const dayMonth = norwegian ? `${day}. ${name}` : `${day} ${name}`;
-    text = style === "dayMonth" ? dayMonth : `${dayMonth} ${year}`;
+    const name = format.months[style === "long" ? "long" : "short"][month - 1] ?? "";
+    text = format.date(day, name, style === "dayMonth" ? undefined : year);
   }
   if (!options.weekday) return text;
   const weekday = weekdayOf(date);
-  return weekday ? `${formatWeekday(weekday, locale)} ${text}` : text;
+  return weekday ? `${formatWeekday(weekday, locale)}${format.weekdaySeparator}${text}` : text;
 }
 
 const HOUR_MS = 3_600_000;
@@ -201,7 +129,7 @@ export function formatDateTime(
   const date = formatDate(isoDate, locale, { style: options.style ?? "numeric" });
   if (options.time === false) return date;
   const time = `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`;
-  return isNorwegian(locale) ? `${date} kl. ${time}` : `${date} ${time}`;
+  return `${date}${localeFormats[locale].dateTimeSeparator}${time}`;
 }
 
 /** A weekday's name: `mandag` / `Monday`, or with `short`: `man.` / `Mon`. Norwegian names are lower case. */
@@ -210,7 +138,7 @@ export function formatWeekday(
   locale: SiteLocale,
   style: "long" | "short" = "long",
 ): string {
-  return weekdayNames[locale][style][weekdayOrder.indexOf(day)] ?? day;
+  return localeFormats[locale].weekdays[style][weekdayOrder.indexOf(day)] ?? day;
 }
 
 /** A run of weekdays: `mandag–fredag`, or one name for a single day. */
@@ -224,12 +152,10 @@ export function formatWeekdayRange(
   return first === last ? from : `${from}–${formatWeekday(last, locale, style)}`;
 }
 
-const NBSP = "\u00a0";
-
 /**
  * A number with the locale's separators: `1 234,5` (nb-NO, a no-break space
- * groups thousands) and `1,234.5` (en-GB). `decimals` fixes the fraction digits;
- * without it, up to two are shown and trailing zeros dropped.
+ * groups thousands), `1,234.5` (en-GB) and `1.234,5` (de-DE). `decimals` fixes the
+ * fraction digits; without it, up to two are shown and trailing zeros dropped.
  */
 export function formatNumber(
   value: number,
@@ -237,23 +163,21 @@ export function formatNumber(
   options: { decimals?: number } = {},
 ): string {
   if (!Number.isFinite(value)) return String(value);
-  const norwegian = isNorwegian(locale);
+  const format = localeFormats[locale];
   const decimals = options.decimals;
   const fixed = Math.abs(value).toFixed(decimals ?? 2);
   let [whole = "0", fraction = ""] = fixed.split(".");
   if (decimals === undefined) fraction = fraction.replace(/0+$/, "");
-  const group = norwegian ? NBSP : ",";
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
-  const sign = value < 0 && Number(fixed) !== 0 ? (norwegian ? "−" : "-") : "";
-  return `${sign}${grouped}${fraction ? (norwegian ? "," : ".") + fraction : ""}`;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, format.group);
+  const sign = value < 0 && Number(fixed) !== 0 ? format.minus : "";
+  return `${sign}${grouped}${fraction ? format.decimal + fraction : ""}`;
 }
-
-const currencySymbols: Record<string, string> = { GBP: "£", EUR: "€", USD: "US$" };
 
 /**
  * An amount of money: `kr 1 234` and `kr 49,50` in Norwegian, `NOK 1,234` in
- * English; `£`, `€` and `US$` go before the amount in English. Whole amounts have
- * no decimals, others two.
+ * English, `1.234 NOK` in German; `£`, `€` and `US$` go before the amount in
+ * English, the language's own currency where it writes one (`kr`, `zł`, `€`).
+ * Whole amounts have no decimals, others two.
  */
 export function formatPrice(
   amount: number,
@@ -262,13 +186,7 @@ export function formatPrice(
 ): string {
   const currency = (options.currency ?? "NOK").toUpperCase();
   const decimals = Number.isInteger(amount) ? 0 : 2;
-  const number = formatNumber(amount, locale, { decimals });
-  if (isNorwegian(locale)) {
-    if (currency === "NOK") return `kr${NBSP}${number}`;
-    return `${number}${NBSP}${currency}`;
-  }
-  const symbol = currencySymbols[currency];
-  return symbol ? `${symbol}${number}` : `${currency}${NBSP}${number}`;
+  return localeFormats[locale].price(formatNumber(amount, locale, { decimals }), currency);
 }
 
 /** A file size: `850 kB`, `2,4 MB` (nb-NO) or `2.4 MB` (en-GB). */

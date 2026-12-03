@@ -3,6 +3,7 @@ import {
   imageValueSchema,
   redirectSchema,
   sectionIdSchema,
+  siteLocales,
   siteSettingsSchema,
   themeTokensSchema,
 } from "@forge/schema";
@@ -122,7 +123,7 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
           `A template from forge_list_templates: ${Object.keys(templates).join(", ")}.`,
         ),
         locale: createSiteInputSchema.shape.locale.describe(
-          "The site's language: nb-NO (bokmål), nn-NO (nynorsk) or en-GB.",
+          `The site's language, the one its content is written in: ${siteLocales.join(", ")}. nb-NO is bokmål, nn-NO nynorsk.`,
         ),
         theme: theme.optional(),
         settings: z.strictObject(settingFields).partial().optional(),

@@ -91,7 +91,7 @@ Body, at most 4 MB:
 | --------------------- | -------------------------------------------------------------------------------------------------- |
 | `bundle`              | A bundle from a compile                                                                            |
 | `props`               | The section's props, validated against its fields by the caller; a JSON object of at most 1 MB     |
-| `context.locale`      | `nb-NO`, `nn-NO` or `en-GB`                                                                        |
+| `context.locale`      | A site locale of `@forge/schema`, such as `nb-NO` or `en-GB`: the language of the page             |
 | `context.mode`        | `published` or `preview`; preview adds `data-section-id` and the `data-field` markers of `field()` |
 | `context.sectionId`   | The section's id, the `id` of its `<section>`                                                      |
 | `context.pages`       | Page ids to addresses, for `resolvePage` and page links                                            |

@@ -32,7 +32,7 @@ The built-in templates share the section components and differ by their `Templat
 
 ## Interface text
 
-Text the sections show themselves (the skip link, "Opening hours", form labels) comes from `src/messages.ts` in the locale of the render context: `nb-NO`, `nn-NO` or `en-GB`. On a page in a further language of the site, that is the language of the page, and the props are already translated.
+Text the sections show themselves (the skip link, "Opening hours", form labels) comes from `src/messages/` in the locale of the render context: one module per language of `localeInfo` in `@forge/schema`, each a complete `Messages` of `src/messages/types.ts`, listed in `src/messages/index.ts`. On a page in a further language of the site, that is the language of the page, and the props are already translated.
 
 ## Languages
 

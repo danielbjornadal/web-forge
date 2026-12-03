@@ -94,7 +94,8 @@ function addDays(date: string, days: number): string {
 function setUp(root: HTMLElement) {
   const endpoint = root.dataset.endpoint ?? "";
   const texts = JSON.parse(root.dataset.texts ?? "{}") as Texts;
-  const english = (root.dataset.locale ?? "").startsWith("en");
+  const locale = root.dataset.locale || "nb-NO";
+  const norwegian = locale === "nb-NO" || locale === "nn-NO";
   const closed = root.querySelector<HTMLElement>("[data-booking-closed]");
   const app = root.querySelector<HTMLElement>("[data-booking-app]");
   const steps = root.querySelector<HTMLElement>("[data-booking-steps]");
@@ -103,11 +104,11 @@ function setUp(root: HTMLElement) {
   if (!closed || !app || !steps || !form || !status) return;
   const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
 
-  const dayFormat = new Intl.DateTimeFormat(english ? "en-GB" : "nb-NO", {
+  const dayFormat = new Intl.DateTimeFormat(locale, {
     timeZone: "UTC",
     weekday: "short",
     day: "numeric",
-    month: english ? "short" : "numeric",
+    month: norwegian ? "numeric" : "short",
   });
   const timeFormat = new Intl.DateTimeFormat("nb-NO", {
     timeZone: zone,
@@ -115,7 +116,7 @@ function setUp(root: HTMLElement) {
     minute: "2-digit",
     hourCycle: "h23",
   });
-  const longDay = new Intl.DateTimeFormat(english ? "en-GB" : "nb-NO", {
+  const longDay = new Intl.DateTimeFormat(locale, {
     timeZone: zone,
     weekday: "long",
     day: "numeric",

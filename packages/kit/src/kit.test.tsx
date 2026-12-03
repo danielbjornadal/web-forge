@@ -163,6 +163,19 @@ it.each([
   ["English number", () => formatNumber(1234.5, "en-GB"), "1,234.5"],
   ["Norwegian price", () => formatPrice(49.5, "nb-NO"), "kr\u00a049,50"],
   ["English price", () => formatPrice(1200, "en-GB", { currency: "GBP" }), "£1,200"],
+  ["German price", () => formatPrice(1234, "de-DE", { currency: "EUR" }), "1.234\u00a0€"],
+  ["Swedish price", () => formatPrice(1234, "sv-SE", { currency: "SEK" }), "1\u00a0234\u00a0kr"],
+  [
+    "Spanish date with its weekday",
+    () => formatDate("2026-10-30", "es-ES", { style: "long", weekday: true }),
+    "viernes, 30 de octubre de 2026",
+  ],
+  [
+    "Polish date",
+    () => formatDate("2026-10-30", "pl-PL", { style: "long" }),
+    "30 października 2026",
+  ],
+  ["French instant", () => formatDateTime("2026-12-03T13:30:00Z", "fr-FR"), "03.12.2026 à 14:30"],
   [
     "an instant in winter time",
     () => formatDateTime("2026-12-03T00:00:00.000Z", "nb-NO"),

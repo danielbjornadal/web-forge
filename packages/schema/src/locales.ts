@@ -9,6 +9,12 @@ export const localeInfo = {
   "nb-NO": { prefix: "nb", name: "Norsk bokmål", ogLocale: "nb_NO" },
   "nn-NO": { prefix: "nn", name: "Norsk nynorsk", ogLocale: "nn_NO" },
   "en-GB": { prefix: "en", name: "English", ogLocale: "en_GB" },
+  "sv-SE": { prefix: "sv", name: "Svenska", ogLocale: "sv_SE" },
+  "da-DK": { prefix: "da", name: "Dansk", ogLocale: "da_DK" },
+  "de-DE": { prefix: "de", name: "Deutsch", ogLocale: "de_DE" },
+  "fr-FR": { prefix: "fr", name: "Français", ogLocale: "fr_FR" },
+  "es-ES": { prefix: "es", name: "Español", ogLocale: "es_ES" },
+  "pl-PL": { prefix: "pl", name: "Polski", ogLocale: "pl_PL" },
 } as const satisfies Record<string, LocaleInfo>;
 
 export type SiteLocale = keyof typeof localeInfo;

@@ -47,11 +47,16 @@ const osloParts = new Intl.DateTimeFormat("nb-NO", {
   hourCycle: "h23",
 });
 
+/** The language of e-mails about a site: Norwegian for a site in bokmål or nynorsk, else English. */
+export function mailLanguage(locale: SiteLocale): "nb" | "en" {
+  return locale === "nb-NO" || locale === "nn-NO" ? "nb" : "en";
+}
+
 /** `26.11.2026 kl. 14:30` (Norwegian) or `26.11.2026 14:30` (English), in Norwegian time. */
 export function osloDateTime(date: Date, locale: SiteLocale): string {
   const parts = osloParts.formatToParts(date);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  const at = texts[locale === "en-GB" ? "en" : "nb"].at;
+  const at = texts[mailLanguage(locale)].at;
   return `${part("day")}.${part("month")}.${part("year")}${at}${part("hour")}:${part("minute")}`;
 }
 
@@ -73,7 +78,7 @@ export function submissionMail(input: {
   pagePath: string;
   createdAt: Date;
 }): MailMessage {
-  const text = texts[input.locale === "en-GB" ? "en" : "nb"];
+  const text = texts[mailLanguage(input.locale)];
   const siteName = input.siteName.replace(/\s+/g, " ").trim();
   const fields = (["name", "email", "phone"] as const).flatMap((name) => {
     const value = input.data[name];
