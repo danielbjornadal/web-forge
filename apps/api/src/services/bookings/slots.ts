@@ -1,5 +1,5 @@
 import type { OpeningHours } from "@forge/schema";
-import { addDays, minutesOf, osloDateOf, osloInstant, weekdayOf } from "./time";
+import { addDays, minutesOf, osloDateOf, osloInstant, weekdayOf } from "@forge/schema";
 
 /** A time an employee or the whole business (`employeeId` null) is not free. */
 export type BusyTime = { employeeId: string | null; startsAt: Date; endsAt: Date };

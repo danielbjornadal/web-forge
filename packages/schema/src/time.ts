@@ -1,6 +1,6 @@
-import { type Weekday, weekdays } from "@forge/schema";
+import { type Weekday, weekdays } from "./site";
 
-/** Bookings, hours and time off are in Norwegian time. */
+/** Opening hours, bookings and time off are in Norwegian time. */
 export const bookingZone = "Europe/Oslo";
 
 const DAY_MS = 86_400_000;
@@ -51,6 +51,19 @@ export function osloInstant(date: string, minutes: number): Date {
 /** The ISO date in Norway at `instant`. */
 export function osloDateOf(instant: Date): string {
   return new Date(wallTime(instant.getTime())).toISOString().slice(0, 10);
+}
+
+/** Minutes after midnight in Norway at `instant`. */
+export function osloMinutesOf(instant: Date): number {
+  const wall = new Date(wallTime(instant.getTime()));
+  return wall.getUTCHours() * 60 + wall.getUTCMinutes();
+}
+
+/** `HH:MM` of minutes after midnight. */
+export function clockOf(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 /** The ISO date `days` after `date`. */

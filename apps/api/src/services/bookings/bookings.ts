@@ -20,6 +20,7 @@ import {
   type SQL,
 } from "@forge/db";
 import type { SiteSettings } from "@forge/schema";
+import { addDays, daysBetween, osloInstant } from "@forge/schema";
 import { z } from "zod";
 import { authorizeSite } from "../../auth/authorize";
 import { actorLabel, type Principal } from "../../auth/principal";
@@ -49,7 +50,6 @@ import {
   staffMail,
 } from "./mail";
 import { type DaySlots, freeSlots, type SlotRules } from "./slots";
-import { addDays, daysBetween, osloInstant } from "./time";
 
 /**
  * Bookings of a site as staff handle them: the calendar, booking for a customer, moving,
@@ -244,6 +244,8 @@ export const slotsQuerySchema = z
     employeeId: z.string().optional(),
     from: z.iso.date(),
     to: z.iso.date(),
+    /** A booking being moved, whose own time counts as free. */
+    except: z.string().optional(),
   })
   .refine((q) => q.from <= q.to && daysBetween(q.from, q.to) < MAX_SLOT_DAYS, {
     message: `From must not be after to, and at most ${MAX_SLOT_DAYS} days apart`,
@@ -270,9 +272,10 @@ export async function bookingSlots(
     settings,
     service,
     employees,
-    q,
+    { from: q.from, to: q.to },
     staffRules(settings),
     deps.clock.now(),
+    q.except,
   );
   return { days };
 }
@@ -474,12 +477,12 @@ export async function updateBooking(
         throw new AppError("conflict", "The service no longer exists", {
           reason: "service_gone",
         });
-      const [employee] = await employeesFor(
-        tx,
-        site.id,
-        booking.serviceId,
-        data.employeeId ?? booking.employeeId ?? undefined,
-      );
+      const employeeId = data.employeeId ?? booking.employeeId;
+      if (!employeeId)
+        throw new AppError("validation_failed", "Choose the employee to move the booking to", [
+          { path: ["employeeId"], message: "Required, since the booking has no employee" },
+        ]);
+      const [employee] = await employeesFor(tx, site.id, booking.serviceId, employeeId);
       if (!employee)
         throw new AppError("validation_failed", "The employee does not do this service", [
           { path: ["employeeId"], message: "The employee does not do this service" },

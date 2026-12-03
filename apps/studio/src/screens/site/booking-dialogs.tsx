@@ -1,0 +1,706 @@
+import { minutesOf, osloDateOf, osloInstant } from "@forge/schema";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router";
+import { isApiError } from "../../api/client";
+import { api } from "../../api/endpoints";
+import type {
+  BookingContact,
+  BookingSetup,
+  BookingStatus,
+  BookingView,
+  DaySlots,
+} from "../../api/types";
+import { type Messages, useI18n } from "../../i18n";
+import { formatCalendarDate, formatTime, formatTimeRange } from "../../i18n/format";
+import { Button } from "../../ui/button";
+import { cx } from "../../ui/cx";
+import { Dialog } from "../../ui/dialog";
+import { Checkbox, FieldShell, Input, Select, Textarea, useFieldId } from "../../ui/field";
+import { Badge, type BadgeTone, Notice, Spinner } from "../../ui/misc";
+import { useToast } from "../../ui/toast";
+import { nextStatuses, todayInNorway, useBookingActions, useSlots } from "./bookings-data";
+
+export const statusTone: Record<BookingStatus, BadgeTone> = {
+  requested: "warn",
+  confirmed: "brand",
+  completed: "ok",
+  no_show: "danger",
+  declined: "neutral",
+  cancelled: "neutral",
+};
+
+/** What a refused booking change means for the person, from the API's error. */
+export function bookingFailure(error: unknown, t: Messages): string {
+  if (isApiError(error, "slot_taken")) return t.bookings.slotTaken;
+  const reason = isApiError(error)
+    ? (error.details as { reason?: unknown } | undefined)?.reason
+    : undefined;
+  if (isApiError(error, "conflict") && reason === "status") return t.bookings.statusRefused;
+  if (isApiError(error, "conflict") && reason === "email_taken") return t.customers.emailTaken;
+  if (isApiError(error, "forbidden"))
+    return reason === "site_archived" ? t.site.archived : t.site.notAllowed;
+  if (isApiError(error, "not_found")) return t.bookings.gone;
+  return t.common.somethingWrong;
+}
+
+/** Buttons for the free times of one day; the chosen one is pressed. */
+function SlotPicker({
+  days,
+  value,
+  onChange,
+  loading,
+}: {
+  days: DaySlots[] | undefined;
+  value: string | null;
+  onChange: (startsAt: string, employeeIds: string[]) => void;
+  loading: boolean;
+}) {
+  const { t, locale } = useI18n();
+  if (loading) return <Spinner label={t.common.loading} />;
+  const slots = days?.flatMap((d) => d.slots) ?? [];
+  if (slots.length === 0) return <p className="text-sm text-ink-soft">{t.bookings.noFreeTimes}</p>;
+  return (
+    <fieldset className="flex flex-wrap gap-1.5">
+      <legend className="sr-only">{t.bookings.freeTimes}</legend>
+      {slots.map((slot) => (
+        <button
+          key={slot.startsAt}
+          type="button"
+          aria-pressed={slot.startsAt === value}
+          onClick={() => onChange(slot.startsAt, slot.employeeIds)}
+          className={cx(
+            "rounded-md border px-2.5 py-1 text-sm tabular-nums",
+            slot.startsAt === value
+              ? "border-brand bg-brand text-white"
+              : "border-line bg-white hover:border-brand",
+          )}
+        >
+          {formatTime(slot.startsAt, locale)}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** A booking's details, the changes its status allows, and moving it to another time. */
+export function BookingDialog({
+  siteId,
+  booking,
+  setup,
+  onClose,
+}: {
+  siteId: string;
+  booking: BookingView | null;
+  setup: BookingSetup | undefined;
+  onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const actions = useBookingActions(siteId);
+  const dateId = useFieldId();
+  const employeeId = useFieldId();
+  const [moving, setMoving] = useState(false);
+  const [date, setDate] = useState("");
+  const [employee, setEmployee] = useState("");
+  const [startsAt, setStartsAt] = useState<string | null>(null);
+  const [notify, setNotify] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const slots = useSlots(
+    siteId,
+    moving && booking?.service.id && date
+      ? {
+          serviceId: booking.service.id,
+          employeeId: employee || undefined,
+          from: date,
+          to: date,
+          except: booking.id,
+        }
+      : null,
+  );
+  const close = () => {
+    setMoving(false);
+    setStartsAt(null);
+    setNotify(true);
+    onClose();
+  };
+  const run = async (change: Parameters<typeof actions.update>[1]) => {
+    if (!booking) return;
+    setBusy(true);
+    try {
+      await actions.update(booking.id, { ...change, notify });
+      toast.show({ tone: "success", message: t.bookings.changed });
+      close();
+    } catch (error) {
+      toast.show({ tone: "error", message: bookingFailure(error, t) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const employees =
+    setup?.employees.filter(
+      (e) => e.active && booking?.service.id && e.serviceIds.includes(booking.service.id),
+    ) ?? [];
+  const offered = booking ? nextStatuses(booking, new Date()) : [];
+  const startMoving = () => {
+    if (!booking) return;
+    setDate(osloDateOf(new Date(booking.startsAt)));
+    const current = employees.find((e) => e.id === booking.employee.id);
+    setEmployee(current?.id ?? employees[0]?.id ?? "");
+    setMoving(true);
+  };
+  return (
+    <Dialog
+      open={Boolean(booking)}
+      onClose={close}
+      title={booking ? booking.customer.name : ""}
+      size="md"
+      closeLabel={t.common.close}
+      footer={
+        moving ? (
+          <>
+            <Button onClick={() => setMoving(false)}>{t.common.cancel}</Button>
+            <Button
+              variant="primary"
+              disabled={!startsAt || !employee || busy}
+              onClick={() => startsAt && employee && void run({ startsAt, employeeId: employee })}
+            >
+              {t.bookings.moveHere}
+            </Button>
+          </>
+        ) : (
+          <Button onClick={close}>{t.common.close}</Button>
+        )
+      }
+    >
+      {booking && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={statusTone[booking.status]}>{t.bookings.statuses[booking.status]}</Badge>
+            <span className="text-sm text-ink-soft">{t.bookings.sources[booking.source]}</span>
+          </div>
+          <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+            <dt className="text-ink-soft">{t.bookings.when}</dt>
+            <dd>
+              {formatCalendarDate(osloDateOf(new Date(booking.startsAt)), locale)},{" "}
+              {formatTimeRange(booking.startsAt, booking.endsAt, locale)}
+            </dd>
+            <dt className="text-ink-soft">{t.bookings.service}</dt>
+            <dd>{booking.service.name}</dd>
+            <dt className="text-ink-soft">{t.bookings.employee}</dt>
+            <dd>{booking.employee.name}</dd>
+            <dt className="text-ink-soft">{t.bookings.customer}</dt>
+            <dd>
+              <Link
+                to={`../customers?customer=${encodeURIComponent(booking.customer.id)}`}
+                className="text-brand hover:underline"
+              >
+                {booking.customer.name}
+              </Link>
+              {[booking.customer.phone, booking.customer.email].filter(Boolean).map((v) => (
+                <span key={v} className="block text-ink-soft">
+                  {v}
+                </span>
+              ))}
+            </dd>
+            {booking.comment && (
+              <>
+                <dt className="text-ink-soft">{t.bookings.comment}</dt>
+                <dd className="whitespace-pre-wrap">{booking.comment}</dd>
+              </>
+            )}
+          </dl>
+          {moving ? (
+            <div className="space-y-3 border-t border-line pt-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FieldShell id={dateId} label={t.bookings.date}>
+                  <Input
+                    id={dateId}
+                    type="date"
+                    value={date}
+                    onChange={(e) => {
+                      setDate(e.target.value);
+                      setStartsAt(null);
+                    }}
+                  />
+                </FieldShell>
+                <FieldShell id={employeeId} label={t.bookings.employee}>
+                  <Select
+                    id={employeeId}
+                    value={employee}
+                    onChange={(e) => {
+                      setEmployee(e.target.value);
+                      setStartsAt(null);
+                    }}
+                  >
+                    {employees.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name}
+                      </option>
+                    ))}
+                  </Select>
+                </FieldShell>
+              </div>
+              <SlotPicker
+                days={slots.data?.days}
+                value={startsAt}
+                loading={slots.isFetching}
+                onChange={(value, free) => {
+                  setStartsAt(value);
+                  if (!free.includes(employee) && free[0]) setEmployee(free[0]);
+                }}
+              />
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+              {offered.map((status) => (
+                <Button
+                  key={status}
+                  size="sm"
+                  variant={
+                    status === "confirmed"
+                      ? "primary"
+                      : status === "cancelled"
+                        ? "danger"
+                        : "secondary"
+                  }
+                  disabled={busy}
+                  onClick={() => void run({ status })}
+                >
+                  {t.bookings.actions[status]}
+                </Button>
+              ))}
+              {(booking.status === "requested" || booking.status === "confirmed") &&
+                booking.service.id && (
+                  <Button size="sm" disabled={busy} onClick={startMoving}>
+                    {t.bookings.move}
+                  </Button>
+                )}
+            </div>
+          )}
+          {booking.customer.email && (moving || offered.length > 0) && (
+            <Checkbox
+              label={t.bookings.notify}
+              checked={notify}
+              onChange={(e) => setNotify(e.target.checked)}
+            />
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Customers whose name, address or phone contain `q`, for choosing who a booking is for. */
+function useCustomerSearch(siteId: string, q: string) {
+  return useQuery({
+    queryKey: ["customers", siteId, "search", q],
+    queryFn: () => api.listCustomers(siteId, { q, limit: 8 }),
+    enabled: q.trim().length >= 2,
+    retry: false,
+  });
+}
+
+/** Booking a customer in: a service, an employee, a day and a free time, for a known or new customer. */
+export function NewBookingDialog({
+  siteId,
+  setup,
+  open,
+  onClose,
+  customer: preset,
+  date: initialDate,
+}: {
+  siteId: string;
+  setup: BookingSetup | undefined;
+  open: boolean;
+  onClose: () => void;
+  customer?: BookingContact;
+  date?: string;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const actions = useBookingActions(siteId);
+  const ids = {
+    service: useFieldId(),
+    employee: useFieldId(),
+    date: useFieldId(),
+    search: useFieldId(),
+    name: useFieldId(),
+    email: useFieldId(),
+    phone: useFieldId(),
+    comment: useFieldId(),
+  };
+  const services = setup?.services.filter((s) => s.active) ?? [];
+  const [serviceId, setServiceId] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const [date, setDate] = useState(initialDate ?? todayInNorway());
+  const [slot, setSlot] = useState<{ startsAt: string; employeeIds: string[] } | null>(null);
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState<BookingContact | null>(null);
+  const [contact, setContact] = useState({ name: "", email: "", phone: "" });
+  const [comment, setComment] = useState("");
+  const [notify, setNotify] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const service = services.find((s) => s.id === serviceId) ?? services[0];
+  const employees =
+    setup?.employees.filter((e) => e.active && service && e.serviceIds.includes(service.id)) ?? [];
+  const slots = useSlots(
+    siteId,
+    open && service
+      ? { serviceId: service.id, employeeId: employeeId || undefined, from: date, to: date }
+      : null,
+  );
+  const found = useCustomerSearch(siteId, search);
+  const customer = preset ?? chosen;
+  const reset = () => {
+    setSlot(null);
+    setSearch("");
+    setChosen(null);
+    setContact({ name: "", email: "", phone: "" });
+    setComment("");
+    setNotify(true);
+  };
+  const close = () => {
+    reset();
+    onClose();
+  };
+  const ready = Boolean(service && slot && (customer || contact.name.trim()));
+  const save = async () => {
+    if (!service || !slot) return;
+    const employee = employeeId || slot.employeeIds[0];
+    if (!employee) return;
+    setSaving(true);
+    try {
+      const email = contact.email.trim();
+      const phone = contact.phone.trim();
+      await actions.create({
+        serviceId: service.id,
+        employeeId: employee,
+        startsAt: slot.startsAt,
+        ...(comment.trim() && { comment: comment.trim() }),
+        notify,
+        ...(customer
+          ? { customerId: customer.id }
+          : {
+              customer: {
+                name: contact.name.trim(),
+                ...(email && { email }),
+                ...(phone && { phone }),
+              },
+            }),
+      });
+      toast.show({ tone: "success", message: t.bookings.booked });
+      close();
+    } catch (error) {
+      toast.show({ tone: "error", message: bookingFailure(error, t) });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      title={t.bookings.newBooking}
+      size="lg"
+      closeLabel={t.common.close}
+      footer={
+        <>
+          <Button onClick={close}>{t.common.cancel}</Button>
+          <Button variant="primary" disabled={!ready || saving} onClick={() => void save()}>
+            {saving ? t.common.saving : t.bookings.book}
+          </Button>
+        </>
+      }
+    >
+      {services.length === 0 ? (
+        <Notice tone="warn">{t.bookings.noServices}</Notice>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FieldShell id={ids.service} label={t.bookings.service}>
+              <Select
+                id={ids.service}
+                value={service?.id ?? ""}
+                onChange={(e) => {
+                  setServiceId(e.target.value);
+                  setEmployeeId("");
+                  setSlot(null);
+                }}
+              >
+                {services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {t.bookings.serviceOption(s.name, s.durationMinutes)}
+                  </option>
+                ))}
+              </Select>
+            </FieldShell>
+            <FieldShell id={ids.employee} label={t.bookings.employee}>
+              <Select
+                id={ids.employee}
+                value={employeeId}
+                onChange={(e) => {
+                  setEmployeeId(e.target.value);
+                  setSlot(null);
+                }}
+              >
+                <option value="">{t.bookings.anyone}</option>
+                {employees.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </Select>
+            </FieldShell>
+            <FieldShell id={ids.date} label={t.bookings.date}>
+              <Input
+                id={ids.date}
+                type="date"
+                value={date}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setSlot(null);
+                }}
+              />
+            </FieldShell>
+          </div>
+          <SlotPicker
+            days={slots.data?.days}
+            value={slot?.startsAt ?? null}
+            loading={slots.isFetching}
+            onChange={(startsAt, employeeIds) => setSlot({ startsAt, employeeIds })}
+          />
+          {slot && !employeeId && (
+            <p className="text-sm text-ink-soft">
+              {t.bookings.assignedTo(
+                employees.find((e) => e.id === slot.employeeIds[0])?.name ?? "",
+              )}
+            </p>
+          )}
+          <div className="space-y-3 border-t border-line pt-4">
+            <h3 className="text-sm font-semibold">{t.bookings.customer}</h3>
+            {customer ? (
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-canvas px-3 py-2 text-sm">
+                <span>
+                  <span className="font-medium">{customer.name}</span>
+                  {customer.email && <span className="ml-2 text-ink-soft">{customer.email}</span>}
+                </span>
+                {!preset && (
+                  <Button size="sm" variant="ghost" onClick={() => setChosen(null)}>
+                    {t.bookings.otherCustomer}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <>
+                <FieldShell id={ids.search} label={t.bookings.findCustomer}>
+                  <Input
+                    id={ids.search}
+                    type="search"
+                    value={search}
+                    placeholder={t.bookings.findPlaceholder}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </FieldShell>
+                {(found.data?.items.length ?? 0) > 0 && (
+                  <ul className="divide-y divide-line rounded-lg border border-line">
+                    {found.data?.items.map((c) => (
+                      <li key={c.id}>
+                        <button
+                          type="button"
+                          onClick={() => setChosen(c)}
+                          className="flex w-full justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-canvas"
+                        >
+                          <span className="font-medium">{c.name}</span>
+                          <span className="truncate text-ink-soft">{c.email ?? c.phone}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-xs text-ink-soft">{t.bookings.orNewCustomer}</p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FieldShell id={ids.name} label={t.customers.name} required>
+                    <Input
+                      id={ids.name}
+                      value={contact.name}
+                      onChange={(e) => setContact({ ...contact, name: e.target.value })}
+                    />
+                  </FieldShell>
+                  <FieldShell id={ids.email} label={t.customers.email}>
+                    <Input
+                      id={ids.email}
+                      type="email"
+                      value={contact.email}
+                      onChange={(e) => setContact({ ...contact, email: e.target.value })}
+                    />
+                  </FieldShell>
+                  <FieldShell id={ids.phone} label={t.customers.phone}>
+                    <Input
+                      id={ids.phone}
+                      type="tel"
+                      value={contact.phone}
+                      onChange={(e) => setContact({ ...contact, phone: e.target.value })}
+                    />
+                  </FieldShell>
+                </div>
+              </>
+            )}
+            <FieldShell id={ids.comment} label={t.bookings.comment}>
+              <Textarea
+                id={ids.comment}
+                value={comment}
+                maxLength={1000}
+                className="min-h-16"
+                onChange={(e) => setComment(e.target.value)}
+              />
+            </FieldShell>
+            {(customer?.email || contact.email.trim()) && (
+              <Checkbox
+                label={t.bookings.notify}
+                checked={notify}
+                onChange={(e) => setNotify(e.target.checked)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Time off of one employee or the whole business, from one day and time to another. */
+export function TimeOffDialog({
+  siteId,
+  setup,
+  open,
+  onClose,
+  date: initialDate,
+}: {
+  siteId: string;
+  setup: BookingSetup | undefined;
+  open: boolean;
+  onClose: () => void;
+  date?: string;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const actions = useBookingActions(siteId);
+  const ids = {
+    employee: useFieldId(),
+    fromDate: useFieldId(),
+    fromTime: useFieldId(),
+    toDate: useFieldId(),
+    toTime: useFieldId(),
+    note: useFieldId(),
+  };
+  const day = initialDate ?? todayInNorway();
+  const [employeeId, setEmployeeId] = useState("");
+  const [from, setFrom] = useState({ date: day, time: "00:00" });
+  const [to, setTo] = useState({ date: day, time: "24:00" });
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+  const valid =
+    Boolean(from.date && to.date) &&
+    clock.test(from.time) &&
+    clock.test(to.time) &&
+    osloInstant(from.date, minutesOf(from.time)) < osloInstant(to.date, minutesOf(to.time));
+  const save = async () => {
+    setSaving(true);
+    try {
+      await actions.addBlock({
+        employeeId: employeeId || null,
+        startsAt: osloInstant(from.date, minutesOf(from.time)).toISOString(),
+        endsAt: osloInstant(to.date, minutesOf(to.time)).toISOString(),
+        ...(note.trim() && { note: note.trim() }),
+      });
+      toast.show({ tone: "success", message: t.bookings.timeOffAdded });
+      setNote("");
+      onClose();
+    } catch (error) {
+      toast.show({ tone: "error", message: bookingFailure(error, t) });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t.bookings.timeOff}
+      size="sm"
+      closeLabel={t.common.close}
+      footer={
+        <>
+          <Button onClick={onClose}>{t.common.cancel}</Button>
+          <Button variant="primary" disabled={!valid || saving} onClick={() => void save()}>
+            {t.common.save}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <FieldShell id={ids.employee} label={t.bookings.timeOffFor}>
+          <Select
+            id={ids.employee}
+            value={employeeId}
+            onChange={(e) => setEmployeeId(e.target.value)}
+          >
+            <option value="">{t.bookings.wholeBusiness}</option>
+            {setup?.employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+          </Select>
+        </FieldShell>
+        <div className="grid grid-cols-2 gap-3">
+          <FieldShell id={ids.fromDate} label={t.bookings.fromDate}>
+            <Input
+              id={ids.fromDate}
+              type="date"
+              value={from.date}
+              onChange={(e) => setFrom({ ...from, date: e.target.value })}
+            />
+          </FieldShell>
+          <FieldShell id={ids.fromTime} label={t.bookings.fromTime}>
+            <Input
+              id={ids.fromTime}
+              value={from.time}
+              inputMode="numeric"
+              maxLength={5}
+              onChange={(e) => setFrom({ ...from, time: e.target.value.trim() })}
+            />
+          </FieldShell>
+          <FieldShell id={ids.toDate} label={t.bookings.toDate}>
+            <Input
+              id={ids.toDate}
+              type="date"
+              value={to.date}
+              onChange={(e) => setTo({ ...to, date: e.target.value })}
+            />
+          </FieldShell>
+          <FieldShell id={ids.toTime} label={t.bookings.toTime}>
+            <Input
+              id={ids.toTime}
+              value={to.time}
+              inputMode="numeric"
+              maxLength={5}
+              onChange={(e) => setTo({ ...to, time: e.target.value.trim() })}
+            />
+          </FieldShell>
+        </div>
+        <FieldShell id={ids.note} label={t.bookings.note}>
+          <Input
+            id={ids.note}
+            value={note}
+            maxLength={200}
+            placeholder={t.bookings.notePlaceholder}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </FieldShell>
+      </div>
+    </Dialog>
+  );
+}

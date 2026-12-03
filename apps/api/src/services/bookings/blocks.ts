@@ -42,7 +42,14 @@ const isoInstant = z.iso.datetime({ offset: true }).transform((v) => new Date(v)
 
 const blockNotFound = () => new AppError("not_found", "Time off not found");
 
-export const listBlocksQuerySchema = z.strictObject({ from: isoInstant, to: isoInstant });
+const YEAR_MS = 366 * 86_400_000;
+
+export const listBlocksQuerySchema = z
+  .strictObject({ from: isoInstant, to: isoInstant })
+  .refine((q) => q.from < q.to && q.to.getTime() - q.from.getTime() <= YEAR_MS, {
+    message: "From is before to, within a year",
+    path: ["to"],
+  });
 
 export type ListBlocksQuery = z.input<typeof listBlocksQuerySchema>;
 
@@ -69,8 +76,6 @@ export async function listBlocks(
     .limit(1000);
   return rows.map(blockView);
 }
-
-const YEAR_MS = 366 * 86_400_000;
 
 export const createBlockInputSchema = z
   .strictObject({

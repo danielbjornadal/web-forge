@@ -27,6 +27,12 @@ const PublishScreen = screen(() => import("./screens/site/publish-screen"), "Pub
 const MembersScreen = screen(() => import("./screens/site/members-screen"), "MembersScreen");
 const InboxScreen = screen(() => import("./screens/site/inbox-screen"), "InboxScreen");
 const DomainsScreen = screen(() => import("./screens/site/domains-screen"), "DomainsScreen");
+const BookingsScreen = screen(() => import("./screens/site/bookings-screen"), "BookingsScreen");
+const CustomersScreen = screen(() => import("./screens/site/customers-screen"), "CustomersScreen");
+const BookingSetupScreen = screen(
+  () => import("./screens/site/booking-setup-screen"),
+  "BookingSetupScreen",
+);
 const DataSourcesScreen = screen(
   () => import("./screens/site/data-sources-screen"),
   "DataSourcesScreen",
@@ -88,6 +94,12 @@ function Shell() {
             <Route path="design" element={guarded("design", <DesignScreen />)} />
             <Route path="settings" element={guarded("settings", <SettingsScreen />)} />
             <Route path="publish" element={guarded("publish", <PublishScreen />)} />
+            <Route path="bookings" element={guarded("bookings", <BookingsScreen />)} />
+            <Route path="customers" element={guarded("customers", <CustomersScreen />)} />
+            <Route
+              path="booking-setup"
+              element={guarded("booking-setup", <BookingSetupScreen />)}
+            />
             <Route path="inbox" element={guarded("inbox", <InboxScreen />)} />
             <Route path="members" element={guarded("members", <MembersScreen />)} />
             <Route path="domains" element={guarded("domains", <DomainsScreen />)} />

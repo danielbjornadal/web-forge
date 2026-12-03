@@ -14,6 +14,7 @@ import {
   or,
   type SQL,
   sql,
+  users,
 } from "@forge/db";
 import { z } from "zod";
 import { authorizeSite, siteActionsOf } from "../../auth/authorize";
@@ -407,8 +408,15 @@ export const noteInputSchema = z.strictObject({ body: z.string().trim().min(1).m
 
 export type NoteInput = z.input<typeof noteInputSchema>;
 
-function authorName(principal: Principal): string {
-  return principal.kind === "user" ? principal.email : "API key";
+/** The name a note is signed with: the person's, else their address, or `API key`. */
+async function authorName(db: DbOrTx, principal: Principal): Promise<string> {
+  if (principal.kind !== "user") return "API key";
+  const [user] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, principal.userId))
+    .limit(1);
+  return user?.name || principal.email;
 }
 
 export async function addNote(
@@ -429,7 +437,7 @@ export async function addNote(
         customerId: customer.id,
         body,
         authorId: actorLabel(principal),
-        authorName: authorName(principal),
+        authorName: await authorName(tx, principal),
       })
       .returning();
     if (!row) throw new Error("Insert returned no row");

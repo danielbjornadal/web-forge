@@ -1,6 +1,6 @@
 import type { SiteLocale } from "@forge/schema";
+import { bookingZone } from "@forge/schema";
 import type { MailMessage } from "../forms/mailer";
-import { bookingZone } from "./time";
 
 /** What a customer is told about their booking. */
 export type CustomerMailKind =

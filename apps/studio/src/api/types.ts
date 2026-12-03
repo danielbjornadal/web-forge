@@ -4,6 +4,7 @@ import type {
   Issue,
   MediaKind,
   MediaVariant,
+  OpeningHours,
   Section,
   SiteDocument,
   SiteSettings,
@@ -218,3 +219,128 @@ export type Submission = {
   /** Why a `skipped` message was not e-mailed. */
   mailSkippedReason?: "site_unclaimed" | "no_recipient";
 };
+
+export type BookingStatus =
+  | "requested"
+  | "confirmed"
+  | "declined"
+  | "cancelled"
+  | "completed"
+  | "no_show";
+
+/** How a site takes bookings. */
+export type BookingSettings = {
+  enabled: boolean;
+  slotIntervalMinutes: number;
+  minNoticeMinutes: number;
+  horizonDays: number;
+  cancelNoticeHours: number;
+  reminderHours: number;
+  notifyEmail: string | null;
+  /** Null: the published opening hours. */
+  hours: OpeningHours | null;
+};
+
+export type BookingServiceView = {
+  id: string;
+  name: string;
+  description: string | null;
+  durationMinutes: number;
+  bufferMinutes: number;
+  price: string | null;
+  confirmation: "automatic" | "manual";
+  active: boolean;
+  position: number;
+};
+
+export type BookingEmployeeView = {
+  id: string;
+  name: string;
+  title: string | null;
+  email: string | null;
+  /** Null: the site's booking hours. */
+  hours: OpeningHours | null;
+  active: boolean;
+  position: number;
+  serviceIds: string[];
+};
+
+export type BookingSetup = {
+  settings: BookingSettings;
+  services: BookingServiceView[];
+  employees: BookingEmployeeView[];
+};
+
+export type BookingContact = {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+};
+
+export type BookingView = {
+  id: string;
+  status: BookingStatus;
+  source: "website" | "studio";
+  startsAt: string;
+  endsAt: string;
+  busyUntil: string;
+  service: { id: string | null; name: string };
+  employee: { id: string | null; name: string };
+  customer: BookingContact;
+  comment: string | null;
+  reminderSentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Time off of one employee, or of the whole business when `employeeId` is null. */
+export type BookingBlock = {
+  id: string;
+  employeeId: string | null;
+  startsAt: string;
+  endsAt: string;
+  note: string | null;
+  createdAt: string;
+};
+
+export type DaySlots = { date: string; slots: { startsAt: string; employeeIds: string[] }[] };
+
+export type CustomerView = BookingContact & {
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CustomerSummary = CustomerView & { bookings: number; lastBookingAt: string | null };
+
+export type CustomerNote = {
+  id: string;
+  body: string;
+  author: { id: string; name: string };
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TimelineEntry =
+  | { kind: "booking"; at: string; booking: BookingView }
+  | { kind: "note"; at: string; note: CustomerNote }
+  | {
+      kind: "message";
+      at: string;
+      message: { id: string; pagePath: string; status: string; excerpt: string };
+    };
+
+export type CustomerDetails = {
+  customer: CustomerView;
+  notes: CustomerNote[];
+  timeline: TimelineEntry[];
+};
+
+export type NewBooking = {
+  serviceId: string;
+  employeeId: string;
+  startsAt: string;
+  comment?: string | null;
+  notify?: boolean;
+} & ({ customerId: string } | { customer: { name: string; email?: string; phone?: string } });

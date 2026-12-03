@@ -33,6 +33,21 @@ export function formatCalendarDate(isoDate: string, locale: Locale): string {
   }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
+/** `14:30`, in Norwegian time. */
+export function formatTime(iso: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: zone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
+/** `09:00–10:30`, in Norwegian time. */
+export function formatTimeRange(startIso: string, endIso: string, locale: Locale): string {
+  return `${formatTime(startIso, locale)}–${formatTime(endIso, locale)}`;
+}
+
 export function formatBytes(bytes: number, locale: Locale): string {
   const units = ["B", "kB", "MB", "GB"];
   let value = bytes;

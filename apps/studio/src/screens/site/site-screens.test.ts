@@ -18,11 +18,12 @@ it.each([
       "design",
       "settings",
       "publish",
+      "booking-setup",
       "inbox",
     ],
     start: "edit",
   },
-  { who: "staff", actions: staff, screens: ["inbox"], start: "inbox" },
+  { who: "staff", actions: staff, screens: ["bookings", "customers", "inbox"], start: "bookings" },
   { who: "a key that only reads", actions: ["read"] as SiteAction[], screens: [], start: null },
 ])("$who sees $screens and starts on $start", ({ actions, screens, start }) => {
   expect(allowedScreens(actions).map((s) => s.path)).toEqual(screens);

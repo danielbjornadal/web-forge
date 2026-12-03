@@ -41,7 +41,8 @@ export async function sendBookingReminders(deps: JobDeps, now: Date): Promise<{ 
     and ${bookings.reminderSentAt} is null
     and ${bookings.startsAt} > ${at}
     and ${bookings.startsAt} <= ${at} + make_interval(hours => ${reminderHours})
-    and exists (select 1 from ${sites} where ${sites.id} = ${bookings.siteId} and ${sites.status} = 'claimed')`;
+    and exists (select 1 from ${sites} where ${sites.id} = ${bookings.siteId} and ${sites.status} = 'claimed')
+    and exists (select 1 from ${customers} where ${customers.id} = ${bookings.customerId} and ${customers.email} is not null)`;
   const due = await deps.db
     .select({ id: bookings.id })
     .from(bookings)

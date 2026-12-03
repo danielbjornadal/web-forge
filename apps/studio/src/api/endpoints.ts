@@ -1,10 +1,22 @@
 import type { FieldsDescriptor, MediaKind, SiteSettings } from "@forge/schema";
 import { request, upload } from "./client";
 import type {
+  BookingBlock,
+  BookingEmployeeView,
+  BookingServiceView,
+  BookingSettings,
+  BookingSetup,
+  BookingStatus,
+  BookingView,
   Claim,
   CollectionView,
+  CustomerDetails,
+  CustomerNote,
+  CustomerSummary,
+  CustomerView,
   DataSourceDetail,
   DataSourceView,
+  DaySlots,
   DomainView,
   DraftResult,
   Invite,
@@ -13,6 +25,7 @@ import type {
   Me,
   MediaView,
   Member,
+  NewBooking,
   NewSection,
   PageSummary,
   PageView,
@@ -301,6 +314,123 @@ export const api = {
     }).then((r) => r.submission),
   deleteSubmission: (siteId: string, submissionId: string) =>
     request<void>(`${site(siteId)}/form-submissions/${enc(submissionId)}`, { method: "DELETE" }),
+
+  getBookingSetup: (siteId: string) => request<BookingSetup>(`${site(siteId)}/booking-setup`),
+  updateBookingSettings: (siteId: string, settings: Partial<BookingSettings>) =>
+    request<{ settings: BookingSettings }>(`${site(siteId)}/booking-setup`, {
+      method: "PATCH",
+      body: settings,
+    }).then((r) => r.settings),
+  createService: (siteId: string, service: Partial<BookingServiceView>) =>
+    request<{ service: BookingServiceView }>(`${site(siteId)}/booking-services`, {
+      method: "POST",
+      body: service,
+    }).then((r) => r.service),
+  updateService: (siteId: string, serviceId: string, service: Partial<BookingServiceView>) =>
+    request<{ service: BookingServiceView }>(`${site(siteId)}/booking-services/${enc(serviceId)}`, {
+      method: "PATCH",
+      body: service,
+    }).then((r) => r.service),
+  deleteService: (siteId: string, serviceId: string) =>
+    request<void>(`${site(siteId)}/booking-services/${enc(serviceId)}`, { method: "DELETE" }),
+  createEmployee: (siteId: string, employee: Partial<BookingEmployeeView>) =>
+    request<{ employee: BookingEmployeeView }>(`${site(siteId)}/booking-employees`, {
+      method: "POST",
+      body: employee,
+    }).then((r) => r.employee),
+  updateEmployee: (siteId: string, employeeId: string, employee: Partial<BookingEmployeeView>) =>
+    request<{ employee: BookingEmployeeView }>(
+      `${site(siteId)}/booking-employees/${enc(employeeId)}`,
+      { method: "PATCH", body: employee },
+    ).then((r) => r.employee),
+  deleteEmployee: (siteId: string, employeeId: string) =>
+    request<void>(`${site(siteId)}/booking-employees/${enc(employeeId)}`, { method: "DELETE" }),
+
+  listBookings: (
+    siteId: string,
+    query: {
+      from?: string;
+      to?: string;
+      status?: string;
+      employeeId?: string;
+      customerId?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ) => request<{ items: BookingView[]; total: number }>(`${site(siteId)}/bookings`, { query }),
+  createBooking: (siteId: string, booking: NewBooking) =>
+    request<{ booking: BookingView }>(`${site(siteId)}/bookings`, {
+      method: "POST",
+      body: booking,
+    }).then((r) => r.booking),
+  updateBooking: (
+    siteId: string,
+    bookingId: string,
+    change: { status?: BookingStatus; startsAt?: string; employeeId?: string; notify?: boolean },
+  ) =>
+    request<{ booking: BookingView }>(`${site(siteId)}/bookings/${enc(bookingId)}`, {
+      method: "PATCH",
+      body: change,
+    }).then((r) => r.booking),
+  bookingSlots: (
+    siteId: string,
+    query: { serviceId: string; employeeId?: string; from: string; to: string; except?: string },
+  ) => request<{ days: DaySlots[] }>(`${site(siteId)}/booking-slots`, { query }),
+  listBlocks: (siteId: string, query: { from: string; to: string }) =>
+    request<{ blocks: BookingBlock[] }>(`${site(siteId)}/booking-blocks`, { query }).then(
+      (r) => r.blocks,
+    ),
+  createBlock: (
+    siteId: string,
+    block: { employeeId: string | null; startsAt: string; endsAt: string; note?: string },
+  ) =>
+    request<{ block: BookingBlock }>(`${site(siteId)}/booking-blocks`, {
+      method: "POST",
+      body: block,
+    }).then((r) => r.block),
+  deleteBlock: (siteId: string, blockId: string) =>
+    request<void>(`${site(siteId)}/booking-blocks/${enc(blockId)}`, { method: "DELETE" }),
+
+  listCustomers: (
+    siteId: string,
+    query: { q?: string; tag?: string; limit?: number; offset?: number } = {},
+  ) => request<{ items: CustomerSummary[]; total: number }>(`${site(siteId)}/customers`, { query }),
+  customersExportUrl: (siteId: string) => `${site(siteId)}/customers/export`,
+  getCustomer: (siteId: string, customerId: string) =>
+    request<CustomerDetails>(`${site(siteId)}/customers/${enc(customerId)}`),
+  createCustomer: (
+    siteId: string,
+    customer: { name: string; email?: string | null; phone?: string | null; tags?: string[] },
+  ) =>
+    request<{ customer: CustomerView }>(`${site(siteId)}/customers`, {
+      method: "POST",
+      body: customer,
+    }).then((r) => r.customer),
+  updateCustomer: (
+    siteId: string,
+    customerId: string,
+    customer: { name?: string; email?: string | null; phone?: string | null; tags?: string[] },
+  ) =>
+    request<{ customer: CustomerView }>(`${site(siteId)}/customers/${enc(customerId)}`, {
+      method: "PATCH",
+      body: customer,
+    }).then((r) => r.customer),
+  deleteCustomer: (siteId: string, customerId: string) =>
+    request<void>(`${site(siteId)}/customers/${enc(customerId)}`, { method: "DELETE" }),
+  addNote: (siteId: string, customerId: string, body: string) =>
+    request<{ note: CustomerNote }>(`${site(siteId)}/customers/${enc(customerId)}/notes`, {
+      method: "POST",
+      body: { body },
+    }).then((r) => r.note),
+  updateNote: (siteId: string, customerId: string, noteId: string, body: string) =>
+    request<{ note: CustomerNote }>(
+      `${site(siteId)}/customers/${enc(customerId)}/notes/${enc(noteId)}`,
+      { method: "PATCH", body: { body } },
+    ).then((r) => r.note),
+  deleteNote: (siteId: string, customerId: string, noteId: string) =>
+    request<void>(`${site(siteId)}/customers/${enc(customerId)}/notes/${enc(noteId)}`, {
+      method: "DELETE",
+    }),
 };
 
 export type Api = typeof api;

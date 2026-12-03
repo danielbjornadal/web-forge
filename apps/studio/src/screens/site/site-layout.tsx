@@ -5,6 +5,7 @@ import { UserMenu } from "../../auth/user-menu";
 import { useI18n } from "../../i18n";
 import { cx } from "../../ui/cx";
 import { Icon, Notice, Spinner } from "../../ui/misc";
+import { useRequestedCount } from "./bookings-data";
 import { liveSiteUrl, useSite } from "./data";
 import { useUnreadCount } from "./inbox-data";
 import { allowedScreens, startScreen } from "./site-screens";
@@ -14,8 +15,13 @@ export function SiteLayout() {
   const { t } = useI18n();
   const site = useSite(siteId);
   const unread = useUnreadCount(siteId).data ?? 0;
+  const requested =
+    useRequestedCount(siteId, site.data?.actions.includes("bookings") === true).data ?? 0;
   const base = `/sites/${encodeURIComponent(siteId)}`;
-  const badges: Record<string, number> = { inbox: unread };
+  const badges: Record<string, { count: number; label: (n: number) => string }> = {
+    inbox: { count: unread, label: t.nav.unread },
+    bookings: { count: requested, label: t.nav.requested },
+  };
   const links = allowedScreens(site.data?.actions ?? []).map((screen) => ({
     to: `${base}/${screen.path}`,
     label: screen.label(t),
@@ -61,11 +67,11 @@ export function SiteLayout() {
               }
             >
               {link.label}
-              {link.badge ? " " : null}
-              {link.badge ? (
+              {link.badge?.count ? " " : null}
+              {link.badge?.count ? (
                 <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-semibold text-white">
-                  <span aria-hidden="true">{link.badge}</span>
-                  <span className="sr-only">{t.nav.unread(link.badge)}</span>
+                  <span aria-hidden="true">{link.badge.count}</span>
+                  <span className="sr-only">{link.badge.label(link.badge.count)}</span>
                 </span>
               ) : null}
             </NavLink>
