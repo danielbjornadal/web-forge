@@ -44,6 +44,7 @@ export function engineContext(context: RenderContextInput, now: Date): EngineCon
     today: context.today ?? osloDate(now),
     renderedAt: context.renderedAt ?? now.getTime(),
     site,
+    ...(context.data && { data: context.data }),
   };
 }
 

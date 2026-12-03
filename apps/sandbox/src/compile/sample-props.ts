@@ -1,4 +1,11 @@
-import type { FieldDef, Fields, MediaRef } from "@forge/schema";
+import {
+  type DataRef,
+  type DataValue,
+  type FieldDef,
+  type Fields,
+  listDataPaths,
+  type MediaRef,
+} from "@forge/schema";
 
 export const SAMPLE_PAGE_ID = "sample-page";
 export const SAMPLE_IMAGE_ID = "sample-image";
@@ -41,6 +48,30 @@ export const sampleMedia: Record<string, MediaRef> = {
 
 export const samplePages: Record<string, string> = { [SAMPLE_PAGE_ID]: "/" };
 
+export const SAMPLE_DATA_SOURCE = "sample";
+
+/**
+ * The data of the test render and the binding of its `dataRef` fields: the first scalar of
+ * the first data source given, or a sample source holding `{ "value": 42 }` when none has one.
+ */
+export function sampleData(
+  data: Record<string, DataValue>,
+  now: Date,
+): { data: Record<string, DataValue>; ref: DataRef } {
+  for (const [source, entry] of Object.entries(data)) {
+    const scalar = listDataPaths(entry.value).find(
+      (p) => p.type !== "array" && p.type !== "object",
+    );
+    if (scalar) return { data, ref: { source, path: scalar.path } };
+  }
+  const ref = { source: SAMPLE_DATA_SOURCE, path: "value" };
+  if (Object.hasOwn(data, SAMPLE_DATA_SOURCE)) return { data, ref };
+  return {
+    data: { ...data, [SAMPLE_DATA_SOURCE]: { value: { value: 42 }, fetchedAt: now.toISOString() } },
+    ref,
+  };
+}
+
 const LIST_ITEMS = 3;
 
 function sampleText(def: { label: string; maxLength?: number }, index: number): string {
@@ -55,7 +86,7 @@ function sampleNumber(def: Extract<FieldDef, { kind: "number" }>, index: number)
   return def.integer ? Math.round(value) : value;
 }
 
-function sampleValue(def: FieldDef, index: number): unknown {
+function sampleValue(def: FieldDef, index: number, ref: DataRef): unknown {
   if (def.default !== undefined) return structuredClone(def.default);
   switch (def.kind) {
     case "text":
@@ -81,27 +112,29 @@ function sampleValue(def: FieldDef, index: number): unknown {
       return "#1f4e79";
     case "collectionRef":
       return "sample-collection";
+    case "dataRef":
+      return ref;
     case "list": {
       let count = Math.max(def.minItems ?? 0, LIST_ITEMS);
       if (def.maxItems !== undefined) count = Math.min(count, def.maxItems);
-      return Array.from({ length: count }, (_, i) => sampleValue(def.of, i + 1));
+      return Array.from({ length: count }, (_, i) => sampleValue(def.of, i + 1, ref));
     }
     case "group":
-      return sampleOf(def.fields, index);
+      return sampleOf(def.fields, index, ref);
   }
 }
 
-function sampleOf(fields: Fields, index: number): Record<string, unknown> {
+function sampleOf(fields: Fields, index: number, ref: DataRef): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(fields).map(([name, def]) => [name, sampleValue(def, index)]),
+    Object.entries(fields).map(([name, def]) => [name, sampleValue(def, index, ref)]),
   );
 }
 
 /**
  * Props for the test render of a section: every field filled in, with its
- * default or a plausible value of its kind. List items are numbered, so keys
- * built from their text are unique.
+ * default or a plausible value of its kind, and `dataRef` fields with `ref`. List items
+ * are numbered, so keys built from their text are unique.
  */
-export function sampleProps(fields: Fields): Record<string, unknown> {
-  return sampleOf(fields, 0);
+export function sampleProps(fields: Fields, ref: DataRef): Record<string, unknown> {
+  return sampleOf(fields, 0, ref);
 }

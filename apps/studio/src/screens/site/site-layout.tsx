@@ -22,6 +22,7 @@ export function SiteLayout() {
     { to: `${base}/pages`, label: t.nav.pages },
     { to: `${base}/media`, label: t.nav.media },
     { to: `${base}/collections`, label: t.nav.collections },
+    { to: `${base}/data-sources`, label: t.nav.dataSources },
     { to: `${base}/design`, label: t.nav.design },
     { to: `${base}/settings`, label: t.nav.settings },
     { to: `${base}/publish`, label: t.nav.publish },

@@ -8,6 +8,7 @@ import { loadRendererConfig } from "./config";
 import { createFormsApi } from "./forms/api";
 import { createLogger } from "./logger";
 import { createDbDocuments, createDbHostResolver } from "./sources/db";
+import { createApiLiveSource } from "./sources/live-api";
 import { createApiPreviewSource } from "./sources/preview-api";
 import { createS3MediaStore } from "./sources/s3";
 
@@ -45,6 +46,12 @@ const app = createApp({
       timeoutMs: config.previewTimeoutMs,
     }),
   },
+  live: createApiLiveSource({
+    apiUrl: config.apiInternalUrl,
+    token: config.forms.internalToken,
+    logger,
+    waitMs: config.liveTimeoutMs,
+  }),
   media: createS3MediaStore(s3, config.s3.bucket),
   assets,
   readiness: {

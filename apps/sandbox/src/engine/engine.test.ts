@@ -128,6 +128,28 @@ describe("render engine", () => {
     },
   );
 
+  it("gives a section the data of the render context", async () => {
+    const reader = section(
+      "exports.default = () => jsx('p', { children: kit.useData('pool').value.live_delegators + ',' + kit.useDataRef({ source: 'pool', path: 'blocks.0.slot' }).value + ',' + String(kit.useData('other')) });",
+    );
+    const data = {
+      pool: {
+        value: { live_delegators: 46, blocks: [{ slot: 7 }] },
+        fetchedAt: "2026-12-03T14:30:07Z",
+      },
+    };
+    const withData = JSON.stringify(
+      engineContext(
+        { locale: "nb-NO", mode: "published", sectionId: "s1", pages: {}, media: {}, data },
+        new Date("2026-12-03T15:00:00Z"),
+      ),
+    );
+    expect(await pool.render({ bundle: reader, propsJson: "{}", contextJson: withData })).toEqual({
+      ok: true,
+      html: "<p>46,7,undefined</p>",
+    });
+  });
+
   it("isolates renders from each other", async () => {
     const pollute = section(
       "Object.prototype.polluted = 'yes'; globalThis.leak = 'yes'; exports.default = () => null;",

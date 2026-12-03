@@ -4,6 +4,7 @@ import { authoringGuide } from "./guide";
 import type { ToolContext } from "./tool";
 import { registerCollectionTools } from "./tools/collections";
 import { registerCustomSectionTools } from "./tools/custom-sections";
+import { registerDataSourceTools } from "./tools/data-sources";
 import { registerDiscoveryTools } from "./tools/discovery";
 import { registerMediaTools } from "./tools/media";
 import { registerPageTools } from "./tools/pages";
@@ -39,6 +40,7 @@ export function createForgeMcpServer(ctx: ToolContext): McpServer {
   registerPageTools(server, ctx);
   registerCollectionTools(server, ctx);
   registerCustomSectionTools(server, ctx);
+  registerDataSourceTools(server, ctx);
   registerMediaTools(server, ctx);
   registerPublishingTools(server, ctx);
 

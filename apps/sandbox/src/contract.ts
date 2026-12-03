@@ -1,4 +1,4 @@
-import { idSchema, mediaRefSchema, siteLocales } from "@forge/schema";
+import { dataValuesSchema, idSchema, mediaRefSchema, siteLocales } from "@forge/schema";
 import { z } from "zod";
 
 export const MAX_SOURCE_BYTES = 64 * 1024;
@@ -23,6 +23,8 @@ export const compileRequestSchema = z.strictObject({
   slug: z.string().min(1).max(64),
   source: z.string(),
   fields: z.unknown(),
+  /** The values of the data sources the section reads, by slug, for the test render. */
+  data: dataValuesSchema.optional(),
 });
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -42,6 +44,8 @@ export const renderContextSchema = z.strictObject({
   renderedAt: z.number().int().nonnegative().optional(),
   /** The site's settings, for sections that read them from the render context. */
   site: z.record(z.string(), z.unknown()).optional(),
+  /** The values of the data sources the section reads, by slug, for `useData`. */
+  data: dataValuesSchema.optional(),
 });
 
 export type RenderContextInput = z.infer<typeof renderContextSchema>;

@@ -1,14 +1,19 @@
+import type { DataRef } from "./data";
 import type { FieldDef, Fields } from "./fields";
 import { type RichTextDocument, richTextLinks } from "./rich-text";
 import type { FileValue, ImageValue, LinkValue } from "./values";
 
 export type IssuePath = (string | number)[];
 
-/** A reference from a field value to another row of the same site. */
-export type Reference = { kind: "page" | "media" | "collection"; id: string; path: IssuePath };
+/** A reference from a field value to another row of the same site; a data source by slug. */
+export type Reference = {
+  kind: "page" | "media" | "collection" | "dataSource";
+  id: string;
+  path: IssuePath;
+};
 
 /**
- * Every page, media and collection reference in values of `fields`.
+ * Every page, media, collection and data source reference in values of `fields`.
  * Expects values that passed `fieldsSchema(fields)`.
  */
 export function collectReferences(
@@ -35,6 +40,9 @@ export function collectReferences(
         return;
       case "collectionRef":
         references.push({ kind: "collection", id: value as string, path: at });
+        return;
+      case "dataRef":
+        references.push({ kind: "dataSource", id: (value as DataRef).source, path: at });
         return;
       case "list":
         (value as unknown[]).forEach((item, index) => {

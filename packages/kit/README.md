@@ -10,7 +10,7 @@
 
 ## Render context
 
-`RenderContext` is a React context the renderer provides around every page; `useRenderContext()` reads it. It holds the site's locale and settings, the theme, the mode (`published` or `preview`), the page being rendered, today's date in the site's time zone, resolvers for page links, site paths, media items and the contact form's address, and, under `form`, what contact forms need besides: the signed time stamp of a section's form, the outcome of the visitor's last post, and the Turnstile site key. The renderer provides `form`; custom sections have none, as they cannot hold forms.
+`RenderContext` is a React context the renderer provides around every page; `useRenderContext()` reads it. It holds the site's locale and settings, the theme, the mode (`published` or `preview`), the page being rendered, today's date in the site's time zone, resolvers for page links, site paths, media items and the contact form's address, under `data` the values of the site's data sources by slug (a custom section gets those it reads), and, under `form`, what contact forms need besides: the signed time stamp of a section's form, the outcome of the visitor's last post, and the Turnstile site key. The renderer provides `form`; custom sections have none, as they cannot hold forms.
 
 ## Primitives
 
@@ -26,9 +26,17 @@
 | `Icon`        | An inline SVG icon from a small set (`iconNames`), hidden from assistive technology unless it has a `title`                                                                              |
 | `field(name)` | `{ "data-field": name }` in preview mode and `{}` otherwise; spread it on the element that shows a field                                                                                 |
 
+## Data
+
+| Export            | Gives                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `useData(slug)`   | `{ value, fetchedAt }` of a data source of the site, or `undefined` while it has no value                |
+| `useDataRef(ref)` | `{ value, fetchedAt }` of the value a `dataRef` field points to, or `undefined`                          |
+| `readDataPath`    | The value at a path of keys and array indexes (`blocks.0.slotTime`) in a JSON value; own properties only |
+
 ## Formatters
 
-`formatTime`, `formatTimeRange`, `formatDate`, `formatWeekday`, `formatWeekdayRange`, `formatNumber`, `formatPrice` and `formatFileSize` format for `nb-NO`, `nn-NO` and `en-GB`. Dates put the day first (`30.10.2026`, `30. oktober 2026`, `30 October 2026`), times use the 24-hour clock (`08:00–16:00`), and Norwegian weekday and month names are lower case.
+`formatTime`, `formatTimeRange`, `formatDate`, `formatDateTime`, `formatWeekday`, `formatWeekdayRange`, `formatNumber`, `formatPrice` and `formatFileSize` format for `nb-NO`, `nn-NO` and `en-GB`. Dates put the day first (`30.10.2026`, `30. oktober 2026`, `30 October 2026`), times use the 24-hour clock (`08:00–16:00`), and Norwegian weekday and month names are lower case. `formatDateTime` shows an instant in Norwegian time, CET or CEST by the date: `30.10.2026 kl. 14:30` in Norwegian, `30.10.2026 14:30` in English.
 
 ## Styling
 

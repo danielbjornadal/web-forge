@@ -13,10 +13,18 @@ export type FetchResponse = {
   body: Readable;
 };
 
-/** DNS and HTTP for imports by URL. `request` must connect to one of `addresses` only. */
+/** Request headers that replace the transport's defaults (`user-agent`, `accept`). */
+export type FetchHeaders = Record<string, string>;
+
+/** DNS and HTTP for fetches by URL. `request` must connect to one of `addresses` only. */
 export type UrlFetchTransport = {
   resolve(hostname: string): Promise<ResolvedAddress[]>;
-  request(url: URL, addresses: ResolvedAddress[], signal: AbortSignal): Promise<FetchResponse>;
+  request(
+    url: URL,
+    addresses: ResolvedAddress[],
+    signal: AbortSignal,
+    headers?: FetchHeaders,
+  ): Promise<FetchResponse>;
 };
 
 export type FetchPolicy = {
@@ -106,6 +114,7 @@ export async function fetchPublicUrl(
   transport: UrlFetchTransport,
   policy: FetchPolicy,
   signal: AbortSignal,
+  headers?: FetchHeaders,
 ): Promise<{ url: URL; response: FetchResponse }> {
   let url: URL;
   try {
@@ -118,7 +127,7 @@ export async function fetchPublicUrl(
     const addresses = await vettedAddresses(url, transport, policy);
     let response: FetchResponse;
     try {
-      response = await transport.request(url, addresses, signal);
+      response = await transport.request(url, addresses, signal, headers);
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError(
@@ -154,7 +163,7 @@ export const nodeFetchTransport: UrlFetchTransport = {
     const found = await lookup(hostname, { all: true, verbatim: true });
     return found.map((a) => ({ address: a.address, family: a.family === 6 ? 6 : 4 }));
   },
-  async request(url, addresses, signal) {
+  async request(url, addresses, signal, headers) {
     const pinned: LookupFunction = (_hostname, options, callback) => {
       if (options.all) callback(null, addresses);
       else {
@@ -168,7 +177,7 @@ export const nodeFetchTransport: UrlFetchTransport = {
       const response = await request(url, {
         dispatcher: agent,
         method: "GET",
-        headers: { "user-agent": "WebForge-MediaImport/1", accept: "*/*" },
+        headers: { "user-agent": "WebForge-MediaImport/1", accept: "*/*", ...headers },
         signal,
       });
       const body = response.body as unknown as Readable;

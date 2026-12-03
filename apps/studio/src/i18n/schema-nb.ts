@@ -22,6 +22,7 @@ export const schemaNb: Record<string, string> = {
   FAQ: "Spørsmål og svar",
   Logos: "Logoer",
   Downloads: "Nedlastinger",
+  "Key figures": "Nøkkeltall",
 
   // Fields
   Logo: "Logo",
@@ -217,4 +218,27 @@ export const schemaNb: Record<string, string> = {
   "An even grid.": "Et jevnt rutenett.",
   "One file per row.": "Én fil per rad.",
   "Files as cards in a grid.": "Filer som kort i rutenett.",
+
+  // Key figures
+  "A few figures or facts read from the site's data sources, such as members, stake or the next date, each with a label; they follow the source without a publish.":
+    "Noen få tall eller fakta fra nettstedets datakilder, som medlemmer, innsats eller neste dato, hver med en etikett; de følger kilden uten publisering.",
+  "Figures side by side in a band.": "Tallene side om side i et bånd.",
+  "Each figure on its own card.": "Hvert tall på sitt eget kort.",
+  Figures: "Tall",
+  Figure: "Tall",
+  Label: "Etikett",
+  Value: "Verdi",
+  Format: "Format",
+  Number: "Tall",
+  Date: "Dato",
+  "Date and time": "Dato og klokkeslett",
+  "Number of items": "Antall elementer",
+  Decimals: "Desimaler",
+  "Divide by": "Del på",
+  "Such as 1000000 to show lovelace as ADA.": "For eksempel 1000000 for å vise lovelace som ADA.",
+  "Before the value": "Foran verdien",
+  "After the value": "Etter verdien",
+  "Such as ADA or %.": "For eksempel ADA eller %.",
+  "Text while there is no value": "Tekst når verdien mangler",
+  "Show when updated": "Vis når tallene ble oppdatert",
 };

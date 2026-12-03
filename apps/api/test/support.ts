@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import {
   type Database,
   eq,
@@ -16,7 +17,9 @@ import { createSession, SESSION_COOKIE } from "../src/auth/sessions";
 import type { AuthSettings } from "../src/auth/settings";
 import { loadApiConfig } from "../src/config";
 import { createRenderCache } from "../src/services/custom-render";
+import { createDataFetcher } from "../src/services/data/fetcher";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
+import type { UrlFetchTransport } from "../src/services/media/fetch-url";
 import { memoryMediaStorage } from "../src/services/media/storage";
 import type {
   CompileRequest,
@@ -96,6 +99,49 @@ export function userPrincipal(userId: string, email: string, isPlatformAdmin = f
   return { kind: "user", userId, email, isPlatformAdmin };
 }
 
+export const testDataSettings = {
+  timeoutMs: 5000,
+  maxBytes: 256 * 1024,
+  extraPorts: [],
+  allowPrivate: false,
+};
+
+/**
+ * DNS and HTTP for tests of fetches: every host resolves to a public address except
+ * `internal.example`, and `answer` gives the response to each address. `requested` lists
+ * the addresses requested, in order.
+ */
+export function fakeTransport(answer: (url: URL) => { status?: number; body: string }) {
+  const requested: string[] = [];
+  const transport: UrlFetchTransport = {
+    async resolve(hostname) {
+      return [
+        { address: hostname === "internal.example" ? "10.0.0.5" : "93.184.216.34", family: 4 },
+      ];
+    },
+    async request(url) {
+      requested.push(url.href);
+      const { status = 200, body } = answer(url);
+      return { status, headers: {}, body: Readable.from([Buffer.from(body)]) };
+    },
+  };
+  return { transport, requested };
+}
+
+/** A data fetcher on `transport`, with the clock `now` and the cache `limits` when given. */
+export function testDataFetcher(
+  transport: UrlFetchTransport,
+  now?: () => number,
+  limits?: { cacheBytes: number; ownerBytes: number },
+) {
+  return createDataFetcher(testDataSettings, {
+    logger: pino({ level: "silent" }),
+    transport,
+    ...(now && { now }),
+    ...(limits && { limits }),
+  });
+}
+
 /** Service dependencies for tests: the given database, files in memory, a silent logger. */
 export function testServices(db: Database, overrides: Partial<ServiceDeps> = {}): ServiceDeps {
   return {
@@ -118,6 +164,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       fetch: { timeoutMs: 5000, extraPorts: [], allowPrivate: false },
     },
     customSections: { sandbox: null, cache: createRenderCache() },
+    data: createDataFetcher(testDataSettings, { logger: pino({ level: "silent" }) }),
     domains: {
       reservedDomains: ["sites.test", "studio.webforge.test"],
       cloudflare: null,

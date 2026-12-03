@@ -191,6 +191,9 @@ export function groupIssues(document: SiteDocument, issues: Issue[]): IssueGroup
           fieldPath(withoutLead(tail, "data")),
         ),
       });
+    } else if (area === "dataSources" && typeof index === "number") {
+      const source = document.dataSources?.[index];
+      rest.issues.push({ ...base, location: `Data source ${source?.slug ?? index}` });
     } else {
       rest.issues.push({ ...base, location: fieldPath(issue.path) || "Document" });
     }

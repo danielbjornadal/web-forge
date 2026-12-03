@@ -20,9 +20,9 @@ curl -sS -X POST http://localhost:3300/v1/compile \
 
 ## Writing a custom section
 
-A section is one TSX file with a default export: the component. It may import only `react` and `@forge/kit` (`Container`, `Section`, `Heading`, `Image`, `Link`, `Button`, `RichText`, `Icon`, `field()`, the formatters and `useRenderContext()`).
+A section is one TSX file with a default export: the component. It may import only `react` and `@forge/kit` (`Container`, `Section`, `Heading`, `Image`, `Link`, `Button`, `RichText`, `Icon`, `field()`, the formatters, `useRenderContext()`, and `useData()` and `useDataRef()` for the values of the site's data sources).
 
-- **Props.** The source sees an ambient `type Props` generated from the section's fields, without importing it: a field is present when it is required or has a default, and optional otherwise. The value types `RichTextDocument`, `ImageValue`, `FileValue` and `LinkValue` are ambient as well. A compile answers the generated type as `propsType`.
+- **Props.** The source sees an ambient `type Props` generated from the section's fields, without importing it: a field is present when it is required or has a default, and optional otherwise. The value types `RichTextDocument`, `ImageValue`, `FileValue`, `LinkValue` and `DataRef` are ambient as well. A compile answers the generated type as `propsType`.
 - **Synchronous.** Rendering is `renderToStaticMarkup` without timers or a microtask queue: promises never settle, so `use(promise)`, Suspense and effects do nothing. There is no `fetch`, `process`, `console`, `WebAssembly` or DOM.
 - **No `Intl`.** `toLocaleString`, `toLocaleDateString`, `toLocaleUpperCase`, `localeCompare` and the other locale methods throw. Format with the kit's `formatNumber`, `formatPrice`, `formatDate`, `formatTime` and friends.
 - **Styling** is Tailwind utility classes in `className`, with the site's theme: `bg-primary`, `text-muted`, `font-heading`, `rounded-theme`, `rounded-box`, `py-section`, `gap-gutter` and Tailwind's default scale. No `style` attribute and no `<style>`; arbitrary values that load a resource (`bg-[url(…)]`) are refused. Pictures go through the kit's `Image`.
@@ -34,13 +34,14 @@ Every `/v1` route requires `Authorization: Bearer <SANDBOX_TOKEN>`, compared in 
 
 ### `POST /v1/compile`
 
-Body, at most 512 KB:
+Body, at most 4 MB:
 
 | Field    | Value                                                                                                          |
 | -------- | -------------------------------------------------------------------------------------------------------------- |
 | `slug`   | The section type's slug, 1–64 characters; the test render uses `custom-<slug>` as section id                   |
 | `source` | The TSX source, at most 64 KB as UTF-8                                                                         |
 | `fields` | The section's field descriptor (`FieldsDescriptor` of `@forge/schema`), validated with `parseFieldsDescriptor` |
+| `data`   | Optional: the values of the data sources the section reads, `{ <slug>: { value, fetchedAt } }`                 |
 
 The stages run in order and the first that fails answers:
 
@@ -48,7 +49,7 @@ The stages run in order and the first that fails answers:
 2. **syntax**, **imports**, **types**: TypeScript parses the source, the import rules are checked (only `react`, `react/jsx-runtime` and `@forge/kit`; no dynamic `import()`, `require`, `import.meta`, top-level `await` or triple-slash directives; a default export) and the source is type-checked in strict mode against React's and the kit's types, with `Props` ambient.
 3. **css**: Tailwind builds the utilities whose class names appear in the source, with the kit's theme mapping, as one `@layer utilities` block without preflight or theme variables. CSS containing `url(`, `src(`, `image-set(`, `image(`, `@import`, `expression(`, `javascript:`, a binding, `</` or `<!`, also behind CSS escapes, is refused.
 4. esbuild bundles the source (JSX automatic, ES2023, CommonJS wrapped into one expression); a bundle over 256 KB fails as **size**.
-5. **render**: the bundle renders once in preview mode, with props built from the fields (each field's default, else a plausible value of its kind) and sample media and pages.
+5. **render**: the bundle renders once in preview mode, with props built from the fields (each field's default, else a plausible value of its kind) and sample media and pages, and with `data` in the render context. A `dataRef` field points to the first scalar of the first source in `data`, or to a sample source `sample` holding `{ "value": 42 }`.
 
 `200` when it compiles:
 
@@ -99,6 +100,7 @@ Body, at most 4 MB:
 | `context.today`       | Optional: today as an ISO date, default today in `Europe/Oslo`                                     |
 | `context.renderedAt`  | Optional: milliseconds since the epoch, default the time of the request                            |
 | `context.site`        | Optional: the site's settings, for sections that read them from the render context                 |
+| `context.data`        | Optional: the values of the data sources the section reads, `{ <slug>: { value, fetchedAt } }`     |
 
 The section renders inside the kit's `RenderContext`. Its HTML is sanitized with `sanitizeSectionHtml(html, { sectionId })` and then put in the kit's `Section`, rendered by the service itself: the wrapper is the only element with the section's `id` and, in preview, its `data-section-id`. The answer is final: sanitizing it again would also namespace the wrapper's own `id` and remove its `data-section-id`. Media addresses are root-relative, `/_media/<id>/<file>` with `<file>` `original` or `w<width>.<format>`, and page addresses are passed through as given, so the caller can prefix them for a preview.
 

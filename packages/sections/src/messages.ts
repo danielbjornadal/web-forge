@@ -26,6 +26,8 @@ export type Messages = {
   videoTitle: string;
   download: string;
   viewLarger: string;
+  /** When a section's data was fetched: `Oppdatert 03.12.2026 kl. 15:30`. */
+  updated: (time: string) => string;
   form: {
     heading: string;
     name: string;
@@ -68,6 +70,7 @@ const nb: Messages = {
   videoTitle: "Video",
   download: "Last ned",
   viewLarger: "Vis større",
+  updated: (time) => `Oppdatert ${time}`,
   form: {
     heading: "Send oss en melding",
     name: "Navn",
@@ -144,6 +147,7 @@ const en: Messages = {
   videoTitle: "Video",
   download: "Download",
   viewLarger: "View larger",
+  updated: (time) => `Updated ${time}`,
   form: {
     heading: "Send us a message",
     name: "Name",

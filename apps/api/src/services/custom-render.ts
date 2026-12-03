@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  type CustomSectionDef,
   collectReferences,
+  type DataValue,
+  type FieldDef,
+  type Fields,
   fieldsSchema,
   type Issue,
   type IssuePath,
@@ -69,6 +73,40 @@ export type CustomSectionRuntime = {
 export type CustomSectionBundles = Map<string, string | null>;
 
 const BATCH_SIZE = 50;
+/** The sandbox takes batches of at most 32 MB; a batch is cut before its JSON passes this. */
+const BATCH_BYTES = 24 * 1024 * 1024;
+
+function hasDataRef(fields: Fields): boolean {
+  const visit = (def: FieldDef): boolean =>
+    def.kind === "dataRef" ||
+    (def.kind === "list" && visit(def.of)) ||
+    (def.kind === "group" && hasDataRef(def.fields));
+  return Object.values(fields).some(visit);
+}
+
+/** Whether a custom section type reads data sources: it declares some, or has a `dataRef` field. */
+export function readsData(def: Pick<CustomSectionDef, "fields" | "dataSources">): boolean {
+  return (def.dataSources?.length ?? 0) > 0 || hasDataRef(def.fields);
+}
+
+/** Cuts the renders into batches of at most `BATCH_SIZE` items and about `BATCH_BYTES` of JSON. */
+function batches<T extends { item: RenderItem }>(instances: T[]): T[][] {
+  const result: T[][] = [];
+  let current: T[] = [];
+  let bytes = 0;
+  for (const instance of instances) {
+    const size = JSON.stringify(instance.item).length;
+    if (current.length > 0 && (current.length >= BATCH_SIZE || bytes + size > BATCH_BYTES)) {
+      result.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(instance);
+    bytes += size;
+  }
+  if (current.length > 0) result.push(current);
+  return result;
+}
 
 /** Today in Norway as an ISO date. */
 export function osloDate(now: Date): string {
@@ -117,12 +155,15 @@ function renderIssue(path: IssuePath, reason: string, message: string): Issue {
  * with the sandbox's code as `reason`; with `budgetMs`, sections not rendered within
  * it have the reason `timeout`. HTML beyond `MAX_RENDERED_TOTAL_LENGTH` in total is
  * left out with an issue `document_too_large`, so the document stays valid.
+ *
+ * A section's context carries the values in `document.data` of the data sources its type
+ * declares and its props bind. With `slugs`, only sections of those types are rendered.
  */
 export async function renderCustomSections(
   runtime: CustomSectionRuntime,
   document: SiteDocument,
   bundles: CustomSectionBundles,
-  options: { mode: RenderMode; today: string; budgetMs?: number },
+  options: { mode: RenderMode; today: string; budgetMs?: number; slugs?: ReadonlySet<string> },
 ): Promise<{ document: SiteDocument; issues: Issue[] }> {
   const renderedAt = osloMidnight(options.today);
   const defs = new Map(document.customSections.map((def) => [def.slug, def]));
@@ -136,6 +177,7 @@ export async function renderCustomSections(
     page.sections.forEach((section, sectionIndex) => {
       if (!section.type.startsWith("custom:")) return;
       const slug = section.type.slice("custom:".length);
+      if (options.slugs && !options.slugs.has(slug)) return;
       const def = defs.get(slug);
       if (!def) return;
       const parsed = fieldsSchema(def.fields).safeParse(section.props);
@@ -163,8 +205,10 @@ export async function renderCustomSections(
         today: options.today,
         renderedAt,
       };
+      const sources = new Set(def.dataSources ?? []);
       for (const reference of collectReferences(def.fields, props)) {
-        if (reference.kind === "page") {
+        if (reference.kind === "dataSource") sources.add(reference.id);
+        else if (reference.kind === "page") {
           const target = pagePaths.get(reference.id);
           if (target !== undefined) context.pages[reference.id] = target;
         } else if (reference.kind === "media") {
@@ -172,6 +216,11 @@ export async function renderCustomSections(
           if (ref) context.media[reference.id] = ref;
         }
       }
+      const data: Record<string, DataValue> = {};
+      for (const source of sources)
+        if (document.data && Object.hasOwn(document.data, source))
+          data[source] = document.data[source] as DataValue;
+      if (sources.size > 0) context.data = data;
       let bundleHash = bundleHashes.get(slug);
       if (!bundleHash) {
         bundleHash = sha256(bundle);
@@ -215,11 +264,11 @@ export async function renderCustomSections(
         renderIssue(instance.path, "timeout", "The custom section did not render in time"),
       );
   };
-  for (let start = 0; start < missing.length; start += BATCH_SIZE) {
-    const chunk = missing.slice(start, start + BATCH_SIZE);
+  const chunks = batches(missing);
+  for (const [index, chunk] of chunks.entries()) {
     const remaining = deadline === undefined ? undefined : deadline - performance.now();
     if (remaining !== undefined && remaining <= 0) {
-      outOfTime(missing.slice(start));
+      outOfTime(chunks.slice(index).flat());
       break;
     }
     try {
@@ -231,7 +280,7 @@ export async function renderCustomSections(
         remaining,
       );
       if (results === timedOut) {
-        outOfTime(missing.slice(start));
+        outOfTime(chunks.slice(index).flat());
         break;
       }
       chunk.forEach((instance, index) => {

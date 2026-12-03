@@ -89,7 +89,7 @@ export async function createPreviewLink(
  * rendered in preview mode. A custom section that cannot be rendered is an issue.
  */
 export async function getPreviewDocument(
-  deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "customSections">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "customSections" | "data">,
   token: string,
 ): Promise<{ siteId: string; document: SiteDocument; issues: Issue[] }> {
   const { siteId } = verifyPreviewToken(deps.preview.signingSecret, token, deps.clock.now());

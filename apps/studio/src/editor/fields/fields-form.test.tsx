@@ -28,6 +28,14 @@ vi.mock("../../api/endpoints", () => ({
   api: {
     listMedia: async () => ({ media: [cake], total: 1 }),
     mediaContentPath: () => "/media/content",
+    listDataSources: async () => [{ slug: "pool", name: "Pool" }],
+    getDataSource: async () => ({
+      slug: "pool",
+      fields: [
+        { path: "live_delegators", type: "number", example: 46 },
+        { path: "meta_json", type: "object", example: null },
+      ],
+    }),
   },
 }));
 
@@ -39,7 +47,7 @@ async function pickImage(user: UserEvent) {
   await user.click(await within(dialog).findByRole("button", { name: "cake.jpg" }));
 }
 
-const rows: { kind: string; def: FieldDef; valid: Step; invalid: Step }[] = [
+const rows: { kind: string; def: FieldDef; valid: Step; invalid: Step; saves?: unknown }[] = [
   {
     kind: "text",
     def: f.text({ label: "Name", required: true, maxLength: 10 }),
@@ -128,6 +136,18 @@ const rows: { kind: string; def: FieldDef; valid: Step; invalid: Step }[] = [
     valid: (user) => user.selectOptions(screen.getByLabelText(/^Menu/), "collection-1"),
     invalid: async () => {},
   },
+  {
+    kind: "dataRef",
+    def: f.dataRef({ label: "Figure", required: true }),
+    valid: async (user) => {
+      await screen.findByRole("option", { name: "Pool" });
+      await user.selectOptions(screen.getByLabelText("Data source"), "pool");
+      await screen.findByRole("option", { name: "live_delegators: 46" });
+      await user.selectOptions(screen.getByLabelText("Value"), "live_delegators");
+    },
+    invalid: async () => {},
+    saves: { source: "pool", path: "live_delegators" },
+  },
 ];
 
 function renderForm(def: FieldDef, onSave: (value: Record<string, unknown>) => void) {
@@ -149,16 +169,20 @@ function renderForm(def: FieldDef, onSave: (value: Record<string, unknown>) => v
 }
 
 describe("generated forms", () => {
-  it.each(rows)("the $kind widget saves a value its schema accepts", async ({ def, valid }) => {
-    const user = userEvent.setup();
-    const onSave = vi.fn();
-    renderForm(def, onSave);
-    await valid(user);
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(onSave).toHaveBeenCalledTimes(1);
-    const saved = onSave.mock.calls[0]?.[0];
-    expect(fieldsSchema({ field: def }).safeParse(saved).success).toBe(true);
-  });
+  it.each(rows)(
+    "the $kind widget saves a value its schema accepts",
+    async ({ def, valid, saves }) => {
+      const user = userEvent.setup();
+      const onSave = vi.fn();
+      renderForm(def, onSave);
+      await valid(user);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(onSave).toHaveBeenCalledTimes(1);
+      const saved = onSave.mock.calls[0]?.[0];
+      expect(fieldsSchema({ field: def }).safeParse(saved).success).toBe(true);
+      if (saves !== undefined) expect(saved).toEqual({ field: saves });
+    },
+  );
 
   it.each(rows)(
     "the $kind widget shows an invalid input and blocks the save",

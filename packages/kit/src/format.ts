@@ -155,6 +155,46 @@ export function formatDate(
   return weekday ? `${formatWeekday(weekday, locale)} ${text}` : text;
 }
 
+const HOUR_MS = 3_600_000;
+
+/** The last Sunday of a month (1–12) as a day of the month. */
+function lastSunday(year: number, month: number): number {
+  const lastDay = new Date(Date.UTC(year, month, 0));
+  return lastDay.getUTCDate() - lastDay.getUTCDay();
+}
+
+/**
+ * Norway's offset from UTC at an instant, in milliseconds: CEST (UTC+2) from 01:00 UTC on
+ * the last Sunday of March to 01:00 UTC on the last Sunday of October, CET (UTC+1) otherwise.
+ */
+function osloOffset(ms: number): number {
+  const year = new Date(ms).getUTCFullYear();
+  const summerStart = Date.UTC(year, 2, lastSunday(year, 3), 1);
+  const summerEnd = Date.UTC(year, 9, lastSunday(year, 10), 1);
+  return ms >= summerStart && ms < summerEnd ? 2 * HOUR_MS : HOUR_MS;
+}
+
+/**
+ * An instant (`2026-10-30T13:30:00Z`, or milliseconds since the epoch) in Norwegian time:
+ * `30.10.2026 kl. 14:30` in Norwegian, `30.10.2026 14:30` in English, with the date in
+ * `style` as `formatDate` has it. `time: false` leaves the time out. Returns a string
+ * input unchanged when it is no instant.
+ */
+export function formatDateTime(
+  instant: string | number,
+  locale: SiteLocale,
+  options: { style?: DateStyle; time?: boolean } = {},
+): string {
+  const ms = typeof instant === "number" ? instant : Date.parse(instant);
+  if (!Number.isFinite(ms)) return String(instant);
+  const local = new Date(ms + osloOffset(ms));
+  const isoDate = `${local.getUTCFullYear()}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())}`;
+  const date = formatDate(isoDate, locale, { style: options.style ?? "numeric" });
+  if (options.time === false) return date;
+  const time = `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`;
+  return isNorwegian(locale) ? `${date} kl. ${time}` : `${date} ${time}`;
+}
+
 /** A weekday's name: `mandag` / `Monday`, or with `short`: `man.` / `Mon`. Norwegian names are lower case. */
 export function formatWeekday(
   day: Weekday,

@@ -1,5 +1,5 @@
 import type { RendererSite } from "@forge/db/renderer";
-import type { Issue, SiteDocument } from "@forge/schema";
+import type { DataValues, Issue, SiteDocument } from "@forge/schema";
 
 export type { RendererSite };
 
@@ -26,6 +26,14 @@ export interface DocumentSource {
   published(site: RendererSite): Promise<SiteDocument | null>;
   /** The draft document behind a preview token. */
   preview(token: string): Promise<PreviewResult>;
+}
+
+/** What changes on a published page as its data sources change: their values and the HTML of the custom sections that read them. */
+export type LiveOverlay = { data: DataValues; rendered: Record<string, string> };
+
+export interface LiveContent {
+  /** The live content of a site's published document; null when it has no data sources or none is known yet. */
+  overlay(site: RendererSite, document: SiteDocument): Promise<LiveOverlay | null>;
 }
 
 export type MediaObject =

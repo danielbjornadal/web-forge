@@ -85,7 +85,7 @@ export function createApp(deps: AppDeps) {
 
   app.use("/v1/*", requireToken(deps.token));
 
-  app.post("/v1/compile", limit(512 * KB), async (c) => {
+  app.post("/v1/compile", limit(4 * MB), async (c) => {
     const body = await readBody(c, compileRequestSchema);
     if (!body.ok) return body.response;
     const started = Date.now();

@@ -3,6 +3,11 @@ import { z } from "zod";
 /** Ids of rows (pages, media, collections) are UUIDs in the database; the contract only needs opaque strings. */
 export const idSchema = z.string().min(1).max(64);
 
+export const slugSchema = z
+  .string()
+  .max(60)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Lowercase letters, digits and single hyphens");
+
 export const httpUrlSchema = z.url({ protocol: /^https?$/, hostname: z.regexes.domain }).max(2000);
 const mailtoSchema = z
   .string()

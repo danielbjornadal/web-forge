@@ -4,8 +4,8 @@ A custom section is a section type of one site, written as one TSX file. Use one
 
 ## Workflow
 
-1. Design the fields: the content the owner edits, with the same field kinds as a collection (`text`, `richText`, `image`, `file`, `link`, `number`, `boolean`, `select`, `colour`, `list`, `group`, `collectionRef`).
-2. `forge_save_custom_section` with `siteId`, `slug`, `name`, `fields` and `source`. A refused compile answers `invalid_custom_section` with `details.diagnostics`: fix the source at each `line` and `column` and save again. To change a saved section, send the `revision` from `forge_get_custom_section` or the last save.
+1. Design the fields: the content the owner edits, with the same field kinds as a collection (`text`, `richText`, `image`, `file`, `link`, `number`, `boolean`, `select`, `colour`, `list`, `group`, `collectionRef`, `dataRef`).
+2. `forge_save_custom_section` with `siteId`, `slug`, `name`, `fields`, `source` and, for a section that shows data sources, `dataSources`. A refused compile answers `invalid_custom_section` with `details.diagnostics`: fix the source at each `line` and `column` and save again. To change a saved section, send the `revision` from `forge_get_custom_section` or the last save.
 3. Place it like any section: `forge_add_section` (or `forge_set_page_sections`, `forge_create_page`) with `type: "custom:<slug>"` and props for its fields. `forge_get_section_type` with `type: "custom:<slug>"` and `siteId` gives the JSON Schema of its props.
 4. Check it with `forge_create_preview_link` or `forge_screenshot_page`, then publish. A section that fails to render is an issue (`custom_render_failed`, with the sandbox's code as `reason`) and blocks publishing.
 
@@ -15,7 +15,7 @@ Changing the fields keeps the sections already placed; those whose props no long
 
 - One file with a default-exported function component. It receives `Props`, a type generated from the fields and available without an import: a field is present when it is required or has a default, optional otherwise. `RichTextDocument`, `ImageValue`, `FileValue` and `LinkValue` are available the same way. The save answers the generated type as `propsType`.
 - Imports: `react` and `@forge/kit` only. No other module, no dynamic `import()`, `require`, `import.meta` or top-level `await`.
-- Pure and synchronous: render from props and the render context only. No `useEffect`, `useState` updates, `fetch`, timers, promises, `Suspense`, `console`, `process` or DOM. `Intl`, `toLocaleString`, `toLocaleDateString`, `localeCompare` and the other locale methods throw: format with the kit.
+- Pure and synchronous: render from props, data sources and the render context only. No `useEffect`, `useState` updates, `fetch`, timers, promises, `Suspense`, `console`, `process` or DOM. `Intl`, `toLocaleString`, `toLocaleDateString`, `localeCompare` and the other locale methods throw: format with the kit.
 - The sandbox wraps your output in the kit's `Section` (the section's `id`, `py-section` spacing and the Studio's markers). Do not render `Section` yourself; start with `Container` or your own element.
 - TypeScript is strict: handle optional fields (`items ?? []`, `price != null`).
 
@@ -32,6 +32,10 @@ Changing the fields keeps the sections already placed; those whose props no long
 | `Icon`                                             | `<Icon name={IconName} className? title? filled?>`; `iconNames` lists the names (`phone`, `mail`, `map-pin`, `clock`, `check`, `arrow`, `star`, `quote`, `download`, social networks …) |
 | `field`                                            | `field(name: string)`: spread on the element that shows a field, `{...field("title")}`, `field("items.0.name")` for nested ones                                                         |
 | `useRenderContext`                                 | `useRenderContext()`: `{ locale, mode, currentPath, today, resolvePage(id), resolveMedia(id) }`                                                                                         |
+| `useData`                                          | `useData<T>(slug)`: `{ value: T, fetchedAt }` of a data source in `dataSources`, or `undefined` while it has no value                                                                   |
+| `useDataRef`                                       | `useDataRef(ref)`: `{ value, fetchedAt }` of the value a `dataRef` field points to, or `undefined`                                                                                      |
+| `readDataPath`                                     | `readDataPath(value, "blocks.0.slotTime")`: the value at a path of keys and indexes, or `undefined`                                                                                     |
+| `formatDateTime`                                   | `formatDateTime(instant, locale, { style?, time? })`: an instant in Norwegian time, `03.12.2026 kl. 15:30`; `time: false` for the date only                                             |
 | `formatPrice`                                      | `formatPrice(amount, locale, { currency? })`: `kr 1 234`, `kr 49,50`                                                                                                                    |
 | `formatNumber`                                     | `formatNumber(value, locale, { decimals? })`: `1 234,5`                                                                                                                                 |
 | `formatDate`                                       | `formatDate(isoDate, locale, { style?: "numeric" \| "long" \| "short" \| "dayMonth", weekday? })`: `30.10.2026`, `30. oktober 2026`                                                     |
@@ -41,6 +45,41 @@ Changing the fields keeps the sections already placed; those whose props no long
 | `resolveLink`                                      | `resolveLink(useRenderContext(), link)`: `{ href, target?, rel?, current }` or undefined                                                                                                |
 
 Take the locale from `useRenderContext().locale`, not a literal, so the section follows the site's language.
+
+## Data sources
+
+A section shows values of the site's data sources (`forge_list_data_sources`) in two ways, and is rendered again whenever their values change, without a publish:
+
+- **The whole value.** List the slugs in `dataSources` when saving, and read them with `useData("pool")`. Use it for lists and tables, such as upcoming dates.
+- **One value an editor picks.** A `dataRef` field holds `{ source, path }`; read it with `useDataRef(props.figure)`. Its sources need not be in `dataSources`.
+
+Values are JSON as the address sent them: check their type before use, and render a fallback when `useData` or `useDataRef` gives `undefined` (the source has no value yet) or the value has another shape. Large amounts often come as strings: `Number(value)`. Show instants with `formatDateTime`, which converts them to Norwegian time. The save's test render runs with the sources' current values.
+
+```tsx
+import { Container, formatDateTime, useData, useRenderContext } from "@forge/kit";
+
+type Leaderlog = { epochNo: number; blocks: { slotTime: string }[] };
+
+export default function Blocks({ heading }: Props) {
+  const { locale } = useRenderContext();
+  const log = useData<Leaderlog>("leaderlogs")?.value;
+  const blocks = log && Array.isArray(log.blocks) ? log.blocks : [];
+  return (
+    <Container>
+      <h2 className="font-heading text-3xl">{heading}</h2>
+      {blocks.length === 0 ? (
+        <p className="mt-4 text-muted">Ingen blokker i denne epoken ennå.</p>
+      ) : (
+        <ul className="mt-6 space-y-2">
+          {blocks.map((block) => (
+            <li key={block.slotTime}>{formatDateTime(block.slotTime, locale)}</li>
+          ))}
+        </ul>
+      )}
+    </Container>
+  );
+}
+```
 
 ## Styling
 

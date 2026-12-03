@@ -147,6 +147,23 @@ describe("validateSiteDocument", () => {
       ["pages", 0, "sections", 0, "props", "image"],
     ],
     [
+      "dangling_data_ref",
+      (doc) => {
+        doc.customSections = [
+          { slug: "stake", name: "Stake", fields: { figure: f.dataRef({ label: "Figure" }) } },
+        ];
+        doc.dataSources = [
+          { slug: "blocks", name: "Blocks", url: "https://example.com/b", refreshSeconds: 300 },
+        ];
+        doc.pages[1]?.sections.push({
+          id: "stake",
+          type: "custom:stake",
+          props: { figure: { source: "pool", path: "live_stake" } },
+        });
+      },
+      ["pages", 1, "sections", 0, "props", "figure"],
+    ],
+    [
       "missing_home_page",
       (doc) => {
         if (doc.pages[0]) doc.pages[0].path = "/hjem";

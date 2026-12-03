@@ -95,10 +95,13 @@ export function registerCustomSectionTools(server: McpServer, ctx: ToolContext) 
         fields: z
           .record(z.string(), z.unknown())
           .describe(
-            "The field list: { fieldName: { kind, label, required?, … } } with the kinds text, richText, image, file, link, number, boolean, select, colour, list, group and collectionRef.",
+            "The field list: { fieldName: { kind, label, required?, … } } with the kinds text, richText, image, file, link, number, boolean, select, colour, list, group, collectionRef and dataRef.",
           ),
         source: saveCustomSectionInputSchema.shape.source.describe(
           "One TSX file whose default export is the component; it receives the ambient type Props.",
+        ),
+        dataSources: saveCustomSectionInputSchema.shape.dataSources.describe(
+          "Slugs of the site's data sources the section reads with useData('<slug>'); its sections are rendered again as their values change. The test render uses their current values.",
         ),
         revision: saveCustomSectionInputSchema.shape.revision.describe(
           "The revision you replace, from forge_get_custom_section or the last save; leave it out to create the section.",

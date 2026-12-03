@@ -16,7 +16,7 @@ import { escapeHtml } from "./render/html";
 import { notFoundPage, pageHasForm, renderPage } from "./render/page";
 import { type SiteUrls, sitePath } from "./render/urls";
 import { routePath } from "./routing";
-import type { DocumentSource, HostResolver, MediaStore } from "./sources";
+import type { DocumentSource, HostResolver, LiveContent, MediaStore } from "./sources";
 
 const READINESS_TIMEOUT_MS = 2000;
 const hostPattern = /^[a-z0-9.-]{1,253}$/;
@@ -32,6 +32,8 @@ export type AppDeps = {
   logger: Logger;
   hosts: HostResolver;
   documents: DocumentSource;
+  /** The live content of published documents with data sources; absent, they are served as published. */
+  live?: LiveContent;
   media: MediaStore;
   assets: SiteAssets;
   readiness: Record<string, ReadinessCheck>;
@@ -313,9 +315,17 @@ export function createApp(deps: AppDeps) {
         range: c.req.header("range"),
       });
 
+    const overlay = await deps.live?.overlay(site, document);
+    const shown = overlay
+      ? {
+          ...document,
+          data: { ...document.data, ...overlay.data },
+          rendered: { ...document.rendered, ...overlay.rendered },
+        }
+      : document;
     const sent = c.req.query("sent");
     return respondWithPage(c, {
-      document,
+      document: shown,
       template: templateById(document.site.templateId),
       urls,
       requestPath: path,

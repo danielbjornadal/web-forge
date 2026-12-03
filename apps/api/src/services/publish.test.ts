@@ -1,20 +1,23 @@
-import { createDb, eq, pages } from "@forge/db";
+import { createDb, dataSources, eq, pages, snapshots } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
   fakeSandbox,
+  fakeTransport,
   keyPrincipal,
   seedSite,
   seedWorkspace,
+  testDataFetcher,
   testServices,
 } from "../../test/support";
 import type { Principal } from "../auth/principal";
 import { createRenderCache } from "./custom-render";
 import { saveCustomSection } from "./custom-sections";
 import type { ServiceDeps } from "./deps";
-import { touchDraft } from "./draft";
+import { getDraft, touchDraft } from "./draft";
+import { liveContent } from "./live";
 import { getSnapshot, publishSite, rollbackSite } from "./publish";
 import type { RenderOutcome } from "./sandbox";
 
@@ -149,6 +152,122 @@ it("refuses to roll back to a snapshot of another site", async () => {
   const foreign = await publishSite(deps, principal, other.siteId);
 
   await expect(rollbackSite(deps, principal, own.siteId, foreign.id)).rejects.toMatchObject({
+    code: "not_found",
+  });
+});
+
+/**
+ * A site with the data source `pool` and, on its home page, a custom section `stake` that
+ * reads it; the pool's address answers `answer`.
+ */
+async function dataSite(slug: string, answer: { status?: number; body: string }) {
+  const { siteId, homeId } = await seedSite(db, workspaceId, slug);
+  const sandbox = fakeSandbox();
+  const services = testServices(db, {
+    customSections: { sandbox, cache: createRenderCache() },
+    data: testDataFetcher(fakeTransport(() => answer).transport),
+  });
+  await db.insert(dataSources).values({
+    siteId,
+    slug: "pool",
+    name: "Pool",
+    url: `https://pool.example/${slug}`,
+    refreshSeconds: 60,
+  });
+  await saveCustomSection(services, principal, siteId, {
+    slug: "stake",
+    name: "Stake",
+    fields: {},
+    dataSources: ["pool"],
+    source: "export default () => null;",
+  });
+  await db
+    .update(pages)
+    .set({ doc: { sections: [{ id: "stake", type: "custom:stake", props: {} }] } })
+    .where(eq(pages.id, homeId));
+  return { siteId, sandbox, services };
+}
+
+it("publishes the data values, and the bundles of the sections that read them", async () => {
+  const { siteId, sandbox, services } = await dataSite("data", { body: '{"live_delegators":46}' });
+  const published = await publishOutcome(services, siteId);
+  expect(published).toMatchObject({
+    document: { data: { pool: { value: { live_delegators: 46 } } } },
+  });
+  expect(sandbox.renderBatch.mock.calls[0]?.[0][0]?.context.data).toMatchObject({
+    pool: { value: { live_delegators: 46 } },
+  });
+  const [row] = await db.select().from(snapshots).where(eq(snapshots.siteId, siteId));
+  expect(row?.bundles).toEqual({ stake: "(function(){})()" });
+});
+
+it("refuses a draft whose data source has no value", async () => {
+  const { siteId, services } = await dataSite("no-data", { status: 503, body: "" });
+  expect(await publishOutcome(services, siteId)).toMatchObject({
+    code: "invalid_document",
+    details: {
+      issues: [{ code: "data_source_unavailable", reason: "status", path: ["dataSources", 0] }],
+    },
+  });
+});
+
+it("renders live content with the snapshot's bundle after the draft's section changed", async () => {
+  const answer = { body: '{"live_delegators":46}' };
+  const { siteId, sandbox, services } = await dataSite("live", answer);
+  const snapshot = await publishSite(services, principal, siteId);
+  sandbox.compile.mockResolvedValueOnce({
+    ok: true,
+    bundle: "(function(){ /* draft */ })()",
+    css: "",
+    propsType: "type Props = {};",
+    sampleHtml: "<section></section>",
+    warnings: [],
+  });
+  await saveCustomSection(services, principal, siteId, {
+    slug: "stake",
+    name: "Stake",
+    fields: {},
+    dataSources: ["pool"],
+    source: "export default () => 'draft';",
+    revision: 1,
+  });
+  sandbox.renderBatch.mockClear();
+  answer.body = '{"live_delegators":47}';
+  const live = await liveContent(
+    {
+      ...services,
+      data: testDataFetcher(fakeTransport(() => answer).transport, () => Date.now() + 61_000),
+    },
+    siteId,
+    snapshot.id,
+  );
+  expect(live).toMatchObject({
+    data: { pool: { value: { live_delegators: 47 } } },
+    rendered: { stake: expect.stringContaining('<section id="stake">') },
+    maxAgeSeconds: 60,
+  });
+  const [item] = sandbox.renderBatch.mock.calls[0]?.[0] ?? [];
+  expect(item?.bundle).toBe("(function(){})()");
+  expect(item?.context.data).toMatchObject({ pool: { value: { live_delegators: 47 } } });
+});
+
+it("keeps the published value of a source that fails after a restart", async () => {
+  const { siteId, services } = await dataSite("restart", { body: '{"live_delegators":46}' });
+  await publishSite(services, principal, siteId);
+  const restarted = {
+    ...services,
+    data: testDataFetcher(fakeTransport(() => ({ status: 503, body: "" })).transport),
+  };
+  const draft = await getDraft(restarted, principal, siteId);
+  expect(draft.issues).toEqual([]);
+  expect(draft.document.data).toMatchObject({ pool: { value: { live_delegators: 46 } } });
+});
+
+it("answers live content for the site's published snapshot only", async () => {
+  const { siteId, services } = await dataSite("older", { body: '{"live_delegators":46}' });
+  const older = await publishSite(services, principal, siteId);
+  await publishSite(services, principal, siteId);
+  await expect(liveContent(services, siteId, older.id)).rejects.toMatchObject({
     code: "not_found",
   });
 });

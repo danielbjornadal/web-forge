@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type DataRef, dataRefSchema } from "./data";
 import { type RichTextDocument, richTextSchema } from "./rich-text";
 import {
   colourSchema,
@@ -69,6 +70,8 @@ export type GroupField = FieldBase<Readonly<Record<string, unknown>>> & {
 };
 /** A collection of the same site, by id. */
 export type CollectionRefField = FieldBase<string> & { kind: "collectionRef" };
+/** One value of a data source of the same site, by source slug and path. */
+export type DataRefField = FieldBase<DataRef> & { kind: "dataRef" };
 
 export type FieldDef =
   | TextField
@@ -82,7 +85,8 @@ export type FieldDef =
   | ColourField
   | ListField
   | GroupField
-  | CollectionRefField;
+  | CollectionRefField
+  | DataRefField;
 
 export type FieldKind = FieldDef["kind"];
 
@@ -108,6 +112,7 @@ export const f = {
   group: <const O extends Options<GroupField>>(o: O) => ({ kind: "group", ...o }) as const,
   collectionRef: <const O extends Options<CollectionRefField>>(o: O) =>
     ({ kind: "collectionRef", ...o }) as const,
+  dataRef: <const O extends Options<DataRefField>>(o: O) => ({ kind: "dataRef", ...o }) as const,
 };
 
 export function defineFields<const F extends Fields>(fields: F): F {
@@ -140,7 +145,9 @@ type FieldValue<F, M extends Mode> = F extends { kind: "text" | "colour" | "coll
                   ? FieldValue<I, M>[]
                   : F extends { kind: "group"; fields: infer G extends Fields }
                     ? FieldValues<G, M>
-                    : unknown;
+                    : F extends { kind: "dataRef" }
+                      ? DataRef
+                      : unknown;
 
 /** A field is always present in input when required, and in output also when it has a default. */
 type IsPresent<F, M extends Mode> = F extends { required: true }
@@ -216,6 +223,8 @@ export function fieldValueSchema(def: FieldDef): z.ZodType {
       return fieldsSchema(def.fields);
     case "collectionRef":
       return idSchema;
+    case "dataRef":
+      return dataRefSchema;
   }
 }
 
@@ -325,6 +334,7 @@ const fieldDefSchema: z.ZodType<FieldDef> = z
       },
     }),
     z.strictObject({ ...base, kind: z.literal("collectionRef"), default: idSchema.optional() }),
+    z.strictObject({ ...base, kind: z.literal("dataRef"), default: dataRefSchema.optional() }),
   ])
   .superRefine((def, ctx) => {
     if (

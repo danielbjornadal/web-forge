@@ -220,6 +220,8 @@ export const snapshots = pgTable(
     siteId: siteId(),
     number: integer("number").notNull(),
     document: jsonb("document").$type<SiteDocument>().notNull(),
+    /** The compiled bundles of the custom section types that read data sources, by slug, for re-rendering them as the data changes. */
+    bundles: jsonb("bundles").$type<Record<string, string>>(),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
   },
@@ -292,6 +294,8 @@ export const customSections = pgTable(
     source: text("source").notNull(),
     compiled: text("compiled"),
     css: text("css"),
+    /** Slugs of the data sources the section reads with `useData`. */
+    dataSources: text("data_sources").array().notNull().default(sql`'{}'::text[]`),
     status: text("status", { enum: customSectionStatuses }).notNull().default("pending"),
     revision: integer("revision").notNull().default(1),
     createdAt: createdAt(),
@@ -300,6 +304,26 @@ export const customSections = pgTable(
   (t) => [
     unique("custom_sections_site_slug_unique").on(t.siteId, t.slug),
     oneOf("custom_sections_status_check", t.status, customSectionStatuses),
+  ],
+);
+
+/** A public JSON address a site's sections show values of, read again every `refresh_seconds`. */
+export const dataSources = pgTable(
+  "data_sources",
+  {
+    id: id(),
+    siteId: siteId(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    refreshSeconds: integer("refresh_seconds").notNull(),
+    revision: integer("revision").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("data_sources_site_slug_unique").on(t.siteId, t.slug),
+    check("data_sources_refresh_check", sql`${t.refreshSeconds} between 60 and 86400`),
   ],
 );
 
@@ -427,6 +451,7 @@ export type Snapshot = typeof snapshots.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type AuditEntry = typeof auditLog.$inferSelect;
 export type CustomSection = typeof customSections.$inferSelect;
+export type DataSource = typeof dataSources.$inferSelect;
 export type Domain = typeof domains.$inferSelect;
 export type FormSubmission = typeof formSubmissions.$inferSelect;
 export type Session = typeof sessions.$inferSelect;

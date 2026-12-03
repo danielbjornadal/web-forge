@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
-import { type Fields, parseFieldsDescriptor } from "@forge/schema";
+import { type DataValue, type Fields, parseFieldsDescriptor } from "@forge/schema";
 import type { Logger } from "pino";
 import {
   type Diagnostic,
@@ -17,9 +17,14 @@ import type {
   CompileWorkerRequest,
   StaticResult,
 } from "./protocol";
-import { sampleMedia, samplePages, sampleProps } from "./sample-props";
+import { sampleData, sampleMedia, samplePages, sampleProps } from "./sample-props";
 
-export type CompileRequest = { slug: string; source: string; fields: unknown };
+export type CompileRequest = {
+  slug: string;
+  source: string;
+  fields: unknown;
+  data?: Record<string, DataValue> | undefined;
+};
 
 export type CompileResponse =
   | {
@@ -270,16 +275,25 @@ export function createCompiler(options: CompilerOptions): Compiler {
         };
 
       const sectionId = `custom-${request.slug}`;
+      const now = new Date();
+      const sample = sampleData(request.data ?? {}, now);
       const context = engineContext(
-        { locale: "nb-NO", mode: "preview", sectionId, pages: samplePages, media: sampleMedia },
-        new Date(),
+        {
+          locale: "nb-NO",
+          mode: "preview",
+          sectionId,
+          pages: samplePages,
+          media: sampleMedia,
+          data: sample.data,
+        },
+        now,
       );
       const left = deadline - Date.now();
       if (left <= 0) return timedOutResult("render");
       const rendered = await beforeDeadline(
         options.pool.render({
           bundle: bundled.bundle,
-          propsJson: JSON.stringify(sampleProps(fields)),
+          propsJson: JSON.stringify(sampleProps(fields, sample.ref)),
           contextJson: JSON.stringify(context),
           timeoutMs: left,
         }),

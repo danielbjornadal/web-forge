@@ -36,6 +36,7 @@ const schema = z
       .transform((value) => new URL(value).origin),
     RENDERER_DOCUMENT_CACHE_MB: z.coerce.number().int().min(1).max(4096).default(64),
     RENDERER_PREVIEW_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
+    RENDERER_LIVE_TIMEOUT_MS: z.coerce.number().int().min(0).max(30_000).default(2000),
     FORMS_SIGNING_SECRET: z.string().min(32, "At least 32 characters"),
     FORMS_INTERNAL_TOKEN: z.string().min(32, "At least 32 characters"),
     TURNSTILE_SITE_KEY: z.string().min(1).max(200).optional(),
@@ -85,6 +86,7 @@ export function loadRendererConfig(source?: Record<string, string | undefined>) 
     studioOrigin: c.STUDIO_ORIGIN,
     documentCacheBytes: c.RENDERER_DOCUMENT_CACHE_MB * 1024 * 1024,
     previewTimeoutMs: c.RENDERER_PREVIEW_TIMEOUT_MS,
+    liveTimeoutMs: c.RENDERER_LIVE_TIMEOUT_MS,
     forms: {
       signingSecret: c.FORMS_SIGNING_SECRET,
       internalToken: c.FORMS_INTERNAL_TOKEN,

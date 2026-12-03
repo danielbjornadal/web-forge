@@ -7,6 +7,7 @@ import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
 import { cloudflareCustomHostnames } from "./services/cloudflare";
 import { createRenderCache } from "./services/custom-render";
+import { createDataFetcher } from "./services/data/fetcher";
 import { knownTemplates, type ServiceDeps, systemClock } from "./services/deps";
 import { dnsTxtResolver, startDomainPoller } from "./services/domains";
 import { smtpMailer } from "./services/forms/mailer";
@@ -37,6 +38,7 @@ const services: ServiceDeps = {
     sandbox: config.sandbox ? createSandboxClient(config.sandbox, { logger }) : null,
     cache: createRenderCache(),
   },
+  data: createDataFetcher(config.data, { logger }),
   domains: {
     reservedDomains: config.domains.reservedDomains,
     cloudflare: config.domains.cloudflare
@@ -63,6 +65,7 @@ const app = createApp({
   },
   internal: {
     internalToken: config.forms.internalToken,
+    live: services,
     db: database.db,
     clock: systemClock,
     logger,

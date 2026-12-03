@@ -1,7 +1,13 @@
 import type { FieldDef, Fields } from "@forge/schema";
 
 /** Value types of field kinds that come from @forge/schema; declared as globals next to `Props`. */
-const schemaTypes = ["RichTextDocument", "ImageValue", "FileValue", "LinkValue"] as const;
+const schemaTypes = [
+  "RichTextDocument",
+  "ImageValue",
+  "FileValue",
+  "LinkValue",
+  "DataRef",
+] as const;
 
 function valueType(def: FieldDef, indent: string): string {
   switch (def.kind) {
@@ -17,6 +23,8 @@ function valueType(def: FieldDef, indent: string): string {
       return "FileValue";
     case "link":
       return "LinkValue";
+    case "dataRef":
+      return "DataRef";
     case "number":
       return "number";
     case "boolean":

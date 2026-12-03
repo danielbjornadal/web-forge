@@ -2,7 +2,8 @@ import type { RichTextDocument, SectionInput, SectionType } from "@forge/schema"
 
 /**
  * One example props object per built-in section type, shown by `forge_get_section_type`.
- * `MEDIA_ID` and `PAGE_ID` stand for ids from forge_import_media and forge_get_site.
+ * `MEDIA_ID` and `PAGE_ID` stand for ids from forge_import_media and forge_get_site, and
+ * `pool` for the slug of a data source from forge_save_data_source.
  */
 
 const paragraphs = (...texts: string[]): RichTextDocument => ({
@@ -154,6 +155,24 @@ export const sectionExamples: { [K in SectionType]: SectionInput[K] } = {
   logos: {
     heading: "Produktene vi bruker",
     logos: [{ image: { mediaId: "MEDIA_ID", alt: "Logo for Davines" }, name: "Davines" }],
+  },
+  keyFigures: {
+    heading: "Poolen akkurat nå",
+    items: [
+      { label: "Delegatorer", value: { source: "pool", path: "live_delegators" } },
+      {
+        label: "Aktiv stake",
+        value: { source: "pool", path: "live_stake" },
+        divideBy: 1_000_000,
+        decimals: 0,
+        suffix: "ADA",
+      },
+      {
+        label: "Siste oppdatering",
+        value: { source: "pool", path: "updatedAt" },
+        format: "dateTime",
+      },
+    ],
   },
   downloads: {
     heading: "Prisliste",

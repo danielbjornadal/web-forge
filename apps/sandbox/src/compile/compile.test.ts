@@ -122,4 +122,19 @@ describe("compile", () => {
     expect(result.sampleHtml).toContain('data-section-id="custom-price-board"');
     expect(result.sampleHtml).toContain("Name 1 kr\u00a043");
   });
+
+  it("test-renders a dataRef field with a value of the data it is given", async () => {
+    const result = await compiler.compile({
+      slug: "stake",
+      fields: { figure: { kind: "dataRef", label: "Figure", required: true } },
+      source: `import { useDataRef } from "@forge/kit";
+export default function Stake({ figure }: Props) {
+  const found = useDataRef(figure);
+  return <p>{figure.source}: {String(found?.value)}</p>;
+}`,
+      data: { pool: { value: { live_delegators: 46 }, fetchedAt: "2026-12-03T14:30:07Z" } },
+    });
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) expect(result.sampleHtml).toContain("pool: 46");
+  });
 });

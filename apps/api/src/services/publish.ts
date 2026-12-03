@@ -30,8 +30,9 @@ function snapshotSummary(
 }
 
 /**
- * Publishes the draft: reads and validates it and renders its custom sections without
- * a lock, then stores it as the site's next snapshot, which the renderer then serves. An
+ * Publishes the draft: reads and validates it, reads its data sources and renders its custom
+ * sections without a lock, then stores it as the site's next snapshot, which the renderer then
+ * serves, with the bundles of the custom sections that read data sources. An
  * invalid draft, or one with a custom section that cannot be rendered, is refused with
  * `invalid_document` and its issues. When the draft changes while it renders, it is read
  * and rendered once more; when it changes again, the publish is refused with
@@ -39,7 +40,7 @@ function snapshotSummary(
  * holds the site row's lock from its revision check until it commits.
  */
 export async function publishSite(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">,
   principal: Principal,
   siteId: string,
 ): Promise<SnapshotSummary> {
@@ -64,7 +65,7 @@ async function storeSnapshot(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
   siteId: string,
-  draft: { document: SiteDocument; draftRevision: number },
+  draft: { document: SiteDocument; draftRevision: number; dataBundles: Record<string, string> },
 ): Promise<SnapshotSummary | null> {
   return deps.db.transaction(async (tx) => {
     const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for("update");
@@ -77,7 +78,13 @@ async function storeSnapshot(
     const number = (last?.number ?? 0) + 1;
     const [row] = await tx
       .insert(snapshots)
-      .values({ siteId, number, document: draft.document, createdBy: actorLabel(principal) })
+      .values({
+        siteId,
+        number,
+        document: draft.document,
+        bundles: Object.keys(draft.dataBundles).length > 0 ? draft.dataBundles : null,
+        createdBy: actorLabel(principal),
+      })
       .returning();
     if (!row) throw new Error("Insert returned no row");
     await tx.update(sites).set({ publishedSnapshotId: row.id }).where(eq(sites.id, siteId));

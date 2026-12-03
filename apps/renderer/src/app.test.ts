@@ -52,6 +52,34 @@ const document: SiteDocument = {
   rendered: { board: boardHtml },
 };
 
+/** A document whose data source `pool` the live content updates, with a key figure and a custom section reading it. */
+const liveDocument: SiteDocument = {
+  ...document,
+  pages: document.pages.map((page) =>
+    page.path === "/"
+      ? {
+          ...page,
+          sections: [
+            {
+              id: "figures",
+              type: "keyFigures",
+              props: {
+                items: [
+                  { label: "Delegatorer", value: { source: "pool", path: "live_delegators" } },
+                ],
+              },
+            },
+            { id: "board", type: "custom:board", props: {} },
+          ],
+        }
+      : page,
+  ),
+  dataSources: [
+    { slug: "pool", name: "Pool", url: "https://pool.example/api", refreshSeconds: 60 },
+  ],
+  data: { pool: { value: { live_delegators: 46 }, fetchedAt: "2026-11-26T11:00:00.000Z" } },
+};
+
 const site = (id: string, status: RendererSite["status"]): RendererSite => ({
   id,
   slug: id,
@@ -70,6 +98,7 @@ const hostTable: Record<string, ResolvedHost> = {
     [...fontSites.keys()].map((id) => [`${id}.test`, { site: site(id, "claimed"), via: "domain" }]),
   ),
   "bakeri.no": { site: site("claimed", "claimed"), via: "domain" },
+  "eldenpool.no": { site: site("live", "claimed"), via: "domain" },
   "draft-abcd2345.sites.test": {
     site: site("draft", "draft"),
     via: "preview-token",
@@ -101,6 +130,7 @@ const hosts: HostResolver = {
 const previewToken = "preview-token-0123456789";
 const documents: DocumentSource = {
   published: async (published) => {
+    if (published.id === "live") return liveDocument;
     const family = fontSites.get(published.id);
     if (!family) return document;
     const theme = { ...document.site.theme, fonts: { heading: family, body: family } };
@@ -129,6 +159,17 @@ const app = createApp({
   logger: pino({ level: "info" }, { write: (line: string) => logLines.push(line) }),
   hosts,
   documents,
+  live: {
+    overlay: async (published) =>
+      published.id === "live"
+        ? {
+            data: {
+              pool: { value: { live_delegators: 47 }, fetchedAt: "2026-11-26T11:59:00.000Z" },
+            },
+            rendered: { board: '<section id="board">Live board</section>' },
+          }
+        : null,
+  },
   media,
   assets: {
     stylesheet: { path: "/_forge/assets/site.a.css", contentType: "text/css", body: "" },
@@ -511,4 +552,11 @@ it.each<{
   expect(response.status).toBe(status);
   expect(submissions.length).toBe(before + (forwarded ? 1 : 0));
   await check?.(response, "");
+});
+
+it("serves a published page with its live data and custom sections", async () => {
+  const body = await (await request("eldenpool.no", "/")).text();
+  expect(body).toContain('<section id="board">Live board</section>');
+  expect(body).toMatch(/<dd[^>]*>47<\/dd>/);
+  expect(body).not.toMatch(/<dd[^>]*>46<\/dd>/);
 });

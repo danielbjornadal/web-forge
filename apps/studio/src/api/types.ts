@@ -1,4 +1,5 @@
 import type {
+  DataPath,
   FieldsDescriptor,
   Issue,
   MediaKind,
@@ -157,6 +158,35 @@ export type DomainView = {
   checkedAt?: string;
   failureReason?: string;
   errors?: string[];
+};
+
+/** Why a data source could not be read; `reason` is machine-readable (`not_json`, `timeout` …). */
+export type DataSourceError = { code: string; reason: string; message: string };
+
+/** A public JSON address whose values the site shows. */
+export type DataSourceView = {
+  id: string;
+  slug: string;
+  name: string;
+  url: string;
+  refreshSeconds: number;
+  revision: number;
+  /** When the value in force was fetched; null while it has none. */
+  fetchedAt: string | null;
+  /** Why the last fetch failed; null after a good one. */
+  error: DataSourceError | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DataSourceDetail = DataSourceView & {
+  value: unknown;
+  /** The values a dataRef field can point to. */
+  fields: DataPath[];
+  usages: {
+    sections: { pageId: string; pagePath: string; sectionId: string }[];
+    customSections: string[];
+  };
 };
 
 export type SubmissionStatus = "new" | "read" | "spam";

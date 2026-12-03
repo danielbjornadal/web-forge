@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { FieldsDescriptor, MediaRef, SiteLocale } from "@forge/schema";
+import type { DataValue, FieldsDescriptor, MediaRef, SiteLocale } from "@forge/schema";
 import { AppError } from "../errors";
 import type { Logger } from "../logger";
 
@@ -12,7 +12,13 @@ export type SandboxDiagnostic = {
   code?: string;
 };
 
-export type CompileRequest = { slug: string; source: string; fields: FieldsDescriptor };
+export type CompileRequest = {
+  slug: string;
+  source: string;
+  fields: FieldsDescriptor;
+  /** The values of the data sources the section reads, for its test render. */
+  data?: Record<string, DataValue>;
+};
 
 export type CompileResult =
   | {
@@ -37,6 +43,8 @@ export type SandboxRenderContext = {
   today: string;
   /** Milliseconds since the epoch; midnight of `today` in Norway, so a render depends on the day only. */
   renderedAt: number;
+  /** The values of the data sources the section reads, by slug. */
+  data?: Record<string, DataValue>;
 };
 
 export type RenderItem = {

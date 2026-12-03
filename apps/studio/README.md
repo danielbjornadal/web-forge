@@ -50,6 +50,7 @@ When the API serves the Studio, `STUDIO_URL` on the API and `STUDIO_ORIGIN` on t
 | `/sites/<id>/pages`           | Adds, renames, reorders and deletes pages; address, search description and `noindex` per page                                                                                                                                            |
 | `/sites/<id>/media`           | The media library: upload, fetch from an address, descriptions, file names, deletion of files nothing uses                                                                                                                               |
 | `/sites/<id>/collections`     | Collections, their fields and their items                                                                                                                                                                                                |
+| `/sites/<id>/data-sources`    | Data sources: adding one with its address and how often it is read, the last fetch or why it failed, fetch now, its values and the raw answer, changing and removing it. A `dataRef` field picks a source, then one of its values        |
 | `/sites/<id>/design`          | Template (with a preview of the draft in each template), colours with a WCAG AA contrast check, fonts, corners and spacing                                                                                                               |
 | `/sites/<id>/settings`        | Site name and language, business details, social profiles, opening hours with exceptions, search and sharing, redirects                                                                                                                  |
 | `/sites/<id>/publish`         | Publish, and the published versions with a rollback to any of them                                                                                                                                                                       |
@@ -94,6 +95,7 @@ It uses these [content routes](../../README.md#content-api) under `/v1/sites/:si
 | Sections    | `POST /pages/:pageId/sections`, `PATCH`, `DELETE /pages/:pageId/sections/:sectionId`, `POST …/:sectionId/move`, `…/duplicate`   |
 | Media       | `GET`, `POST /media`, `POST /media/import`, `PATCH`, `DELETE /media/:mediaId`, `GET /media/:mediaId/content[?variant=]`         |
 | Collections | `GET`, `POST /collections`, `PATCH`, `DELETE /collections/:id`, items under `/collections/:id/items`, `POST …/items/reorder`    |
+| Data        | `GET /data-sources`, `GET`, `PUT`, `DELETE /data-sources/:slug`, `POST /data-sources/:slug/refresh`                             |
 | Messages    | `GET /form-submissions?status=&limit=&offset=`, `PATCH /form-submissions/:id` with `{ status }`, `DELETE /form-submissions/:id` |
 | Domains     | `GET`, `POST /domains`, `POST /domains/:id/refresh`, `POST` and `DELETE /domains/:id/primary`, `DELETE /domains/:id`            |
 
@@ -125,7 +127,7 @@ Besides them, the Studio calls:
 | `src/editor/`        | Editing logic without screens: page sessions, the header and footer store, settings saves, the publish check, validation, rich text, preview messages, contrast |
 | `src/editor/fields/` | The generated forms: one widget per field kind, the media picker                                                                                                |
 | `src/screens/`       | Sign-in, claim, invitation, not-found and the sites dashboard                                                                                                   |
-| `src/screens/site/`  | The screens of one site: editor, pages, media, collections, design, settings, publish and history, messages, people, domains                                    |
+| `src/screens/site/`  | The screens of one site: editor, pages, media, collections, data sources, design, settings, publish and history, messages, people, domains                      |
 | `src/i18n/`          | The message catalogues (`en.ts`, `nb.ts`, which must have the same keys), Norwegian for the schema's labels, date formatting                                    |
 | `src/ui/`            | The Studio's own components: buttons, inputs, switch, dialog, toast, tabs, sortable lists                                                                       |
 

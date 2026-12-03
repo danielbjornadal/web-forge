@@ -27,6 +27,8 @@ export function issueHref(siteId: string, target: IssueTarget): string | null {
       return `${base}/settings`;
     case "collections":
       return `${base}/collections`;
+    case "dataSources":
+      return `${base}/data-sources`;
     default:
       return null;
   }
@@ -65,6 +67,8 @@ export function IssuesList({
         return t.nav.settings;
       case "collections":
         return t.nav.collections;
+      case "dataSources":
+        return t.nav.dataSources;
       default:
         return t.issues.elsewhere;
     }

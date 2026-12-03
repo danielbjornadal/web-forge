@@ -4,17 +4,22 @@ import {
   collectionItems,
   collections,
   customSections,
+  dataSources,
   eq,
   inArray,
   type Media,
   media,
   pages,
+  type SQL,
   sites,
+  snapshots,
   sql,
 } from "@forge/db";
 import {
   type Collection,
   type CollectionItem,
+  type DataSourceDef,
+  type DataValue,
   type Issue,
   type MediaRef,
   type Page,
@@ -30,8 +35,10 @@ import {
   type CustomSectionBundles,
   osloDate,
   PREVIEW_RENDER_BUDGET_MS,
+  readsData,
   renderCustomSections,
 } from "./custom-render";
+import { type KnownDataValues, readDataValues } from "./data/values";
 import { type DbOrTx, isUuid, type Tx } from "./db";
 import type { ServiceDeps } from "./deps";
 import type { RenderMode } from "./sandbox";
@@ -86,7 +93,8 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 /**
  * The draft of a site as a site document, unvalidated: settings, pages by position,
- * collections and their items, the media the draft refers to and the custom section types.
+ * collections and their items, the media the draft refers to, the custom section types and
+ * the data sources.
  * Whatever the rows hold, it returns a document; `validateSiteDocument` reports what is wrong.
  */
 export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocument> {
@@ -118,11 +126,22 @@ export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocu
       slug: customSections.slug,
       name: customSections.name,
       fields: customSections.fields,
+      dataSources: customSections.dataSources,
       css: customSections.css,
     })
     .from(customSections)
     .where(eq(customSections.siteId, site.id))
     .orderBy(asc(customSections.slug));
+  const sourceRows = await db
+    .select({
+      slug: dataSources.slug,
+      name: dataSources.name,
+      url: dataSources.url,
+      refreshSeconds: dataSources.refreshSeconds,
+    })
+    .from(dataSources)
+    .where(eq(dataSources.siteId, site.id))
+    .orderBy(asc(dataSources.slug));
 
   const documentPages: Page[] = pageRows.map((row) => {
     const doc = asRecord(row.doc);
@@ -166,14 +185,50 @@ export async function assembleDraft(db: DbOrTx, site: SiteRow): Promise<SiteDocu
     collections: documentCollections,
     items,
     media: mediaRows.map(mediaRef),
-    customSections: customRows.map(({ css, ...def }) => (css === null ? def : { ...def, css })),
+    customSections: customRows.map(({ css, dataSources: sources, ...def }) => ({
+      ...def,
+      ...(sources.length > 0 && { dataSources: sources }),
+      ...(css !== null && { css }),
+    })),
+    ...(sourceRows.length > 0 && { dataSources: sourceRows satisfies DataSourceDef[] }),
   };
 }
 
-export type DraftResult = { document: SiteDocument; issues: Issue[]; valid: boolean };
+export type DraftResult = {
+  document: SiteDocument;
+  issues: Issue[];
+  valid: boolean;
+  /** The bundles of the custom section types on its pages that read data sources, by slug. */
+  dataBundles: Record<string, string>;
+};
 
-/** What a draft is built from: the assembled document and the bundles of the custom sections it uses. */
-type DraftSource = { assembled: SiteDocument; bundles: CustomSectionBundles };
+/**
+ * What a draft is built from: the assembled document, the bundles of the custom sections
+ * it uses, and the site's published snapshot, whose data values stand in for a source without one.
+ */
+type DraftSource = {
+  assembled: SiteDocument;
+  bundles: CustomSectionBundles;
+  workspaceId: string;
+  publishedSnapshotId: string | null;
+};
+
+/** The data values of a published snapshot by slug, with the address each was read from. */
+async function snapshotDataValues(db: DbOrTx, snapshotId: string | null): Promise<KnownDataValues> {
+  const known: KnownDataValues = new Map();
+  if (!snapshotId) return known;
+  const field = (name: string): SQL<unknown> => sql`${snapshots.document} -> ${name}`;
+  const [row] = await db
+    .select({ sources: field("dataSources"), data: field("data") })
+    .from(snapshots)
+    .where(eq(snapshots.id, snapshotId));
+  const sources = (Array.isArray(row?.sources) ? row.sources : []) as DataSourceDef[];
+  const data = (row?.data ?? {}) as Record<string, DataValue>;
+  for (const source of sources)
+    if (Object.hasOwn(data, source.slug))
+      known.set(source.slug, { url: source.url, value: data[source.slug] as DataValue });
+  return known;
+}
 
 async function readDraftSource(db: DbOrTx, site: SiteRow): Promise<DraftSource> {
   const assembled = await assembleDraft(db, site);
@@ -200,17 +255,19 @@ async function readDraftSource(db: DbOrTx, site: SiteRow): Promise<DraftSource> 
   return {
     assembled,
     bundles: new Map(rows.map((row) => [row.slug, row.status === "ready" ? row.compiled : null])),
+    workspaceId: site.workspaceId,
+    publishedSnapshotId: site.publishedSnapshotId,
   };
 }
 
-type RenderDeps = Pick<ServiceDeps, "clock" | "customSections">;
+type RenderDeps = Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">;
 
 /**
  * The draft as a publish would store it: assembled, validated (defaults filled in when
- * valid) and with custom sections rendered in `mode`. An invalid draft comes back as
- * assembled, with its issues; a custom section that cannot be rendered is an issue, and
- * so is a completed document that breaks the site document schema. A preview renders
- * within the runtime's preview budget.
+ * valid), with the values of its data sources and with custom sections rendered in `mode`.
+ * An invalid draft comes back as assembled, with its issues; a data source without a value
+ * and a custom section that cannot be rendered are issues, and so is a completed document
+ * that breaks the site document schema. A preview renders within the runtime's preview budget.
  */
 async function completeDraft(
   deps: RenderDeps,
@@ -219,9 +276,19 @@ async function completeDraft(
 ): Promise<DraftResult> {
   const result = validateSiteDocument(source.assembled);
   const runtime = deps.customSections;
+  const validated = result.ok ? result.document : source.assembled;
+  const sources = validated.dataSources ?? [];
+  const values =
+    sources.length > 0
+      ? await readDataValues(deps.data, sources, {
+          owner: source.workspaceId,
+          fallback: () => snapshotDataValues(deps.db, source.publishedSnapshotId),
+        })
+      : { data: {}, issues: [] };
+  const withData = sources.length > 0 ? { ...validated, data: values.data } : validated;
   const { document, issues: renderIssues } = await renderCustomSections(
     runtime,
-    result.ok ? result.document : source.assembled,
+    withData,
     source.bundles,
     {
       mode,
@@ -231,7 +298,7 @@ async function completeDraft(
       }),
     },
   );
-  const issues = [...result.issues, ...renderIssues];
+  const issues = [...result.issues, ...values.issues, ...renderIssues];
   if (issues.length === 0 && document.rendered) {
     const completed = siteDocumentSchema.safeParse(document);
     if (!completed.success)
@@ -245,12 +312,17 @@ async function completeDraft(
         ),
       );
   }
-  return { document, issues, valid: issues.length === 0 };
+  const dataBundles: Record<string, string> = {};
+  for (const def of document.customSections) {
+    const bundle = source.bundles.get(def.slug);
+    if (bundle && readsData(def)) dataBundles[def.slug] = bundle;
+  }
+  return { document, issues, valid: issues.length === 0, dataBundles };
 }
 
 /** The draft as a publish would store it, with its issues, for checking a site before publishing. */
 export async function getDraft(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">,
   principal: Principal,
   siteId: string,
 ): Promise<DraftResult & { siteId: string; draftRevision: number }> {
@@ -264,7 +336,7 @@ export async function getDraft(
  * rendered after the read, in `mode`, without holding a transaction or a lock.
  */
 export async function readDraft(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">,
   siteId: string,
   mode: RenderMode,
 ): Promise<DraftResult & { siteId: string; draftRevision: number }> {

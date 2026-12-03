@@ -83,6 +83,7 @@ export function createRenderContext(input: PageRenderInput): RenderContextValue 
     renderedAt: input.now.getTime(),
     site: document.site,
     theme: document.site.theme,
+    ...(document.data && { data: document.data }),
   };
 }
 

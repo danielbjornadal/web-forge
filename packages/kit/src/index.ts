@@ -9,10 +9,12 @@ export {
   type ResolvedMedia,
   useRenderContext,
 } from "./context";
+export { readDataPath, useData, useDataRef } from "./data";
 export { field } from "./field";
 export {
   type DateStyle,
   formatDate,
+  formatDateTime,
   formatFileSize,
   formatNumber,
   formatPrice,

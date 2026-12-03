@@ -141,6 +141,8 @@ export function issueText(issue: Pick<Issue, "code" | "message">, t: ErrorText):
       return t.missingPage;
     case "dangling_collection_ref":
       return t.missingCollection;
+    case "dangling_data_ref":
+      return t.missingDataSource;
     default:
       return issue.message;
   }

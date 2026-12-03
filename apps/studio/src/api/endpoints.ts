@@ -3,6 +3,8 @@ import { request, upload } from "./client";
 import type {
   Claim,
   CollectionView,
+  DataSourceDetail,
+  DataSourceView,
   DomainView,
   DraftResult,
   Invite,
@@ -221,6 +223,31 @@ export const api = {
       `${site(siteId)}/collections/${enc(collectionId)}/items/reorder`,
       { method: "POST", body: { itemIds } },
     ).then((r) => r.items),
+
+  listDataSources: (siteId: string) =>
+    request<{ dataSources: DataSourceView[] }>(`${site(siteId)}/data-sources`).then(
+      (r) => r.dataSources,
+    ),
+  getDataSource: (siteId: string, slug: string) =>
+    request<{ dataSource: DataSourceDetail }>(`${site(siteId)}/data-sources/${enc(slug)}`).then(
+      (r) => r.dataSource,
+    ),
+  saveDataSource: (
+    siteId: string,
+    slug: string,
+    input: { name: string; url: string; refreshSeconds: number; revision?: number },
+  ) =>
+    request<{ dataSource: DataSourceDetail }>(`${site(siteId)}/data-sources/${enc(slug)}`, {
+      method: "PUT",
+      body: input,
+    }).then((r) => r.dataSource),
+  refreshDataSource: (siteId: string, slug: string) =>
+    request<{ dataSource: DataSourceDetail }>(`${site(siteId)}/data-sources/${enc(slug)}/refresh`, {
+      method: "POST",
+      body: {},
+    }).then((r) => r.dataSource),
+  deleteDataSource: (siteId: string, slug: string) =>
+    request<void>(`${site(siteId)}/data-sources/${enc(slug)}`, { method: "DELETE" }),
 
   listMembers: (siteId: string) =>
     request<{ members: Member[]; invites: Invite[] }>(`${site(siteId)}/members`),

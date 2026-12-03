@@ -20,6 +20,10 @@ export type IssueCode =
   | "dangling_page_link"
   | "dangling_media_ref"
   | "dangling_collection_ref"
+  /** A section refers to a data source the site does not have. */
+  | "dangling_data_ref"
+  /** A data source has no value: it could not be fetched yet. */
+  | "data_source_unavailable"
   /** A custom section could not be rendered; `reason` holds the sandbox's code. */
   | "custom_render_failed"
   /** The document is larger than a site document may be, such as the rendered custom sections. */
@@ -51,8 +55,8 @@ function zodIssues(error: z.ZodError, code: IssueCode, prefix: IssuePath = []): 
 
 /**
  * Validates a site document: its shape, each section's props against its type,
- * unique ids, slugs and paths, a home page, and that every page link, media reference
- * and collection reference points to something in the document.
+ * unique ids, slugs and paths, a home page, and that every page link, media reference,
+ * collection reference and data source reference points to something in the document.
  *
  * The input is left as it is. On success `document` is a parsed copy in which
  * section props and item data have their field defaults filled in.
@@ -102,6 +106,25 @@ export function validateSiteDocument(input: unknown): SiteDocumentValidation {
     const path: IssuePath = ["customSections", index, "slug"];
     if (checkUnique("customSection", def.slug, path, "duplicate_slug", "custom section slug"))
       customFields.set(`custom:${def.slug}`, def.fields);
+  });
+
+  (doc.dataSources ?? []).forEach((source, index) => {
+    checkUnique(
+      "dataSource",
+      source.slug,
+      ["dataSources", index, "slug"],
+      "duplicate_slug",
+      "data source slug",
+    );
+  });
+  doc.customSections.forEach((def, index) => {
+    (def.dataSources ?? []).forEach((slug, at) => {
+      references.push({
+        kind: "dataSource",
+        id: slug,
+        path: ["customSections", index, "dataSources", at],
+      });
+    });
   });
 
   const collectionFields = new Map<string, Fields>();
@@ -203,18 +226,20 @@ export function validateSiteDocument(input: unknown): SiteDocumentValidation {
     page: new Set(doc.pages.map((p) => p.id)),
     media: new Set(doc.media.map((m) => m.id)),
     collection: new Set(doc.collections.map((c) => c.id)),
+    dataSource: new Set((doc.dataSources ?? []).map((s) => s.slug)),
   };
   const dangling = {
     page: "dangling_page_link",
     media: "dangling_media_ref",
     collection: "dangling_collection_ref",
+    dataSource: "dangling_data_ref",
   } as const;
   for (const reference of references)
     if (!known[reference.kind].has(reference.id))
       issues.push({
         path: reference.path,
         code: dangling[reference.kind],
-        message: `Refers to ${reference.kind} ${reference.id}, which is not in the document`,
+        message: `Refers to ${reference.kind === "dataSource" ? "data source" : reference.kind} ${reference.id}, which is not in the document`,
       });
 
   if (issues.length > 0) return { ok: false, issues };

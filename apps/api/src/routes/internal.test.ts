@@ -30,6 +30,7 @@ const app = createApp({
   auth: testAuth(),
   internal: {
     internalToken: token,
+    live: testServices(db),
     db,
     clock: { now: () => new Date() },
     logger: pino({ level: "silent" }),
@@ -243,3 +244,11 @@ it.each<{
     await check?.(response, ip);
   },
 );
+
+it("answers the live content of a snapshot to the internal token only", async () => {
+  const path = `/internal/sites/${target.siteId}/snapshots/${target.snapshotId}/live`;
+  expect((await app.request(path)).status).toBe(401);
+  const response = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: {}, rendered: {}, maxAgeSeconds: 3600 });
+});

@@ -523,6 +523,54 @@ export const sectionTypes = {
     },
   }),
 
+  keyFigures: defineSectionType({
+    label: "Key figures",
+    description:
+      "A few figures or facts read from the site's data sources, such as members, stake or the next date, each with a label; they follow the source without a publish.",
+    variants: [
+      { id: "row", label: "Row", description: "Figures side by side in a band." },
+      { id: "cards", label: "Cards", description: "Each figure on its own card." },
+    ],
+    fields: {
+      heading,
+      intro,
+      items: f.list({
+        label: "Figures",
+        minItems: 1,
+        maxItems: 12,
+        required: true,
+        of: f.group({
+          label: "Figure",
+          fields: {
+            label: f.text({ label: "Label", required: true, maxLength: 80 }),
+            value: f.dataRef({ label: "Value", required: true }),
+            format: f.select({
+              label: "Format",
+              options: [
+                { value: "number", label: "Number" },
+                { value: "text", label: "Text" },
+                { value: "date", label: "Date" },
+                { value: "dateTime", label: "Date and time" },
+                { value: "count", label: "Number of items" },
+              ],
+              default: "number",
+            }),
+            decimals: f.number({ label: "Decimals", min: 0, max: 6, integer: true }),
+            divideBy: f.number({
+              label: "Divide by",
+              min: 0.000001,
+              help: "Such as 1000000 to show lovelace as ADA.",
+            }),
+            prefix: f.text({ label: "Before the value", maxLength: 20 }),
+            suffix: f.text({ label: "After the value", maxLength: 20, help: "Such as ADA or %." }),
+            fallback: f.text({ label: "Text while there is no value", maxLength: 80 }),
+          },
+        }),
+      }),
+      showUpdated: f.boolean({ label: "Show when updated", default: true }),
+    },
+  }),
+
   downloads: defineSectionType({
     label: "Downloads",
     description: "Files visitors can download, such as menus, brochures, price lists or forms.",

@@ -28,6 +28,7 @@ export type EngineContext = {
   today: string;
   renderedAt: number;
   site: RenderContextValue["site"];
+  data?: RenderContextValue["data"];
 };
 
 const hasOwn = (object: object, key: string) => Object.hasOwn(object, key);
@@ -94,6 +95,7 @@ function renderContext(input: EngineContext): RenderContextValue {
     renderedAt: input.renderedAt,
     site: input.site,
     theme: input.site.theme,
+    ...(input.data && { data: input.data }),
   };
 }
 

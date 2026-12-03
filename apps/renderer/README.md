@@ -2,7 +2,7 @@
 
 `@forge/renderer` serves every site from data. It looks up the site a request's hostname belongs to, loads the document of the site's published snapshot and renders the requested page to static HTML with React, without hydration. It also serves draft previews for the Studio and agents, the sitemap, `robots.txt`, redirects, the site's media files, and one stylesheet, one script and the theme font files shared by every site.
 
-The renderer only reads: snapshots, sites and domains from Postgres (through `@forge/db/renderer`, whose database role may read nothing else), files from the media bucket, and draft documents from the content API. Contact form posts it checks and forwards to the content API, which stores them.
+The renderer only reads: snapshots, sites and domains from Postgres (through `@forge/db/renderer`, whose database role may read nothing else), files from the media bucket, and draft documents and the live data of published pages from the content API. Contact form posts it checks and forwards to the content API, which stores them.
 
 ## Running it
 
@@ -76,6 +76,16 @@ The title is the page's title through the site's title template, `%s | <site nam
 ### Custom sections
 
 A `custom:<slug>` section is output as the HTML the API had the sandbox render, from the document's `rendered` by section id, as it is: the API is its only writer, and the sandbox has sanitized it and wrapped it in the kit's `<section>`. The CSS of the custom section types the page uses, from their entries in `customSections`, goes into one `<style>` in the head, which cannot be closed from inside. A section without rendered HTML shows nothing on a published page.
+
+## Live data
+
+A published document with data sources is served with their current values. Before rendering a page of it, the renderer applies the live content of the snapshot: `GET ${API_INTERNAL_URL}/internal/sites/<siteId>/snapshots/<snapshotId>/live` with `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`, which answers `{ data, rendered, maxAgeSeconds }`. Its `data` replaces the document's values by slug, which sections read from the render context, and its `rendered` replaces the HTML of the custom sections that read data, by section id.
+
+- The answer is reused per snapshot for `maxAgeSeconds`. After that the page is served with it while the next one loads in the background.
+- The first load of a snapshot holds a page up for at most `RENDERER_LIVE_TIMEOUT_MS`; when it takes longer, the page is served as published and later pages get the answer once it is in.
+- A refused, malformed or failed answer leaves the page as published, and the next try comes 30 seconds later.
+
+Draft previews get their values from the draft document, which the API reads with them. Pages carry `Cache-Control: public, max-age=60` as other pages do.
 
 ## Draft preview
 
@@ -156,10 +166,11 @@ The renderer validates its variables at start-up and exits with a list of every 
 | `SITES_DOMAIN`                | `localhost`                                                            | Domain of the `<slug>-<preview token>` and `<slug>` hostnames of sites                                                |
 | `PREVIEW_HOST`                | `preview.localhost`                                                    | Hostname of draft previews                                                                                            |
 | `RENDERER_SLUG_HOSTS`         | `false`                                                                | Serve `<slug>.<SITES_DOMAIN>` of sites nobody has claimed too; development only                                       |
-| `API_INTERNAL_URL`            | `http://localhost:3100`                                                | Address of the content API for draft documents and contact form posts                                                 |
+| `API_INTERNAL_URL`            | `http://localhost:3100`                                                | Address of the content API for draft documents, contact form posts and live data                                      |
 | `STUDIO_ORIGIN`               | `http://localhost:5173`                                                | Origin allowed to frame previews                                                                                      |
 | `RENDERER_DOCUMENT_CACHE_MB`  | `64`                                                                   | Size of the in-memory cache of published documents                                                                    |
 | `RENDERER_PREVIEW_TIMEOUT_MS` | `15000`                                                                | How long the renderer waits for a draft document, 1000–120000; longer than the API's 8 seconds of preview rendering   |
+| `RENDERER_LIVE_TIMEOUT_MS`    | `2000`                                                                 | How long the first page of a published snapshot with data sources waits for its [live data](#live-data), 0–30000      |
 | `FORMS_SIGNING_SECRET`        | required                                                               | Signs the time stamp of every contact form, at least 32 characters; only the renderer holds it                        |
 | `FORMS_INTERNAL_TOKEN`        | required                                                               | Bearer token of the API's `/internal` routes, at least 32 characters; the same value as the API's                     |
 | `TURNSTILE_SITE_KEY`          | unset                                                                  | Cloudflare Turnstile site key; set, contact forms show the widget                                                     |
@@ -169,4 +180,4 @@ With `NODE_ENV=production`, `FORMS_SIGNING_SECRET` and `FORMS_INTERNAL_TOKEN` co
 
 ## Tests
 
-`npx vitest run --project renderer` runs the app against injected sources (`HostResolver`, `DocumentSource`, `MediaStore` in `src/sources.ts`), so it needs no database, bucket or API.
+`npx vitest run --project renderer` runs the app against injected sources (`HostResolver`, `DocumentSource`, `LiveContent`, `MediaStore` in `src/sources.ts`), so it needs no database, bucket or API.

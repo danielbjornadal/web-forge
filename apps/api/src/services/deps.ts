@@ -2,6 +2,7 @@ import type { Database } from "@forge/db";
 import type { Logger } from "../logger";
 import type { CustomHostnames } from "./cloudflare";
 import type { CustomSectionRuntime } from "./custom-render";
+import type { DataFetcher } from "./data/fetcher";
 import type { UrlFetchTransport } from "./media/fetch-url";
 import type { MediaStorage } from "./media/storage";
 
@@ -61,6 +62,8 @@ export type ServiceDeps = {
   media: MediaSettings;
   /** The custom-section sandbox and the cache of its renders. */
   customSections: CustomSectionRuntime;
+  /** Reads the sites' data sources and keeps their values. */
+  data: DataFetcher;
   domains: DomainSettings;
   /** DNS and HTTP used by imports by URL; tests replace them. */
   fetchTransport?: UrlFetchTransport;

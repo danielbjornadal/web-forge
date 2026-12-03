@@ -7,6 +7,7 @@ export type IssueTarget =
   | { kind: "page"; pageId: string }
   | { kind: "settings" }
   | { kind: "collections" }
+  | { kind: "dataSources" }
   | { kind: "other" };
 
 const fieldOf = (rest: Issue["path"]) =>
@@ -28,5 +29,6 @@ export function locateIssue(issue: Issue, document: SiteDocument | undefined): I
     return { kind: index, field: fieldOf(issue.path.slice(2)) };
   if (area === "site") return { kind: "settings" };
   if (area === "items" || area === "collections") return { kind: "collections" };
+  if (area === "dataSources") return { kind: "dataSources" };
   return { kind: "other" };
 }

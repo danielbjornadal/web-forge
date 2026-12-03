@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dataSourceDefSchema, dataValuesSchema, MAX_DATA_SOURCES } from "./data";
 import { fieldsDescriptorSchema } from "./fields";
 import {
   type SectionInput,
@@ -7,14 +8,13 @@ import {
   sectionTypeNames,
 } from "./sections";
 import { themeTokensSchema } from "./theme";
-import { externalHrefSchema, httpUrlSchema, idSchema, imageValueSchema } from "./values";
-
-const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export const slugSchema = z
-  .string()
-  .max(60)
-  .regex(slugPattern, "Lowercase letters, digits and single hyphens");
+import {
+  externalHrefSchema,
+  httpUrlSchema,
+  idSchema,
+  imageValueSchema,
+  slugSchema,
+} from "./values";
 
 /** `/` for the home page; otherwise lowercase segments of letters, digits and hyphens, no trailing slash. */
 export const pagePathSchema = z
@@ -276,6 +276,8 @@ export const customSectionDefSchema = z.strictObject({
   slug: slugSchema,
   name: z.string().min(1).max(80),
   fields: fieldsDescriptorSchema,
+  /** The data sources the section reads with `useData`, by slug; its sections re-render as they change. */
+  dataSources: z.array(slugSchema).max(MAX_DATA_SOURCES).optional(),
   /** The utilities the section's markup uses, built by the sandbox: one `@layer utilities` block. */
   css: z
     .string()
@@ -310,6 +312,10 @@ export const siteDocumentSchema = z.strictObject({
   media: z.array(mediaRefSchema).max(10_000),
   customSections: z.array(customSectionDefSchema).max(100),
   rendered: renderedSectionsSchema.optional(),
+  /** The site's data sources; left out when it has none. */
+  dataSources: z.array(dataSourceDefSchema).max(MAX_DATA_SOURCES).optional(),
+  /** The value of each data source by slug, as the API fetched it. Only the API writes it. */
+  data: dataValuesSchema.optional(),
 });
 
 export type SiteDocument = z.infer<typeof siteDocumentSchema>;

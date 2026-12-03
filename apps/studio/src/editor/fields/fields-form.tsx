@@ -2,6 +2,7 @@ import type { FieldDef, Fields } from "@forge/schema";
 import { useI18n } from "../../i18n";
 import { type Path, pathKey } from "../values";
 import { useFieldForm } from "./context";
+import { DataRefWidget } from "./data-ref-widget";
 import { LinkWidget } from "./link-widget";
 import { ListWidget } from "./list-widget";
 import { FileWidget, ImageWidget } from "./media-widgets";
@@ -109,6 +110,8 @@ function Widget(props: WidgetProps) {
       return <ColourWidget {...(props as WidgetProps<string>)} />;
     case "collectionRef":
       return <CollectionRefWidget {...(props as WidgetProps<string>)} />;
+    case "dataRef":
+      return <DataRefWidget {...props} />;
     case "list":
       return <ListWidget {...props} />;
     case "group":

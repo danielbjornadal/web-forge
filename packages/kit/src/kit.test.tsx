@@ -3,7 +3,15 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RenderContext, type RenderContextValue } from "./context";
-import { formatDate, formatNumber, formatPrice, formatTime, formatWeekday } from "./format";
+import { readDataPath } from "./data";
+import {
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatPrice,
+  formatTime,
+  formatWeekday,
+} from "./format";
 import { Image } from "./image";
 import { Link, type LinkTo } from "./link";
 import { RichText } from "./rich-text";
@@ -146,6 +154,49 @@ it.each([
   ["English number", () => formatNumber(1234.5, "en-GB"), "1,234.5"],
   ["Norwegian price", () => formatPrice(49.5, "nb-NO"), "kr\u00a049,50"],
   ["English price", () => formatPrice(1200, "en-GB", { currency: "GBP" }), "£1,200"],
+  [
+    "an instant in winter time",
+    () => formatDateTime("2026-12-03T00:00:00.000Z", "nb-NO"),
+    "03.12.2026 kl. 01:00",
+  ],
+  [
+    "an instant in summer time past midnight",
+    () => formatDateTime("2026-07-01T22:30:00Z", "en-GB"),
+    "02.07.2026 00:30",
+  ],
+  [
+    "the last minute before summer time",
+    () => formatDateTime("2026-03-29T00:59:00Z", "nb-NO"),
+    "29.03.2026 kl. 01:59",
+  ],
+  [
+    "the start of summer time",
+    () => formatDateTime("2026-03-29T01:00:00Z", "nb-NO"),
+    "29.03.2026 kl. 03:00",
+  ],
+  [
+    "the last minute of summer time",
+    () => formatDateTime("2026-10-25T00:59:00Z", "nb-NO"),
+    "25.10.2026 kl. 02:59",
+  ],
+  [
+    "the end of summer time",
+    () => formatDateTime("2026-10-25T01:00:00Z", "nb-NO"),
+    "25.10.2026 kl. 02:00",
+  ],
+  [
+    "the Norwegian date of an instant",
+    () => formatDateTime("2026-12-02T23:30:00Z", "nb-NO", { style: "long", time: false }),
+    "3. desember 2026",
+  ],
 ])("formats %s", (_name, format, expected) => {
   expect(format()).toBe(expected);
+});
+
+it("reads data paths through own properties only", () => {
+  const value = { pool: { blocks: [{ slot: 7 }] } };
+  expect(readDataPath(value, "pool.blocks.0.slot")).toBe(7);
+  expect(readDataPath(value, "pool.toString")).toBeUndefined();
+  expect(readDataPath(value, "pool.blocks.length")).toBeUndefined();
+  expect(readDataPath(value, "pool.constructor.name")).toBeUndefined();
 });

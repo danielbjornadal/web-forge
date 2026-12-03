@@ -33,7 +33,7 @@ export type AppDeps = {
   mcp?: McpOptions;
   /** The built Studio, served for every other GET; absent, the API serves no Studio. */
   studioDistDir?: string;
-  /** `/internal`, the routes for the other services: contact form submissions from the renderer. */
+  /** `/internal`, the routes for the other services: contact form submissions and live content for the renderer. */
   internal?: InternalOptions;
 };
 

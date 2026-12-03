@@ -1,4 +1,11 @@
-import type { MediaRef, MediaVariant, SiteLocale, SiteSettings, ThemeTokens } from "@forge/schema";
+import type {
+  DataValue,
+  MediaRef,
+  MediaVariant,
+  SiteLocale,
+  SiteSettings,
+  ThemeTokens,
+} from "@forge/schema";
 import { createContext, use } from "react";
 
 /** A media item of the document, with the address of each of its files. */
@@ -39,6 +46,8 @@ export type RenderContextValue = {
   renderedAt: number;
   site: SiteSettings;
   theme: ThemeTokens;
+  /** The values of the site's data sources by slug; a custom section gets those it reads. */
+  data?: Readonly<Record<string, DataValue>>;
 };
 
 /** The React context holding the render context. */

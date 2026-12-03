@@ -8,6 +8,7 @@ import { FooterSection } from "./sections/footer";
 import { GallerySection } from "./sections/gallery";
 import { HeaderSection } from "./sections/header";
 import { HeroSection } from "./sections/hero";
+import { KeyFiguresSection } from "./sections/key-figures";
 import { LogosSection } from "./sections/logos";
 import { MapSection } from "./sections/map";
 import { OpeningHoursSection } from "./sections/opening-hours";
@@ -38,6 +39,7 @@ export const builtInSections: Template["sections"] = {
   callToAction: CallToActionSection,
   faq: FaqSection,
   logos: LogosSection,
+  keyFigures: KeyFiguresSection,
   downloads: DownloadsSection,
 };
 

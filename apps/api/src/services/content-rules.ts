@@ -1,4 +1,13 @@
-import { and, collections, customSections, eq, inArray, media, pages } from "@forge/db";
+import {
+  and,
+  collections,
+  customSections,
+  dataSources,
+  eq,
+  inArray,
+  media,
+  pages,
+} from "@forge/db";
 import {
   collectReferences,
   type Fields,
@@ -60,9 +69,10 @@ const danglingCode = {
   page: "dangling_page_link",
   media: "dangling_media_ref",
   collection: "dangling_collection_ref",
+  dataSource: "dangling_data_ref",
 } as const;
 
-/** Issues for references to pages, media or collections that the site does not have. */
+/** Issues for references to pages, media, collections or data sources that the site does not have. */
 export async function referenceIssues(
   db: DbOrTx,
   siteId: string,
@@ -73,12 +83,14 @@ export async function referenceIssues(
     page: new Set<string>(),
     media: new Set<string>(),
     collection: new Set<string>(),
+    dataSource: new Set<string>(),
   };
-  for (const r of references) if (isUuid(r.id)) wanted[r.kind].add(r.id);
+  for (const r of references) if (r.kind === "dataSource" || isUuid(r.id)) wanted[r.kind].add(r.id);
   const found = {
     page: new Set<string>(),
     media: new Set<string>(),
     collection: new Set<string>(),
+    dataSource: new Set<string>(),
   };
   const tables = { page: pages, media, collection: collections } as const;
   for (const kind of ["page", "media", "collection"] as const) {
@@ -91,12 +103,20 @@ export async function referenceIssues(
       .where(and(eq(table.siteId, siteId), inArray(table.id, ids)));
     for (const row of rows) found[kind].add(row.id);
   }
+  const slugs = [...wanted.dataSource];
+  if (slugs.length > 0) {
+    const rows = await db
+      .select({ slug: dataSources.slug })
+      .from(dataSources)
+      .where(and(eq(dataSources.siteId, siteId), inArray(dataSources.slug, slugs)));
+    for (const row of rows) found.dataSource.add(row.slug);
+  }
   return references
     .filter((r) => !found[r.kind].has(r.id))
     .map((r) => ({
       path: r.path,
       code: danglingCode[r.kind],
-      message: `Refers to ${r.kind} ${r.id}, which the site does not have`,
+      message: `Refers to ${r.kind === "dataSource" ? "data source" : r.kind} ${r.id}, which the site does not have`,
     }));
 }
 

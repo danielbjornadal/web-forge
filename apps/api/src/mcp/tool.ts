@@ -81,7 +81,7 @@ const hints: Partial<Record<string, string>> = {
   invalid_document:
     "The draft has issues: forge_validate_site lists them by page and section. Fix them, then publish again.",
   revision_conflict:
-    "The content changed since you read it. Read it again (forge_get_page for a page, forge_get_site for the site, forge_get_custom_section for a custom section), reapply your change and send details.currentRevision.",
+    "The content changed since you read it. Read it again (forge_get_page for a page, forge_get_site for the site, forge_get_custom_section for a custom section, forge_get_data_source for a data source), reapply your change and send details.currentRevision.",
   draft_changed:
     "The draft kept changing while it was being published. Call forge_publish_site again once the other changes are done.",
   invalid_custom_section:
@@ -99,9 +99,9 @@ const hints: Partial<Record<string, string>> = {
   media_in_use:
     "details.usages lists where the media is used. Remove or replace those references first; a published snapshot keeps using it until the next publish.",
   url_not_allowed:
-    "Only public http(s) addresses on port 80 or 443 can be imported. Download the file yourself and send it with forge_upload_media instead.",
+    "Only public http(s) addresses on port 80 or 443 can be fetched. For media, download the file yourself and send it with forge_upload_media instead.",
   fetch_failed:
-    "The source did not deliver the file. Check the address, or upload the file with forge_upload_media.",
+    "The address did not deliver; details.reason says why (status, timeout, too_large, not_json, unreachable). Check the address; for media, upload the file with forge_upload_media instead.",
   unsupported_media_type:
     "The file is not an accepted image, document, video or audio file, or it is an SVG with scripts.",
   payload_too_large: "The file is over the limit in details.maxBytes; use a smaller version.",
