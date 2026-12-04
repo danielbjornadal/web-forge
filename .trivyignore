@@ -1,0 +1,9 @@
+# Findings the image gate in .github/workflows/images.yml accepts, each with a reason and an
+# expiry date (exp:YYYY-MM-DD), after which the gate fails on it again. Code scanning still
+# reports them.
+
+# OpenSSL QUIC denial of service in libssl3t64 3.5.9 of the distroless Node base image, fixed in
+# Debian's 3.5.10-1~deb13u1 before distroless published a rebuild. Node does not enable QUIC.
+# Remove these once the pinned distroless digest carries 3.5.10.
+CVE-2026-107494 exp:2026-12-18
+CVE-2026-124709 exp:2026-12-18

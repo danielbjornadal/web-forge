@@ -131,8 +131,10 @@ jobs:
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            -v "$GITHUB_WORKSPACE/.trivyignore:/trivyignore:ro" \
             "$TRIVY_IMAGE" image --image-src docker --scanners vuln --skip-db-update \
-            --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$IMAGE_REF"
+            --severity CRITICAL,HIGH --ignore-unfixed --ignorefile /trivyignore \
+            --exit-code 1 "$IMAGE_REF"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
