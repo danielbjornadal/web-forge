@@ -343,6 +343,9 @@ export type CustomerView = BookingContact & {
 
 export type CustomerSummary = CustomerView & { bookings: number; lastBookingAt: string | null };
 
+/** A tag of the site's customers, with how many customers hold it. */
+export type CustomerTag = { tag: string; customers: number };
+
 export type CustomerNote = {
   id: string;
   body: string;

@@ -28,6 +28,7 @@ import {
   getCustomer,
   type ListCustomersQuery,
   listCustomers,
+  listCustomerTags,
   type NoteInput,
   updateCustomer,
   updateNote,
@@ -214,6 +215,9 @@ export function bookingRoutes(deps: ServiceDeps) {
         "Cache-Control": "no-store",
       });
     })
+    .get(`${site}/customers/tags`, async (c) =>
+      c.json({ tags: await listCustomerTags(deps, c.get("principal"), c.req.param("siteId")) }),
+    )
     .post(`${site}/customers`, async (c) => {
       const customer = await createCustomer(
         deps,

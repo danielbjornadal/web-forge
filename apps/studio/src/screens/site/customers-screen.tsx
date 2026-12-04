@@ -11,15 +11,16 @@ import { cx } from "../../ui/cx";
 import { Dialog } from "../../ui/dialog";
 import { FieldShell, Input, Textarea, useFieldId } from "../../ui/field";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
+import { addTags, TagInput } from "../../ui/tag-input";
 import { useToast } from "../../ui/toast";
 import { bookingFailure, NewBookingDialog, statusTone } from "./booking-dialogs";
 import { useBookingSetup } from "./bookings-data";
 import {
   CUSTOMERS_PAGE_SIZE,
-  parseTags,
   useCustomer,
   useCustomerActions,
   useCustomers,
+  useCustomerTags,
 } from "./customers-data";
 import { useSite } from "./data";
 import { mailtoHref } from "./inbox-data";
@@ -27,11 +28,13 @@ import { SiteScreen } from "./site-layout";
 
 /** Name, address, phone and tags of a customer, for a new one or to change one. */
 function DetailsForm({
+  siteId,
   initial,
   submitLabel,
   onSubmit,
 }: {
-  initial: { name: string; email: string; phone: string; tags: string };
+  siteId: string;
+  initial: { name: string; email: string; phone: string; tags: string[] };
   submitLabel: string;
   onSubmit: (details: {
     name: string;
@@ -44,7 +47,9 @@ function DetailsForm({
   const ids = { name: useFieldId(), email: useFieldId(), phone: useFieldId(), tags: useFieldId() };
   const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const dirty = JSON.stringify(value) !== JSON.stringify(initial);
+  const [pendingTag, setPendingTag] = useState("");
+  const knownTags = useCustomerTags(siteId);
+  const dirty = JSON.stringify(value) !== JSON.stringify(initial) || pendingTag.trim() !== "";
   return (
     <form
       className="space-y-3"
@@ -56,7 +61,7 @@ function DetailsForm({
             name: value.name.trim(),
             email: value.email.trim() || null,
             phone: value.phone.trim() || null,
-            tags: parseTags(value.tags),
+            tags: addTags(value.tags, [pendingTag], { known: knownTags.data }),
           });
         } finally {
           setSaving(false);
@@ -88,14 +93,22 @@ function DetailsForm({
             onChange={(e) => setValue({ ...value, phone: e.target.value })}
           />
         </FieldShell>
-        <FieldShell id={ids.tags} label={t.customers.tags} help={t.customers.tagsHelp}>
-          <Input
-            id={ids.tags}
-            value={value.tags}
-            onChange={(e) => setValue({ ...value, tags: e.target.value })}
-          />
-        </FieldShell>
       </div>
+      <FieldShell id={ids.tags} label={t.customers.tags}>
+        <TagInput
+          id={ids.tags}
+          value={value.tags}
+          onChange={(tags) => setValue((v) => ({ ...v, tags }))}
+          known={knownTags.data}
+          onTextChange={setPendingTag}
+          labels={{
+            placeholder: t.customers.tagsPlaceholder,
+            remove: t.customers.removeTag,
+            suggestions: t.customers.tagSuggestions,
+            popular: t.customers.popularTags,
+          }}
+        />
+      </FieldShell>
       <div className="flex justify-end">
         <Button type="submit" variant="primary" disabled={!dirty || !value.name.trim() || saving}>
           {saving ? t.common.saving : submitLabel}
@@ -331,11 +344,12 @@ function CustomerCard({
         <h3 className="text-sm font-semibold">{t.customers.details}</h3>
         <DetailsForm
           key={customer.updatedAt}
+          siteId={siteId}
           initial={{
             name: customer.name,
             email: customer.email ?? "",
             phone: customer.phone ?? "",
-            tags: customer.tags.join(", "),
+            tags: customer.tags,
           }}
           submitLabel={t.common.save}
           onSubmit={async (patch) => {
@@ -517,7 +531,8 @@ export function CustomersScreen() {
         closeLabel={t.common.close}
       >
         <DetailsForm
-          initial={{ name: "", email: "", phone: "", tags: "" }}
+          siteId={siteId}
+          initial={{ name: "", email: "", phone: "", tags: [] }}
           submitLabel={t.customers.create}
           onSubmit={async (details) => {
             try {

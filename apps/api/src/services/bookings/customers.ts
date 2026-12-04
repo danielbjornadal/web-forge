@@ -85,10 +85,19 @@ function noteView(row: CustomerNote): NoteView {
 const customerNotFound = () => new AppError("not_found", "Customer not found");
 const noteNotFound = () => new AppError("not_found", "Note not found");
 
+/** Tags without repeats, ignoring case: the first spelling stays. */
 const tagsSchema = z
   .array(z.string().trim().min(1).max(40))
   .max(20)
-  .transform((tags) => [...new Set(tags)]);
+  .transform((tags) => {
+    const seen = new Set<string>();
+    return tags.filter((tag) => {
+      const key = tag.toLocaleLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  });
 
 const contactFields = {
   name: z.string().trim().min(1).max(200),
@@ -205,6 +214,27 @@ export async function listCustomers(
     })),
     total: total?.n ?? 0,
   };
+}
+
+export type CustomerTag = { tag: string; customers: number };
+
+/** The site's tags with how many customers hold each, most used first. */
+export async function listCustomerTags(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<CustomerTag[]> {
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  const tagged = deps.db
+    .select({ tag: sql<string>`unnest(${customers.tags})`.as("tag") })
+    .from(customers)
+    .where(eq(customers.siteId, site.id))
+    .as("tagged");
+  return deps.db
+    .select({ tag: tagged.tag, customers: count() })
+    .from(tagged)
+    .groupBy(tagged.tag)
+    .orderBy(desc(count()), asc(sql`lower(${tagged.tag})`), asc(tagged.tag));
 }
 
 async function findCustomer(db: DbOrTx, siteId: string, customerId: string): Promise<Customer> {

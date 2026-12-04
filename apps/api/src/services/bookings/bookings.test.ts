@@ -24,7 +24,7 @@ import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import type { ServiceDeps } from "../deps";
 import { createBooking, listBookings, updateBooking } from "./bookings";
-import { listCustomers } from "./customers";
+import { createCustomer, listCustomers, listCustomerTags } from "./customers";
 import { purgeCustomers, sendBookingReminders } from "./jobs";
 import { createEmployee, createService, updateBookingSettings } from "./setup";
 
@@ -100,6 +100,7 @@ it.each([
     call: "customers",
     expected: "forbidden",
   },
+  { who: "an editor", principal: () => people.editor, call: "tags", expected: "forbidden" },
   { who: "an editor", principal: () => people.editor, call: "setup", expected: "allowed" },
   { who: "staff", principal: () => people.staff, call: "setup", expected: "forbidden" },
   {
@@ -112,6 +113,7 @@ it.each([
   const calls = {
     bookings: () => listBookings(deps, principal(), ids.site, {}),
     customers: () => listCustomers(deps, principal(), ids.site, {}),
+    tags: () => listCustomerTags(deps, principal(), ids.site),
     setup: () => updateBookingSettings(deps, principal(), ids.site, { reminderHours: 24 }),
   };
   expect(await outcomeOf(calls[call as keyof typeof calls]())).toBe(expected);
@@ -157,6 +159,24 @@ it.each([
     });
   },
 );
+
+it("lists the site's tags by how many of its customers hold them, ignoring case", async () => {
+  await createCustomer(deps, people.staff, ids.site, {
+    name: "Kari",
+    tags: ["VIP", "stamkunde", "vip"],
+  });
+  await db.insert(customers).values([
+    { siteId: ids.site, name: "Ola", tags: ["stamkunde"] },
+    { siteId: ids.site, name: "Per", tags: ["allergi", "stamkunde", "VIP"] },
+    { siteId: ids.other, name: "Elsewhere", tags: ["allergi", "nabo"] },
+  ]);
+
+  expect(await listCustomerTags(deps, people.staff, ids.site)).toEqual([
+    { tag: "stamkunde", customers: 3 },
+    { tag: "VIP", customers: 2 },
+    { tag: "allergi", customers: 1 },
+  ]);
+});
 
 it.each([
   { from: "requested", to: "confirmed", expected: "allowed" },

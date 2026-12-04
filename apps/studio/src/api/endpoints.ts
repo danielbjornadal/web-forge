@@ -13,6 +13,7 @@ import type {
   CustomerDetails,
   CustomerNote,
   CustomerSummary,
+  CustomerTag,
   CustomerView,
   DataSourceDetail,
   DataSourceView,
@@ -402,6 +403,8 @@ export const api = {
     query: { q?: string; tag?: string; limit?: number; offset?: number } = {},
   ) => request<{ items: CustomerSummary[]; total: number }>(`${site(siteId)}/customers`, { query }),
   customersExportUrl: (siteId: string) => `${site(siteId)}/customers/export`,
+  listCustomerTags: (siteId: string) =>
+    request<{ tags: CustomerTag[] }>(`${site(siteId)}/customers/tags`).then((r) => r.tags),
   getCustomer: (siteId: string, customerId: string) =>
     request<CustomerDetails>(`${site(siteId)}/customers/${enc(customerId)}`),
   createCustomer: (

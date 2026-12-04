@@ -30,6 +30,16 @@ export function useCustomer(siteId: string, customerId: string | null) {
   });
 }
 
+/** The site's tags, most used first; refreshed with every change of a customer. */
+export function useCustomerTags(siteId: string) {
+  return useQuery({
+    queryKey: [...customersKey(siteId), "tags"],
+    queryFn: () => api.listCustomerTags(siteId),
+    select: (tags) => tags.map((t) => t.tag),
+    retry: false,
+  });
+}
+
 type Details = { name?: string; email?: string | null; phone?: string | null; tags?: string[] };
 
 /** Changing customers and their notes; each refreshes the list and the card. */
@@ -58,16 +68,4 @@ export function useCustomerActions(siteId: string) {
         after(api.deleteNote(siteId, customerId, noteId)),
     };
   }, [queryClient, siteId]);
-}
-
-/** Tags as typed in one field, separated by commas: trimmed, without empty or repeated ones. */
-export function parseTags(text: string): string[] {
-  return [
-    ...new Set(
-      text
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-    ),
-  ];
 }
