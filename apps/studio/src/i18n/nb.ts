@@ -45,6 +45,13 @@ export const nb: Messages = {
     bookingSetup: "Oppsett av bestilling",
     unread: (n: number) => `${n} nye`,
     requested: (n: number) => `${n} venter på svar`,
+    menu: "Meny",
+    attention: (n: number) => `${n} nye eller ventende`,
+    groups: {
+      website: "Nettsted",
+      daily: "Daglig drift",
+      setup: "Oppsett",
+    },
   },
   user: {
     menu: "Kontoen din",

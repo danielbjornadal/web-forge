@@ -43,6 +43,13 @@ export const en = {
     bookingSetup: "Booking setup",
     unread: (n: number) => `${n} new`,
     requested: (n: number) => `${n} waiting for an answer`,
+    menu: "Menu",
+    attention: (n: number) => `${n} new or waiting`,
+    groups: {
+      website: "Website",
+      daily: "Day to day",
+      setup: "Setup",
+    },
   },
   user: {
     menu: "Your account",

@@ -41,6 +41,7 @@ import {
 } from "../data";
 import { IssuesList } from "../issues-list";
 import { PublishDialog } from "../publish-dialog";
+import { useSiteMenuButton } from "../site-layout";
 import { PreviewFrame, type Viewport } from "./preview-frame";
 import { SectionGallery } from "./section-gallery";
 import { SectionList } from "./section-list";
@@ -211,6 +212,7 @@ function PageEditor({
   const [issuesOpen, setIssuesOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const previewBase = usePreviewBase(site.id);
+  const menuButton = useSiteMenuButton();
   const pagePickerId = useFieldId();
   const home = pages.find((p) => p.path === "/");
 
@@ -451,6 +453,7 @@ function PageEditor({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-2">
+        {menuButton}
         <div className="flex items-center gap-2 text-sm">
           <label htmlFor={pagePickerId} className="text-ink-soft">
             {t.editor.page}

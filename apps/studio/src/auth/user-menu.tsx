@@ -9,7 +9,17 @@ import { Dialog } from "../ui/dialog";
 import { useMe } from "./session";
 import { saveBeforeSignOut } from "./sign-out";
 
-export function UserMenu() {
+/**
+ * The signed-in person's menu: language and sign-out. `placement` says where the menu opens
+ * from the button; `withName` shows the person's name beside the avatar.
+ */
+export function UserMenu({
+  placement = "down",
+  withName = false,
+}: {
+  placement?: "down" | "up";
+  withName?: boolean;
+}) {
   const { t, lang, setLang } = useI18n();
   const me = useMe();
   const queryClient = useQueryClient();
@@ -20,19 +30,20 @@ export function UserMenu() {
 
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (
-        event instanceof KeyboardEvent
-          ? event.key === "Escape"
-          : !root.current?.contains(event.target as Node)
-      )
-        setOpen(false);
+    const onMouseDown = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
+    // Captured and stopped, so Escape closes only this menu and not a drawer it sits in.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open]);
 
@@ -59,31 +70,52 @@ export function UserMenu() {
     setUnsaved(true);
   };
 
+  const avatar = (
+    <span
+      aria-hidden="true"
+      className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand text-sm font-semibold text-white"
+    >
+      {user?.avatarUrl ? (
+        <img
+          src={user.avatarUrl}
+          alt=""
+          className="size-full object-cover"
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        initials
+      )}
+    </span>
+  );
+
   return (
     <div ref={root} className="relative">
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t.user.menu}
+        aria-label={withName ? undefined : t.user.menu}
         onClick={() => setOpen((o) => !o)}
-        className="flex size-9 items-center justify-center overflow-hidden rounded-full bg-brand text-sm font-semibold text-white"
+        className={cx(
+          "flex items-center",
+          withName ? "w-full gap-2 rounded-md p-1 text-left hover:bg-canvas" : "rounded-full",
+        )}
       >
-        {user?.avatarUrl ? (
-          <img
-            src={user.avatarUrl}
-            alt=""
-            className="size-full object-cover"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          initials
+        {avatar}
+        {withName && (
+          <span className="min-w-0 truncate text-sm font-medium">
+            <span className="sr-only">{t.user.menu}: </span>
+            {user?.name || user?.email}
+          </span>
         )}
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute top-11 right-0 z-40 w-64 rounded-xl border border-line bg-white p-2 shadow-lg"
+          className={cx(
+            "absolute z-40 w-64 rounded-xl border border-line bg-white p-2 shadow-lg",
+            placement === "up" ? "bottom-full left-0 mb-2" : "top-11 right-0",
+          )}
         >
           {user && (
             <div className="border-b border-line px-2 pb-2">

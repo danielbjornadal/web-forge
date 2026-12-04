@@ -175,6 +175,7 @@ const icons = {
       <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
     </>
   ),
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   more: (
     <>
       <circle cx="5" cy="12" r="1" />

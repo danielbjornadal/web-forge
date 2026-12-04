@@ -624,7 +624,7 @@ export function LanguagesScreen() {
               ))
             )}
           </section>
-          <aside className="sticky top-4 hidden h-[calc(100vh-10rem)] w-[42%] shrink-0 overflow-hidden rounded-lg border border-line lg:block">
+          <aside className="sticky top-4 hidden h-[calc(100vh-10rem)] w-[42%] xl:h-[calc(100vh-6.5rem)] shrink-0 overflow-hidden rounded-lg border border-line lg:block">
             <PreviewFrame
               url={previewUrl}
               version={previewVersion}
