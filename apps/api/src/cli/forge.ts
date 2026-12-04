@@ -11,11 +11,12 @@ import {
   revokeApiKey,
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
-import { bookingLinkSecret, loadCloudflareConfig } from "../config";
+import { bookingLinkSecret, loadDomainConfig } from "../config";
 import { AppError } from "../errors";
 import { purgeCustomers, sendBookingReminders } from "../services/bookings/jobs";
 import { createClaimLink } from "../services/claims";
 import { cloudflareCustomHostnames } from "../services/cloudflare";
+import { cloudflareManagedDns } from "../services/cloudflare-dns";
 import { systemClock } from "../services/deps";
 import { dnsTxtResolver, refreshDomainsExclusively } from "../services/domains";
 import { smtpMailer } from "../services/forms/mailer";
@@ -190,10 +191,10 @@ async function main(argv: string[]): Promise<void> {
         return;
       }
       case "refresh-domains": {
-        const cloudflare = loadConfigOrExit(() => loadCloudflareConfig());
-        if (!cloudflare)
+        const { cloudflare, managedDns } = loadConfigOrExit(() => loadDomainConfig());
+        if (!cloudflare && !managedDns)
           throw new UsageError(
-            "Set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID and CLOUDFLARE_CNAME_TARGET first",
+            "Set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID and CLOUDFLARE_CNAME_TARGET, or CLOUDFLARE_DNS_API_TOKEN and CLOUDFLARE_DNS_TARGET, first",
           );
         const summary = await refreshDomainsExclusively(
           {
@@ -202,7 +203,8 @@ async function main(argv: string[]): Promise<void> {
             logger: pino({ level: "warn" }, pino.destination(2)),
             domains: {
               reservedDomains: [],
-              cloudflare: cloudflareCustomHostnames(cloudflare),
+              cloudflare: cloudflare ? cloudflareCustomHostnames(cloudflare) : null,
+              managedDns: managedDns ? cloudflareManagedDns(managedDns) : null,
               resolveTxt: dnsTxtResolver(),
             },
           },

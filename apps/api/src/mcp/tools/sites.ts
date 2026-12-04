@@ -244,7 +244,7 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     {
       title: "List a site's domains",
       description:
-        "The site's custom domains with their status (pending, active, failed), which one is primary, and the DNS records the owner must create. The owner adds and removes domains in the Studio once they have claimed the site; tell them which records to create when a domain is pending.",
+        "The site's own domains with their kind, status (pending, active, failed), which one is primary, and the DNS records the owner must create. A `custom` domain is the owner's hostname at their own DNS provider; a `zone` domain lies in Web Forge's own Cloudflare zones, whose DNS Web Forge manages, so it has no records to create. The owner adds and removes custom domains in the Studio once they have claimed the site, and a platform admin adds zone domains; tell the owner which records to create when a custom domain is pending.",
       input: z.strictObject({ siteId }),
       output: z.looseObject({ domains: z.array(z.looseObject({ hostname: z.string() })) }),
       annotations: annotations.read,

@@ -92,6 +92,13 @@
       "when": 1796336396316,
       "tag": "0012_booking_visitors",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796393904304,
+      "tag": "0013_managed_dns_domains",
+      "breakpoints": true
     }
   ]
 }

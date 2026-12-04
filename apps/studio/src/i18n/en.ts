@@ -652,6 +652,7 @@ export const en = {
     copyName: (name: string) => `Copy the name ${name}`,
     copyValue: (name: string) => `Copy the value for ${name}`,
     ownershipMissing: "The ownership record has not been found yet.",
+    managed: "Web Forge manages this domain's DNS, so there is nothing to set up.",
     failures: {
       moved: "The domain no longer points to the site. Check the CNAME record, then check again.",
       blocked: "Cloudflare does not accept this domain. Contact us if you think this is wrong.",
@@ -687,6 +688,12 @@ export const en = {
       site_not_claimed: "Domains can be added once the site has been taken over by its owner.",
       not_configured: "Own domains are not available on this server yet.",
       cloudflare_failed: "Cloudflare could not be reached. Try again in a moment.",
+      dns_record_exists:
+        "The domain already has a DNS record that leads elsewhere. Remove it in Cloudflare first.",
+      managed_zone_admin_only:
+        "Web Forge manages this domain's DNS. Ask a Web Forge administrator to add it.",
+      not_covered_by_certificate:
+        "Use the domain itself or one level below it, such as www.example.no.",
       unknown: "The domain could not be added. Try again in a moment.",
     },
   },

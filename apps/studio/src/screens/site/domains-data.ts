@@ -23,6 +23,9 @@ export type AddDomainError =
   | "site_not_claimed"
   | "not_configured"
   | "cloudflare_failed"
+  | "dns_record_exists"
+  | "managed_zone_admin_only"
+  | "not_covered_by_certificate"
   | "unknown";
 
 const hostnameReasons = new Set<AddDomainError>([
@@ -32,12 +35,15 @@ const hostnameReasons = new Set<AddDomainError>([
   "wildcard",
   "reserved",
   "refused_by_cloudflare",
+  "not_covered_by_certificate",
 ]);
 const conflictReasons = new Set<AddDomainError>([
   "hostname_taken",
   "hostname_on_zone",
   "domain_limit",
+  "dns_record_exists",
 ]);
+const forbiddenReasons = new Set<AddDomainError>(["site_not_claimed", "managed_zone_admin_only"]);
 
 /** The refusal an API error of `POST /domains` stands for. */
 export function addDomainError(error: unknown): AddDomainError {
@@ -51,7 +57,7 @@ export function addDomainError(error: unknown): AddDomainError {
     case "conflict":
       return conflictReasons.has(reason) ? reason : "hostname_taken";
     case "forbidden":
-      return reason === "site_not_claimed" ? "site_not_claimed" : "unknown";
+      return forbiddenReasons.has(reason) ? reason : "unknown";
     case "domains_not_configured":
       return "not_configured";
     case "cloudflare_failed":

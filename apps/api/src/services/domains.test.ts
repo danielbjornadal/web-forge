@@ -14,10 +14,12 @@ import {
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import type { CustomHostname, CustomHostnames } from "./cloudflare";
+import type { DnsRecord, ManagedDns, ManagedZone } from "./cloudflare-dns";
 import type { ServiceDeps } from "./deps";
 import {
   addDomain,
   cloudflareState,
+  listDomains,
   refreshDomain,
   refreshDomains,
   removeDomain,
@@ -85,6 +87,39 @@ function fakeCloudflare() {
 }
 
 const cloudflare = fakeCloudflare();
+
+/** The records of the forge's own zone `managed.test` in memory. */
+function fakeManagedDns() {
+  const zone: ManagedZone = { id: "zone-managed", name: "managed.test" };
+  const records = new Map<string, DnsRecord>();
+  const client = {
+    target: "tunnel.cfargotunnel.test",
+    async findZone(hostname: string) {
+      return hostname === zone.name || hostname.endsWith(`.${zone.name}`) ? zone : null;
+    },
+    async records(_zoneId: string, hostname: string) {
+      return [...records.values()].filter((r) => r.name === hostname);
+    },
+    async createRecord(_zoneId: string, hostname: string): Promise<DnsRecord> {
+      return client.put({ type: "CNAME", name: hostname, content: client.target, proxied: true });
+    },
+    async getRecord(_zoneId: string, id: string) {
+      return records.get(id) ?? null;
+    },
+    async removeRecord(_zoneId: string, id: string) {
+      records.delete(id);
+    },
+    put(record: Omit<DnsRecord, "id">): DnsRecord {
+      const created = { ...record, id: crypto.randomUUID() };
+      records.set(created.id, created);
+      return created;
+    },
+    at: (hostname: string) => [...records.values()].filter((r) => r.name === hostname),
+  } satisfies ManagedDns & Record<string, unknown>;
+  return client;
+}
+
+const managedDns = fakeManagedDns();
 /** TXT records by name, as the fake resolver answers them. */
 const txt = new Map<string, string[][]>();
 
@@ -99,6 +134,7 @@ const deps = (overrides: Partial<ServiceDeps> = {}) =>
     domains: {
       reservedDomains,
       cloudflare,
+      managedDns,
       resolveTxt: async (name) => {
         const records = txt.get(name);
         if (!records) throw Object.assign(new Error("No data"), { code: "ENODATA" });
@@ -233,7 +269,14 @@ it.each<
   const site = await seedClaimedSite(options.claimed ?? true);
   const services =
     options.configured === false
-      ? deps({ domains: { reservedDomains: [], cloudflare: null, resolveTxt: async () => [] } })
+      ? deps({
+          domains: {
+            reservedDomains: [],
+            cloudflare: null,
+            managedDns: null,
+            resolveTxt: async () => [],
+          },
+        })
       : deps();
   const hostname = `www.site-${site.siteId.slice(0, 8)}.no`;
   expect(await outcomeOf(addDomain(services, await who(site), site.siteId, { hostname }))).toBe(
@@ -560,4 +603,92 @@ it("archiving a site releases its custom hostnames, and its owner can still remo
   });
   await removeDomain(deps(), owner, siteId, added.id);
   expect(await rowOf(added.id)).toBeUndefined();
+});
+
+const pointedAtOrigin = (name: string) =>
+  managedDns.put({ type: "CNAME", name, content: managedDns.target, proxied: true });
+
+it.each<[string, "admin" | "owner", string, string, ((hostname: string) => unknown)?]>([
+  ["a name without a record", "admin", "active", "www"],
+  ["the apex, whose record points at the origin", "admin", "active", "", pointedAtOrigin],
+  [
+    "a name whose record leads elsewhere",
+    "admin",
+    "conflict:dns_record_exists",
+    "shop",
+    (name) => managedDns.put({ type: "A", name, content: "192.0.2.1", proxied: true }),
+  ],
+  ["a name", "owner", "forbidden:managed_zone_admin_only", "blog"],
+  [
+    "a name two labels below the zone",
+    "admin",
+    "invalid_hostname:not_covered_by_certificate",
+    "a.b",
+  ],
+])(
+  "adding %s of the forge's own zone as %s answers %s",
+  async (_name, who, expected, label, setup) => {
+    const site = await seedClaimedSite();
+    const hostname = label ? `${label}.managed.test` : "managed.test";
+    setup?.(hostname);
+    const principal = who === "admin" ? await admin() : site.owner;
+    const outcome = await addDomain(deps(), principal, site.siteId, { hostname }).then(
+      (domain) => domain.status,
+      codeOf,
+    );
+    expect(outcome).toBe(expected);
+    const rows = await db.select().from(domains).where(eq(domains.hostname, hostname));
+    expect(rows.map((r) => r.kind)).toEqual(expected === "active" ? ["zone"] : []);
+    expect((await findSiteByHostname(db, hostname))?.site.id ?? null).toBe(
+      expected === "active" ? site.siteId : null,
+    );
+    if (expected === "active") expect(managedDns.at(hostname)).toHaveLength(1);
+  },
+);
+
+it.each<[string, boolean]>([
+  ["an owner", false],
+  ["a platform admin", true],
+])("with managed DNS alone, %s can add domains: %s", async (who, expected) => {
+  const site = await seedClaimedSite();
+  const services = deps({
+    domains: { reservedDomains, cloudflare: null, managedDns, resolveTxt: async () => [] },
+  });
+  const principal = who === "an owner" ? site.owner : await admin();
+  expect((await listDomains(services, principal, site.siteId)).configured).toBe(expected);
+});
+
+it("removing a managed domain deletes the record the forge created and keeps an adopted one", async () => {
+  const { siteId } = await seedClaimedSite();
+  const platformAdmin = await admin();
+  pointedAtOrigin("kept.managed.test");
+  const adopted = await addDomain(deps(), platformAdmin, siteId, { hostname: "kept.managed.test" });
+  const created = await addDomain(deps(), platformAdmin, siteId, { hostname: "made.managed.test" });
+  await removeDomain(deps(), platformAdmin, siteId, adopted.id);
+  await removeDomain(deps(), platformAdmin, siteId, created.id);
+  expect([managedDns.at("kept.managed.test"), managedDns.at("made.managed.test")]).toEqual([
+    [expect.objectContaining({ content: managedDns.target })],
+    [],
+  ]);
+});
+
+it.each<[string, string, (record: DnsRecord) => unknown]>([
+  ["is gone", "deleted", (record) => managedDns.removeRecord("zone-managed", record.id)],
+  [
+    "leads elsewhere",
+    "moved",
+    (record) => Object.assign(record, { type: "A", content: "192.0.2.1" }),
+  ],
+])("polling a managed domain whose record %s fails it as %s", async (_name, reason, change) => {
+  const { siteId } = await seedClaimedSite();
+  const hostname = `poll-${reason}.managed.test`;
+  const added = await addDomain(deps(), await admin(), siteId, { hostname });
+  const [record] = managedDns.at(hostname);
+  if (!record) throw new Error("No record");
+  await change(record);
+  await refreshDomains(deps(), { force: true });
+  expect(await rowOf(added.id)).toMatchObject({
+    status: "failed",
+    verification: expect.objectContaining({ failureReason: reason }),
+  });
 });

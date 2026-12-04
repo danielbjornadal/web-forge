@@ -180,6 +180,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     domains: {
       reservedDomains: ["sites.test", "studio.webforge.test"],
       cloudflare: null,
+      managedDns: null,
       resolveTxt: async () => [],
     },
     mailer: testMailer().mailer,

@@ -659,6 +659,7 @@ export const nb: Messages = {
     copyName: (name: string) => `Kopier navnet ${name}`,
     copyValue: (name: string) => `Kopier verdien for ${name}`,
     ownershipMissing: "Eierskapsposten er ikke funnet ennå.",
+    managed: "Web Forge styrer DNS for dette domenet, så det er ingenting å sette opp.",
     failures: {
       moved: "Domenet peker ikke lenger til nettstedet. Sjekk CNAME-posten, og sjekk på nytt.",
       blocked:
@@ -694,6 +695,12 @@ export const nb: Messages = {
       site_not_claimed: "Domener kan legges til når eieren har overtatt nettstedet.",
       not_configured: "Egne domener er ikke tilgjengelige på denne serveren ennå.",
       cloudflare_failed: "Fikk ikke kontakt med Cloudflare. Prøv igjen om litt.",
+      dns_record_exists:
+        "Domenet har allerede en DNS-post som peker et annet sted. Fjern den i Cloudflare først.",
+      managed_zone_admin_only:
+        "Web Forge styrer DNS for dette domenet. Be en Web Forge-administrator om å legge det til.",
+      not_covered_by_certificate:
+        "Bruk selve domenet eller ett nivå under det, for eksempel www.eksempel.no.",
       unknown: "Domenet kunne ikke legges til. Prøv igjen om litt.",
     },
   },

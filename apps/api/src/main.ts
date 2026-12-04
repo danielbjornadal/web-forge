@@ -7,6 +7,7 @@ import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
 import { scheduleBookingJobs } from "./services/bookings/jobs";
 import { cloudflareCustomHostnames } from "./services/cloudflare";
+import { cloudflareManagedDns } from "./services/cloudflare-dns";
 import { createRenderCache } from "./services/custom-render";
 import { createDataFetcher } from "./services/data/fetcher";
 import { knownTemplates, type ServiceDeps, systemClock } from "./services/deps";
@@ -45,6 +46,7 @@ const services: ServiceDeps = {
     cloudflare: config.domains.cloudflare
       ? cloudflareCustomHostnames(config.domains.cloudflare)
       : null,
+    managedDns: config.domains.managedDns ? cloudflareManagedDns(config.domains.managedDns) : null,
     resolveTxt: dnsTxtResolver(),
   },
   mailer,
@@ -53,7 +55,8 @@ const services: ServiceDeps = {
 const captcha = config.forms.turnstileSecretKey
   ? turnstileVerifier({ secretKey: config.forms.turnstileSecretKey, logger })
   : null;
-const stopDomainPoller = services.domains.cloudflare ? startDomainPoller(services) : null;
+const stopDomainPoller =
+  services.domains.cloudflare || services.domains.managedDns ? startDomainPoller(services) : null;
 
 const app = createApp({
   logger,
@@ -100,6 +103,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       customSections: config.sandbox !== null,
       googleSignIn: config.auth.google !== null,
       customDomains: services.domains.cloudflare !== null,
+      managedDns: services.domains.managedDns !== null,
       devLogin: config.auth.devLogin,
       studio: config.studio.distDir,
       turnstile: config.forms.turnstileSecretKey !== null,

@@ -146,8 +146,11 @@ function DomainCard({
       {domain.status === "failed" && (
         <Notice tone="danger">{t.domains.failures[failureKey(domain.failureReason)]}</Notice>
       )}
-      {domain.status === "pending" && !domain.ownershipVerified && (
+      {domain.kind === "custom" && domain.status === "pending" && !domain.ownershipVerified && (
         <Notice tone="warn">{t.domains.ownershipMissing}</Notice>
+      )}
+      {domain.kind === "zone" && domain.status === "active" && (
+        <p className="text-xs text-ink-soft">{t.domains.managed}</p>
       )}
       {domain.errors && domain.errors.length > 0 && (
         <div className="text-xs text-ink-soft">
@@ -255,7 +258,7 @@ export function DomainsScreen() {
       await queryClient.invalidateQueries({ queryKey: ["domains", siteId] });
     }
   };
-  const custom = domains.data?.domains.filter((d) => d.kind === "custom") ?? [];
+  const custom = domains.data?.domains.filter((d) => d.kind !== "preview") ?? [];
 
   return (
     <SiteScreen>

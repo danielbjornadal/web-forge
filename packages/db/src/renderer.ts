@@ -1,7 +1,7 @@
 import type { SiteDocument } from "@forge/schema";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "./client";
-import { domains, sites, snapshots } from "./schema";
+import { type Domain, domains, sites, snapshots } from "./schema";
 
 export { previewHostLabel } from "./tokens";
 
@@ -41,7 +41,7 @@ export type RendererSite = {
 export async function findSiteByHostname(
   db: Database,
   hostname: string,
-): Promise<{ site: RendererSite; kind: "preview" | "custom"; isPrimary: boolean } | null> {
+): Promise<{ site: RendererSite; kind: Domain["kind"]; isPrimary: boolean } | null> {
   const [row] = await db
     .select({ site: siteColumns, kind: domains.kind, isPrimary: domains.isPrimary })
     .from(domains)

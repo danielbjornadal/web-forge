@@ -23,15 +23,24 @@ import type { Actor, Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
 import type { CustomHostname, CustomHostnames } from "./cloudflare";
+import {
+  type DnsRecord,
+  type ManagedDns,
+  type ManagedZone,
+  pointsAtTarget,
+} from "./cloudflare-dns";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 
 /**
- * Customers' own hostnames for their site, as custom hostnames of the forge's Cloudflare
- * for SaaS zone. A domain is `pending` until Cloudflare has validated the hostname and
- * issued its certificate and the customer has published the domain's ownership token in
- * DNS, then `active`, and the renderer serves the site on it. One active domain per site
- * may be primary: the renderer redirects the site's other hostnames to it.
+ * A site's own hostnames, in one of two kinds. A `custom` domain is a customer's hostname,
+ * a custom hostname of the forge's Cloudflare for SaaS zone: it is `pending` until
+ * Cloudflare has validated the hostname and issued its certificate and the customer has
+ * published the domain's ownership token in DNS, then `active`. A `zone` domain lies in a
+ * Cloudflare zone of the forge's own account: the forge points its DNS record at the
+ * forge's origin and the domain is `active` at once. The renderer serves the site on
+ * every active domain. One active domain per site may be primary: the renderer redirects
+ * the site's other hostnames to it.
  */
 
 export const MAX_CUSTOM_DOMAINS = 10;
@@ -81,6 +90,11 @@ type Verification = {
   checkedAt?: string;
   /** Since when the domain has waited for validation; the pending limit counts from here. */
   pendingSince?: string;
+  /** A `zone` domain's zone; `cloudflareId` is the id of its DNS record. */
+  zoneId?: string;
+  zone?: string;
+  /** The record pointed at the origin before the forge took the domain, so removing the domain keeps it. */
+  adopted?: boolean;
 };
 
 export type DomainView = {
@@ -260,12 +274,24 @@ export function cloudflareState(
   };
 }
 
+const notConfigured = () =>
+  new AppError("domains_not_configured", "Custom domains are not set up on this server");
+
 function requireCloudflare(deps: Pick<ServiceDeps, "domains">): CustomHostnames {
   const cloudflare = deps.domains.cloudflare;
-  if (!cloudflare)
-    throw new AppError("domains_not_configured", "Custom domains are not set up on this server");
+  if (!cloudflare) throw notConfigured();
   return cloudflare;
 }
+
+function requireManagedDns(deps: Pick<ServiceDeps, "domains">): ManagedDns {
+  const managedDns = deps.domains.managedDns;
+  if (!managedDns) throw notConfigured();
+  return managedDns;
+}
+
+/** The Cloudflare client that holds the domain's remote part: managed DNS for a `zone` domain, Cloudflare for SaaS otherwise. */
+const providerOf = (deps: Pick<ServiceDeps, "domains">, row: Domain) =>
+  row.kind === "zone" ? deps.domains.managedDns : deps.domains.cloudflare;
 
 const domainNotFound = () => new AppError("not_found", "Domain not found");
 
@@ -288,6 +314,13 @@ async function siteDomain(db: DbOrTx, siteId: string, domainId: string, lock = f
 const lockKey = (tx: DbOrTx, key: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
 
+const isPlatformAdmin = (principal: Principal) =>
+  principal.kind === "user" && principal.isPlatformAdmin;
+
+/**
+ * The site's domains. `configured` says whether the caller can add one: Cloudflare for
+ * SaaS is set up, or managed DNS is and the caller is a platform admin.
+ */
 export async function listDomains(
   deps: Pick<ServiceDeps, "db" | "domains">,
   principal: Principal,
@@ -299,7 +332,12 @@ export async function listDomains(
     .from(domains)
     .where(eq(domains.siteId, site.id))
     .orderBy(asc(domains.createdAt), asc(domains.id));
-  return { domains: rows.map(domainView), configured: deps.domains.cloudflare !== null };
+  return {
+    domains: rows.map(domainView),
+    configured:
+      deps.domains.cloudflare !== null ||
+      (deps.domains.managedDns !== null && isPlatformAdmin(principal)),
+  };
 }
 
 /**
@@ -397,6 +435,18 @@ async function applyState(
         "Removing the custom hostname of an unverified domain failed",
       );
     }
+  return saveState(deps, actor, row, status, verification, cloudflareId);
+}
+
+/** Stores the domain's status after a check, auditing a change of status. */
+async function saveState(
+  deps: Pick<ServiceDeps, "db">,
+  actor: Actor,
+  row: Domain,
+  status: DomainStatus,
+  verification: Verification,
+  cloudflareId: string | null,
+): Promise<Domain> {
   return deps.db.transaction(async (tx) => {
     const [updated] = await tx
       .update(domains)
@@ -430,19 +480,35 @@ const releasedUnverified = and(
 );
 
 /**
- * Deletes the domain's custom hostname at Cloudflare and forgets its id; false, logged,
- * when Cloudflare is not configured or the deletion fails, so a later call tries again.
+ * Deletes what the domain holds at Cloudflare: a `custom` domain's custom hostname, or the
+ * DNS record the forge created for a `zone` domain. An adopted record stays.
+ */
+async function deleteRemote(deps: Pick<ServiceDeps, "domains">, row: Domain): Promise<void> {
+  if (!row.cloudflareId) return;
+  if (row.kind === "zone") {
+    const v = verificationOf(row);
+    if (!v.adopted && v.zoneId)
+      await requireManagedDns(deps).removeRecord(v.zoneId, row.cloudflareId);
+    return;
+  }
+  await requireCloudflare(deps).remove(row.cloudflareId);
+}
+
+/**
+ * Deletes what the domain holds at Cloudflare and forgets its id; false, logged, when
+ * Cloudflare is not configured for the domain's kind or the deletion fails, so a later
+ * call tries again.
  */
 async function releaseAtCloudflare(
   deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
   row: Domain,
 ): Promise<boolean> {
   if (!row.cloudflareId) return true;
-  if (!deps.domains.cloudflare) return false;
+  if (!providerOf(deps, row)) return false;
   try {
-    await deps.domains.cloudflare.remove(row.cloudflareId);
+    await deleteRemote(deps, row);
   } catch (err) {
-    deps.logger.warn({ err, domainId: row.id }, "Removing a custom hostname at Cloudflare failed");
+    deps.logger.warn({ err, domainId: row.id }, "Removing a domain at Cloudflare failed");
     return false;
   }
   await deps.db
@@ -456,9 +522,12 @@ export const addDomainInputSchema = z.strictObject({ hostname: z.string().min(1)
 
 export type AddDomainInput = z.input<typeof addDomainInputSchema>;
 
+type AuthorizedSite = Awaited<ReturnType<typeof authorizeSite>>;
+
 /**
- * Adds a custom domain to a claimed site (any site for a platform admin). The hostname is
- * first reserved as a pending row, then created at Cloudflare; the answer lists the DNS
+ * Adds a domain to a claimed site (any site for a platform admin). A hostname in one of
+ * the forge's own zones becomes a `zone` domain, any other a `custom` one: it is first
+ * reserved as a pending row, then created at Cloudflare, and the answer lists the DNS
  * records to create, the domain's ownership record among them.
  */
 export async function addDomain(
@@ -469,83 +538,22 @@ export async function addDomain(
 ): Promise<DomainView> {
   const data = addDomainInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
-  if (site.status !== "claimed" && !(principal.kind === "user" && principal.isPlatformAdmin))
+  if (site.status !== "claimed" && !isPlatformAdmin(principal))
     throw new AppError("forbidden", "Custom domains can be added once the site is claimed", {
       reason: "site_not_claimed",
     });
-  const cloudflare = requireCloudflare(deps);
+  if (!deps.domains.cloudflare && !deps.domains.managedDns) throw notConfigured();
   const hostname = normalizeHostname(data.hostname, deps.domains.reservedDomains);
+  const zone = deps.domains.managedDns ? await deps.domains.managedDns.findZone(hostname) : null;
+  if (zone) return addManagedDomain(deps, principal, site, hostname, zone);
+
+  const cloudflare = requireCloudflare(deps);
   const token = newVerificationToken();
-  const now = deps.clock.now().toISOString();
-
-  const [unverified] = await deps.db
-    .select()
-    .from(domains)
-    .where(and(eq(domains.hostname, hostname), releasedUnverified, isNotNull(domains.cloudflareId)))
-    .limit(1);
-  if (unverified && !(await releaseAtCloudflare(deps, unverified)))
-    throw new AppError("cloudflare_failed", "Cloudflare could not release the hostname yet", {
-      reason: "error",
-    });
-
-  let reserved: Domain;
-  try {
-    reserved = await deps.db.transaction(async (tx) => {
-      await lockKey(tx, `forge:site-domains:${site.id}`);
-      const [taken] = await tx
-        .select()
-        .from(domains)
-        .where(eq(domains.hostname, hostname))
-        .limit(1)
-        .for("update");
-      if (taken) {
-        const released =
-          taken.status === "failed" &&
-          taken.cloudflareId === null &&
-          verificationOf(taken).failureReason === "ownership_not_verified";
-        if (!released) throw hostnameTaken();
-        await tx.delete(domains).where(eq(domains.id, taken.id));
-        await recordAudit(tx, {
-          actor: principal,
-          workspaceId: await workspaceOf(tx, taken.siteId),
-          siteId: taken.siteId,
-          action: "domain.remove",
-          details: { domainId: taken.id, hostname, reason: "ownership_not_verified" },
-        });
-      }
-      const [existing] = await tx
-        .select({ n: count() })
-        .from(domains)
-        .where(and(eq(domains.siteId, site.id), eq(domains.kind, "custom")));
-      if ((existing?.n ?? 0) >= MAX_CUSTOM_DOMAINS)
-        throw new AppError("conflict", `A site can have at most ${MAX_CUSTOM_DOMAINS} domains`, {
-          reason: "domain_limit",
-          max: MAX_CUSTOM_DOMAINS,
-        });
-      const [row] = await tx
-        .insert(domains)
-        .values({
-          siteId: site.id,
-          hostname,
-          kind: "custom",
-          status: "pending",
-          verification: {
-            records: [
-              routingRecord(hostname, cloudflare.cnameTarget),
-              ownershipRecord(hostname, token),
-            ],
-            token,
-            pendingSince: now,
-          } satisfies Verification,
-        })
-        .returning();
-      if (!row) throw new Error("Insert returned no row");
-      return row;
-    });
-  } catch (error) {
-    if (pgErrorCode(error) === UNIQUE_VIOLATION) throw hostnameTaken();
-    throw error;
-  }
+  const reserved = await reserveDomain(deps, principal, site, hostname, "custom", {
+    records: [routingRecord(hostname, cloudflare.cnameTarget), ownershipRecord(hostname, token)],
+    token,
+    pendingSince: deps.clock.now().toISOString(),
+  });
 
   let remote: CustomHostname;
   try {
@@ -586,6 +594,208 @@ export async function addDomain(
   return domainView(saved);
 }
 
+/**
+ * Reserves the hostname for the site as a pending row of `kind`. A hostname another site
+ * lost as `ownership_not_verified` is taken over; any other holder refuses it.
+ */
+async function reserveDomain(
+  deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
+  principal: Principal,
+  site: AuthorizedSite,
+  hostname: string,
+  kind: "custom" | "zone",
+  verification: Verification,
+): Promise<Domain> {
+  const [unverified] = await deps.db
+    .select()
+    .from(domains)
+    .where(and(eq(domains.hostname, hostname), releasedUnverified, isNotNull(domains.cloudflareId)))
+    .limit(1);
+  if (unverified && !(await releaseAtCloudflare(deps, unverified)))
+    throw new AppError("cloudflare_failed", "Cloudflare could not release the hostname yet", {
+      reason: "error",
+    });
+
+  try {
+    return await deps.db.transaction(async (tx) => {
+      await lockKey(tx, `forge:site-domains:${site.id}`);
+      const [taken] = await tx
+        .select()
+        .from(domains)
+        .where(eq(domains.hostname, hostname))
+        .limit(1)
+        .for("update");
+      if (taken) {
+        const released =
+          taken.status === "failed" &&
+          taken.cloudflareId === null &&
+          verificationOf(taken).failureReason === "ownership_not_verified";
+        if (!released) throw hostnameTaken();
+        await tx.delete(domains).where(eq(domains.id, taken.id));
+        await recordAudit(tx, {
+          actor: principal,
+          workspaceId: await workspaceOf(tx, taken.siteId),
+          siteId: taken.siteId,
+          action: "domain.remove",
+          details: { domainId: taken.id, hostname, reason: "ownership_not_verified" },
+        });
+      }
+      const [existing] = await tx
+        .select({ n: count() })
+        .from(domains)
+        .where(and(eq(domains.siteId, site.id), inArray(domains.kind, ["custom", "zone"])));
+      if ((existing?.n ?? 0) >= MAX_CUSTOM_DOMAINS)
+        throw new AppError("conflict", `A site can have at most ${MAX_CUSTOM_DOMAINS} domains`, {
+          reason: "domain_limit",
+          max: MAX_CUSTOM_DOMAINS,
+        });
+      const [row] = await tx
+        .insert(domains)
+        .values({ siteId: site.id, hostname, kind, status: "pending", verification })
+        .returning();
+      if (!row) throw new Error("Insert returned no row");
+      return row;
+    });
+  } catch (error) {
+    if (pgErrorCode(error) === UNIQUE_VIOLATION) throw hostnameTaken();
+    throw error;
+  }
+}
+
+const routingTypes = new Set(["A", "AAAA", "CNAME"]);
+
+/**
+ * The hostname's record that points at the origin: the one already there, adopted, or a
+ * new one. Any other A, AAAA or CNAME record at the name refuses the hostname.
+ */
+async function claimRecord(
+  dns: ManagedDns,
+  zone: ManagedZone,
+  hostname: string,
+  domainId: string,
+): Promise<{ record: DnsRecord; adopted: boolean }> {
+  const existing = (await dns.records(zone.id, hostname)).filter((r) => routingTypes.has(r.type));
+  const [only] = existing;
+  if (existing.length === 1 && only && pointsAtTarget(only, dns.target))
+    return { record: only, adopted: true };
+  if (existing.length > 0)
+    throw new AppError("conflict", "The hostname already has a DNS record that leads elsewhere", {
+      reason: "dns_record_exists",
+    });
+  return {
+    record: await dns.createRecord(zone.id, hostname, `Web Forge domain ${domainId}`),
+    adopted: false,
+  };
+}
+
+/**
+ * Adds a hostname of one of the forge's own zones, for a platform admin only: every
+ * hostname of those zones would otherwise be open to any site's owner. Cloudflare's
+ * Universal SSL covers the zone's apex and one label below it, so deeper names are
+ * refused. The domain is active once its record points at the origin.
+ */
+async function addManagedDomain(
+  deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger">,
+  principal: Principal,
+  site: AuthorizedSite,
+  hostname: string,
+  zone: ManagedZone,
+): Promise<DomainView> {
+  if (!isPlatformAdmin(principal))
+    throw new AppError(
+      "forbidden",
+      "Only a platform admin can add a hostname of the forge's zones",
+      {
+        reason: "managed_zone_admin_only",
+      },
+    );
+  if (hostname.split(".").length - zone.name.split(".").length > 1)
+    throw invalid(
+      "not_covered_by_certificate",
+      "Cloudflare's certificate covers the zone and one label below it only",
+    );
+  const dns = requireManagedDns(deps);
+  const reserved = await reserveDomain(deps, principal, site, hostname, "zone", {
+    records: [],
+    zoneId: zone.id,
+    zone: zone.name,
+  });
+
+  let claimed: { record: DnsRecord; adopted: boolean };
+  try {
+    claimed = await claimRecord(dns, zone, hostname, reserved.id);
+  } catch (error) {
+    await deps.db.delete(domains).where(eq(domains.id, reserved.id));
+    throw error;
+  }
+
+  const { record, adopted } = claimed;
+  const saved = await deps.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(domains)
+      .set({
+        status: "active",
+        cloudflareId: record.id,
+        verification: {
+          records: [],
+          zoneId: zone.id,
+          zone: zone.name,
+          adopted,
+          checkedAt: deps.clock.now().toISOString(),
+        } satisfies Verification,
+      })
+      .where(eq(domains.id, reserved.id))
+      .returning();
+    if (row)
+      await recordAudit(tx, {
+        actor: principal,
+        workspaceId: site.workspaceId,
+        siteId: site.id,
+        action: "domain.add",
+        details: { domainId: row.id, hostname, status: row.status, kind: "zone", adopted },
+      });
+    return row;
+  });
+  if (!saved) {
+    if (!adopted)
+      await dns
+        .removeRecord(zone.id, record.id)
+        .catch((err: unknown) =>
+          deps.logger.warn({ err, hostname }, "Removing the DNS record of a removed domain failed"),
+        );
+    throw domainNotFound();
+  }
+  return domainView(saved);
+}
+
+/**
+ * Checks that a `zone` domain's record still exists and points at the origin: active when
+ * it does, failed as `deleted` or `moved` when not.
+ */
+async function checkManagedDomain(
+  deps: Pick<ServiceDeps, "db" | "domains" | "clock">,
+  actor: Actor,
+  row: Domain,
+): Promise<Domain> {
+  const dns = requireManagedDns(deps);
+  const { failureReason: _previous, ...v } = verificationOf(row);
+  const record =
+    v.zoneId && row.cloudflareId ? await dns.getRecord(v.zoneId, row.cloudflareId) : null;
+  const failureReason = !record
+    ? "deleted"
+    : pointsAtTarget(record, dns.target)
+      ? undefined
+      : "moved";
+  return saveState(
+    deps,
+    actor,
+    row,
+    failureReason ? "failed" : "active",
+    { ...v, checkedAt: deps.clock.now().toISOString(), ...(failureReason && { failureReason }) },
+    row.cloudflareId,
+  );
+}
+
 /** Checks the domain at Cloudflare and in DNS now; a domain that is not active is validated again. */
 export async function refreshDomain(
   deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger">,
@@ -595,6 +805,7 @@ export async function refreshDomain(
 ): Promise<DomainView> {
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
   const row = await siteDomain(deps.db, site.id, domainId);
+  if (row.kind === "zone") return domainView(await checkManagedDomain(deps, principal, row));
   if (row.kind !== "custom" || !row.cloudflareId) return domainView(row);
   const cloudflare = requireCloudflare(deps);
   const remote =
@@ -607,7 +818,7 @@ export async function refreshDomain(
   return domainView(updated);
 }
 
-/** Makes an active custom domain the site's primary one; the site's former primary stops being it. */
+/** Makes an active domain of either kind the site's primary one; the site's former primary stops being it. */
 export async function setPrimaryDomain(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
@@ -618,8 +829,8 @@ export async function setPrimaryDomain(
   return deps.db.transaction(async (tx) => {
     await lockKey(tx, `forge:site-domains:${site.id}`);
     const row = await siteDomain(tx, site.id, domainId, true);
-    if (row.kind !== "custom" || row.status !== "active")
-      throw new AppError("conflict", "Only an active custom domain can be primary", {
+    if (row.kind === "preview" || row.status !== "active")
+      throw new AppError("conflict", "Only an active domain can be primary", {
         reason: "domain_not_active",
       });
     if (row.isPrimary) return domainView(row);
@@ -673,7 +884,10 @@ export async function unsetPrimaryDomain(
   });
 }
 
-/** Removes the custom hostname at Cloudflare, then the domain; archived sites included. */
+/**
+ * Removes the domain's custom hostname, or the DNS record the forge created for it, at
+ * Cloudflare, then the domain; archived sites included.
+ */
 export async function removeDomain(
   deps: Pick<ServiceDeps, "db" | "domains">,
   principal: Principal,
@@ -684,7 +898,7 @@ export async function removeDomain(
     allowArchived: true,
   });
   const row = await siteDomain(deps.db, site.id, domainId);
-  if (row.cloudflareId) await requireCloudflare(deps).remove(row.cloudflareId);
+  await deleteRemote(deps, row);
   await deps.db.transaction(async (tx) => {
     const removed = await tx
       .delete(domains)
@@ -702,10 +916,10 @@ export async function removeDomain(
 }
 
 /**
- * For an archived site: removes its custom hostnames at Cloudflare and marks its domains
- * `failed` with `site_archived`. A custom hostname whose removal fails keeps its id, so
- * the poller, or removing the domain, tries again. Running it again changes only what
- * is not released yet.
+ * For an archived site: removes its custom hostnames, and the DNS records the forge
+ * created for its `zone` domains, at Cloudflare and marks its domains `failed` with
+ * `site_archived`. A domain whose removal fails keeps its id, so the poller, or removing
+ * the domain, tries again. Running it again changes only what is not released yet.
  */
 export async function releaseSiteDomains(
   deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
@@ -715,22 +929,19 @@ export async function releaseSiteDomains(
   const rows = await deps.db
     .select()
     .from(domains)
-    .where(and(eq(domains.siteId, siteId), eq(domains.kind, "custom")));
+    .where(and(eq(domains.siteId, siteId), inArray(domains.kind, ["custom", "zone"])));
   for (const row of rows) {
     if (row.status === "failed" && verificationOf(row).failureReason === "site_archived") {
       await releaseAtCloudflare(deps, row);
       continue;
     }
     let cloudflareId = row.cloudflareId;
-    if (cloudflareId && deps.domains.cloudflare)
+    if (cloudflareId && providerOf(deps, row))
       try {
-        await deps.domains.cloudflare.remove(cloudflareId);
+        await deleteRemote(deps, row);
         cloudflareId = null;
       } catch (err) {
-        deps.logger.warn(
-          { err, domainId: row.id },
-          "Removing an archived site's custom hostname failed",
-        );
+        deps.logger.warn({ err, domainId: row.id }, "Removing an archived site's domain failed");
       }
     await deps.db.transaction(async (tx) => {
       await tx
@@ -765,25 +976,27 @@ const pollerActor: Actor = { kind: "system", name: "domain-poller" };
 export type RefreshSummary = { checked: number; active: number; failed: number; pending: number };
 
 /**
- * Checks custom domains at Cloudflare and in DNS: those pending for up to seven days on
- * every call, older pending ones hourly, active ones daily, every one with `force`. A
- * domain pending for more than fourteen days fails with `timed_out`. Domains of archived
- * sites are not checked but released, as are the custom hostnames of unverified domains
- * whose deletion at Cloudflare failed before. Reserved rows that never got their custom
- * hostname are removed.
+ * Checks domains at Cloudflare and in DNS: custom domains pending for up to seven days on
+ * every call, older pending ones hourly, active domains of both kinds daily, every one
+ * with `force`. A domain pending for more than fourteen days fails with `timed_out`.
+ * Domains of archived sites are not checked but released, as are the custom hostnames of
+ * unverified domains whose deletion at Cloudflare failed before. Reserved rows that never
+ * got their custom hostname or DNS record are removed. A kind whose Cloudflare client is
+ * not configured is skipped.
  */
 export async function refreshDomains(
   deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger">,
   options: { force?: boolean; actor?: Actor } = {},
 ): Promise<RefreshSummary> {
-  const cloudflare = requireCloudflare(deps);
+  const { cloudflare, managedDns } = deps.domains;
+  if (!cloudflare && !managedDns) throw notConfigured();
   const actor = options.actor ?? pollerActor;
   const now = deps.clock.now().getTime();
   await deps.db
     .delete(domains)
     .where(
       and(
-        eq(domains.kind, "custom"),
+        inArray(domains.kind, ["custom", "zone"]),
         eq(domains.status, "pending"),
         isNull(domains.cloudflareId),
         lt(domains.createdAt, new Date(now - RESERVATION_MS)),
@@ -803,7 +1016,7 @@ export async function refreshDomains(
     .where(
       and(
         eq(sites.status, "archived"),
-        eq(domains.kind, "custom"),
+        inArray(domains.kind, ["custom", "zone"]),
         sql`not (${domains.status} = 'failed' and ${domains.verification}->>'failureReason' = 'site_archived' and ${domains.cloudflareId} is null)`,
       ),
     );
@@ -819,7 +1032,7 @@ export async function refreshDomains(
       .innerJoin(sites, eq(sites.id, domains.siteId))
       .where(
         and(
-          eq(domains.kind, "custom"),
+          inArray(domains.kind, ["custom", "zone"]),
           inArray(domains.status, ["pending", "active"]),
           ne(sites.status, "archived"),
         ),
@@ -828,7 +1041,7 @@ export async function refreshDomains(
   ).map((r) => r.domain);
   const summary: RefreshSummary = { checked: 0, active: 0, failed: 0, pending: 0 };
   for (const row of rows) {
-    if (!row.cloudflareId) continue;
+    if (!row.cloudflareId || !providerOf(deps, row)) continue;
     const v = verificationOf(row);
     const checked = v.checkedAt ? Date.parse(v.checkedAt) : 0;
     const since = Date.parse(v.pendingSince ?? row.createdAt.toISOString());
@@ -839,12 +1052,17 @@ export async function refreshDomains(
         : now - since <= FRESH_MS || now - checked >= STALE_CHECK_MS);
     if (!due) continue;
     try {
-      const remote = await cloudflare.get(row.cloudflareId);
-      const updated = await applyState(deps, actor, row, remote, cloudflare.cnameTarget);
+      let updated: Domain;
+      if (row.kind === "zone") updated = await checkManagedDomain(deps, actor, row);
+      else {
+        const custom = requireCloudflare(deps);
+        const remote = await custom.get(row.cloudflareId);
+        updated = await applyState(deps, actor, row, remote, custom.cnameTarget);
+      }
       summary.checked++;
       summary[updated.status]++;
     } catch (err) {
-      deps.logger.warn({ err, domainId: row.id }, "Checking a custom domain failed");
+      deps.logger.warn({ err, domainId: row.id }, "Checking a domain failed");
     }
   }
   return summary;
