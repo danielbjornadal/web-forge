@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../../api/endpoints";
 import type { DomainRecord, DomainStatus, DomainView } from "../../api/types";
+import { useMe } from "../../auth/session";
 import { useI18n } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
@@ -81,11 +82,13 @@ function RecordsTable({ records }: { records: DomainRecord[] }) {
 function DomainCard({
   domain,
   canManage,
+  canRemove,
   onChanged,
   onRemove,
 }: {
   domain: DomainView;
   canManage: boolean;
+  canRemove: boolean;
   onChanged: (action: () => Promise<unknown>) => Promise<void>;
   onRemove: () => void;
 }) {
@@ -137,9 +140,11 @@ function DomainCard({
                 {domain.isPrimary ? t.domains.removePrimary : t.domains.makePrimary}
               </Button>
             )}
-            <IconButton label={t.domains.remove(domain.hostname)} onClick={onRemove}>
-              <Icon name="trash" />
-            </IconButton>
+            {canRemove && (
+              <IconButton label={t.domains.remove(domain.hostname)} onClick={onRemove}>
+                <Icon name="trash" />
+              </IconButton>
+            )}
           </div>
         )}
       </div>
@@ -235,6 +240,7 @@ export function DomainsScreen() {
   const site = useSite(siteId);
   const domains = useDomains(siteId);
   const canManage = site.data?.actions.includes("manage_members") === true;
+  const isPlatformAdmin = useMe().data?.isPlatformAdmin === true;
   const [removing, setRemoving] = useState<DomainView | null>(null);
   const address = site.data ? liveSiteUrl(site.data) : null;
 
@@ -314,6 +320,7 @@ export function DomainsScreen() {
                     key={domain.id}
                     domain={domain}
                     canManage={canManage}
+                    canRemove={canManage && (domain.kind !== "zone" || isPlatformAdmin)}
                     onChanged={change}
                     onRemove={() => setRemoving(domain)}
                   />

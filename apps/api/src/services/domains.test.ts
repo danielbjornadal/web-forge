@@ -658,12 +658,15 @@ it.each<[string, boolean]>([
   expect((await listDomains(services, principal, site.siteId)).configured).toBe(expected);
 });
 
-it("removing a managed domain deletes the record the forge created and keeps an adopted one", async () => {
-  const { siteId } = await seedClaimedSite();
+it("only a platform admin removes a managed domain, which deletes the record the forge created and keeps an adopted one", async () => {
+  const { siteId, owner } = await seedClaimedSite();
   const platformAdmin = await admin();
   pointedAtOrigin("kept.managed.test");
   const adopted = await addDomain(deps(), platformAdmin, siteId, { hostname: "kept.managed.test" });
   const created = await addDomain(deps(), platformAdmin, siteId, { hostname: "made.managed.test" });
+  expect(await outcomeOf(removeDomain(deps(), owner, siteId, created.id))).toBe(
+    "forbidden:managed_zone_admin_only",
+  );
   await removeDomain(deps(), platformAdmin, siteId, adopted.id);
   await removeDomain(deps(), platformAdmin, siteId, created.id);
   expect([managedDns.at("kept.managed.test"), managedDns.at("made.managed.test")]).toEqual([

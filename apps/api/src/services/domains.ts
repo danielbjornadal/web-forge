@@ -317,6 +317,18 @@ const lockKey = (tx: DbOrTx, key: string) =>
 const isPlatformAdmin = (principal: Principal) =>
   principal.kind === "user" && principal.isPlatformAdmin;
 
+/** A `zone` domain writes DNS in the forge's own zones, so only a platform admin adds or removes one. */
+function requireZoneAdmin(principal: Principal): void {
+  if (!isPlatformAdmin(principal))
+    throw new AppError(
+      "forbidden",
+      "Only a platform admin can change a hostname of the forge's zones",
+      {
+        reason: "managed_zone_admin_only",
+      },
+    );
+}
+
 /**
  * The site's domains. `configured` says whether the caller can add one: Cloudflare for
  * SaaS is set up, or managed DNS is and the caller is a platform admin.
@@ -701,14 +713,7 @@ async function addManagedDomain(
   hostname: string,
   zone: ManagedZone,
 ): Promise<DomainView> {
-  if (!isPlatformAdmin(principal))
-    throw new AppError(
-      "forbidden",
-      "Only a platform admin can add a hostname of the forge's zones",
-      {
-        reason: "managed_zone_admin_only",
-      },
-    );
+  requireZoneAdmin(principal);
   if (hostname.split(".").length - zone.name.split(".").length > 1)
     throw invalid(
       "not_covered_by_certificate",
@@ -886,7 +891,8 @@ export async function unsetPrimaryDomain(
 
 /**
  * Removes the domain's custom hostname, or the DNS record the forge created for it, at
- * Cloudflare, then the domain; archived sites included.
+ * Cloudflare, then the domain; archived sites included. A `zone` domain only for a platform
+ * admin.
  */
 export async function removeDomain(
   deps: Pick<ServiceDeps, "db" | "domains">,
@@ -898,6 +904,7 @@ export async function removeDomain(
     allowArchived: true,
   });
   const row = await siteDomain(deps.db, site.id, domainId);
+  if (row.kind === "zone") requireZoneAdmin(principal);
   await deleteRemote(deps, row);
   await deps.db.transaction(async (tx) => {
     const removed = await tx

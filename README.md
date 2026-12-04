@@ -452,7 +452,7 @@ A hostname in a Cloudflare zone of the forge's own account, such as a domain the
 2. **Target.** Set `CLOUDFLARE_DNS_TARGET` to the hostname that reaches the cluster's ingress through Cloudflare, such as the Cloudflare Tunnel's `<tunnel id>.cfargotunnel.com`. The tunnel accepts a hostname only when its zone is in the tunnel's Cloudflare account.
 3. **Origin.** As for custom domains, the cluster's ingress routes every hostname it does not know otherwise to the renderer.
 
-Only a platform admin adds a hostname of a managed zone: every hostname of those zones would otherwise be open to any site's owner, who gets `403 forbidden` with `details.reason` `managed_zone_admin_only`. The hostname must be the zone's apex or one label below it (`eldenpool.com`, `www.eldenpool.com`), which Cloudflare's Universal SSL covers; a deeper name answers `422 invalid_hostname` with `not_covered_by_certificate`.
+Only a platform admin adds or removes a hostname of a managed zone: every hostname of those zones would otherwise be open to any site's owner, who gets `403 forbidden` with `details.reason` `managed_zone_admin_only`. The hostname must be the zone's apex or one label below it (`eldenpool.com`, `www.eldenpool.com`), which Cloudflare's Universal SSL covers; a deeper name answers `422 invalid_hostname` with `not_covered_by_certificate`.
 
 When the name already has a proxied `CNAME` to the target, the domain adopts it and removing the domain leaves it in place. Any other `A`, `AAAA` or `CNAME` record at the name refuses the hostname with `409 conflict` and `dns_record_exists`: remove the record in Cloudflare first. Without a record, the API creates a proxied `CNAME` to the target with the comment `Web Forge domain <domain id>` and deletes it again when the domain is removed or its site archived. The domain is `active` as soon as the record is in place; it has no ownership record, since the zone is the forge's own.
 
@@ -485,7 +485,7 @@ A `domain` is `{ id, hostname, kind, status, isPrimary, records: [{ type, name, 
 
 - `422 invalid_hostname` with `details.reason`: `malformed`, `ip_address`, `single_label`, `wildcard`, `reserved` (the host of `SITES_BASE_URL`, the host of `STUDIO_URL`, a domain of `DOMAINS_RESERVED`, or a name under one of them), `refused_by_cloudflare` or `not_covered_by_certificate` (a name more than one label below a managed zone's apex).
 - `409 conflict` with `details.reason`: `hostname_taken` (any site has it), `hostname_on_zone` (see the operator's cleanup above), `domain_limit` (a site has at most 10), `dns_record_exists` (a managed zone's name has a record that leads elsewhere) or `domain_not_active` (only an active domain can be primary).
-- `403 forbidden` with `details.reason` `site_not_claimed` for adding a domain to a site nobody has claimed, and `managed_zone_admin_only` for a hostname of a managed zone added by anyone but a platform admin.
+- `403 forbidden` with `details.reason` `site_not_claimed` for adding a domain to a site nobody has claimed, and `managed_zone_admin_only` for a hostname of a managed zone added or removed by anyone but a platform admin.
 - `502 cloudflare_failed` with `details.reason`: `unauthorized`, `quota`, `rate_limited`, `timeout`, `network` or `error`; `503 domains_not_configured` when the kind the hostname needs is not set up.
 
 ## Screenshot service
