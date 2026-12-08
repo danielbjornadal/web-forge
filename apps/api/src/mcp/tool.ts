@@ -43,7 +43,7 @@ export class ToolFailure extends Error {
 
 export type ToolOutput =
   | { summary: string; data: Record<string, unknown> }
-  | { summary: string; content: ContentBlock[] };
+  | { summary: string; content: ContentBlock[]; data?: Record<string, unknown> };
 
 const closedWorld = { openWorldHint: false } satisfies ToolAnnotations;
 
@@ -204,8 +204,18 @@ export function defineTool<S extends z.ZodObject>(
     async (raw: unknown): Promise<CallToolResult> => {
       try {
         const output = await run(definition.input.parse(raw ?? {}));
-        if ("content" in output)
-          return { content: [...output.content, { type: "text", text: output.summary }] };
+        if ("content" in output) {
+          const { data } = output;
+          const content: ContentBlock[] = [
+            ...output.content,
+            { type: "text", text: output.summary },
+          ];
+          if (!data) return { content };
+          return {
+            structuredContent: data,
+            content: [...content, { type: "text", text: JSON.stringify(data) }],
+          };
+        }
         return {
           structuredContent: output.data,
           content: [

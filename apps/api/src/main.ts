@@ -17,6 +17,7 @@ import { scheduleFormRetention } from "./services/forms/retention";
 import { turnstileVerifier } from "./services/forms/turnstile";
 import { s3MediaStorage } from "./services/media/storage";
 import { createSandboxClient } from "./services/sandbox";
+import { scheduleScreenshotLinkCleanup } from "./services/screenshot-links";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -86,6 +87,9 @@ const app = createApp({
 });
 
 const stopBookingJobs = scheduleBookingJobs(services);
+const stopScreenshotLinkCleanup = config.screenshot
+  ? scheduleScreenshotLinkCleanup(services)
+  : null;
 
 const stopRetention = scheduleFormRetention({
   db: database.db,
@@ -117,6 +121,7 @@ let shuttingDown = false;
 async function stop() {
   stopRetention();
   stopBookingJobs();
+  stopScreenshotLinkCleanup?.();
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );

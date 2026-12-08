@@ -98,7 +98,7 @@ The answer is `201` with `{ "site": { "id", "slug", "draftRevision", … } }`. `
 
 ### API keys and scopes
 
-Every `/v1` route takes `Authorization: Bearer <key>` or a Studio session (see [Studio and sign-in](#studio-and-sign-in)), except the preview document, which takes a preview token. A key has the form `fk_<prefix>_<secret>` and belongs to one workspace: it sees only that workspace's sites, and a site outside it answers `404 not_found`, so its existence is not revealed. A revoked or unknown key answers `401 unauthorized`.
+Every `/v1` route takes `Authorization: Bearer <key>` or a Studio session (see [Studio and sign-in](#studio-and-sign-in)), except the preview document, which takes a preview token, and [shared screenshots](#shared-screenshots), whose unguessable address expires after 15 minutes. A key has the form `fk_<prefix>_<secret>` and belongs to one workspace: it sees only that workspace's sites, and a site outside it answers `404 not_found`, so its existence is not revealed. A revoked or unknown key answers `401 unauthorized`.
 
 | Scope             | Allows                                                                                            |
 | ----------------- | ------------------------------------------------------------------------------------------------- |
@@ -149,7 +149,7 @@ Every path below starts with `/v1/sites/:siteId`, except where a full path is gi
 | Languages       | `GET /translations`, `PATCH /translations` (see [Languages](#languages)); the languages themselves are `languages` of `PATCH /settings`                                                               |
 | Media           | `GET /media` (`?kind=`, `?limit=` up to 200, default 50, `?offset=`), `POST /media`, `POST /media/import`, `GET`, `PATCH` and `DELETE /media/:mediaId`, `GET /media/:mediaId/content`                 |
 | Publishing      | `POST /publish`, `GET /snapshots`, `GET /snapshots/:snapshotId` (with its document), `POST /rollback` with `{ "snapshotId" }`                                                                         |
-| Previews        | `POST /preview-links`; `GET /v1/preview/document` with `Authorization: Preview <token>`                                                                                                               |
+| Previews        | `POST /preview-links`; `GET /v1/preview/document` with `Authorization: Preview <token>`; `GET /v1/screenshots/:id/:file` (a [shared screenshot](#shared-screenshots), no key)                         |
 | Domains         | `GET /domains`, `POST /domains`, `POST /domains/:domainId/refresh`, `POST` and `DELETE /domains/:domainId/primary`, `DELETE /domains/:domainId` (see [Custom domains](#custom-domains))               |
 | Read API        | `GET /v1/content/sites/:siteId`, `GET /v1/content/sites/:siteId/collections/:slug`, both with `?locale=`                                                                                              |
 | Forms           | `GET /form-submissions` (`?status=`, `?limit=` up to 200, default 50, `?offset=`), `GET`, `PATCH` and `DELETE /form-submissions/:submissionId`                                                        |
@@ -211,6 +211,10 @@ A site is written in its main language, `locale` of its settings, and can be sho
 #### Preview links
 
 `POST /preview-links` takes `{ "path"?, "ttlSeconds"? }` (path default `/`, lifetime 60–21600 seconds, default 3600) and answers `{ "token", "url", "expiresAt" }`. The URL is `<PREVIEW_BASE_URL>/_preview/<token><path>`; anyone holding it sees the draft until it expires, so creating one takes `sites:write`. The token is signed with `PREVIEW_SIGNING_SECRET`, which only the API holds: the renderer forwards it to `GET /v1/preview/document`, which answers the draft document and its issues, or `401 invalid_preview_token` when the token is invalid or expired.
+
+#### Shared screenshots
+
+`forge_screenshot_page` with `link: true` stores the image in the media bucket under `screenshots/<id>` for 15 minutes and answers its public address, `<MCP_PUBLIC_URL without /mcp>/v1/screenshots/<id>/screenshot-<viewport>.<webp|jpg>`, for tools that fetch a file by address, such as an e-mail attachment. The id is the expiry in Unix seconds and 32 random bytes; `GET /v1/screenshots/:id/:file` takes no key and serves the image with `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` and `X-Robots-Tag: noindex, nofollow`, and answers `404 not_found` once it has expired or for an id it does not know. The last segment is only a file name and is not checked. The API deletes expired images a minute after start and every 15 minutes.
 
 #### Read API
 
@@ -348,7 +352,7 @@ An agent places a custom section with the section tools and the type `custom:<sl
 
 `forge_save_data_source` and `forge_get_data_source` answer a source's `fields`, the values a `dataRef` can point to, and its value, cut after 16 000 characters as JSON with `valueTruncated`. The authoring guides tell agents to use a data source only for live figures the source site showed, and show it with the `keyFigures` section type or a custom section.
 
-`forge_screenshot_page` exists only when `SCREENSHOT_TOKEN` is set. It needs the [screenshot service](#screenshot-service) at `SCREENSHOT_URL`, with the same token, and the renderer serving previews at `SCREENSHOT_PREVIEW_BASE_URL` (or `PREVIEW_BASE_URL`), which the service's `SCREENSHOT_ALLOWED_PREFIXES` must allow. It captures the whole page or the first screen, or with `sectionId` one section, the header or the footer at full size; an id the page does not show is the tool error `not_found`. The service waits for the page's images and draws embeds such as maps as grey boxes labelled with their title, and the tool's summary says when the image is cut or images had not loaded. The API asks for WebP. When the WebP is over 4 MB it takes a JPEG instead, and refuses with `image_too_large` when that is over 4 MB too; when the WebP is cut, it takes a JPEG that fits in 4 MB and shows more of the page.
+`forge_screenshot_page` exists only when `SCREENSHOT_TOKEN` is set. It needs the [screenshot service](#screenshot-service) at `SCREENSHOT_URL`, with the same token, and the renderer serving previews at `SCREENSHOT_PREVIEW_BASE_URL` (or `PREVIEW_BASE_URL`), which the service's `SCREENSHOT_ALLOWED_PREFIXES` must allow. It captures the whole page or the first screen, or with `sectionId` one section, the header or the footer at full size; an id the page does not show is the tool error `not_found`. The service waits for the page's images and draws embeds such as maps as grey boxes labelled with their title, and the tool's summary says when the image is cut or images had not loaded. The API asks for WebP. When the WebP is over 4 MB it takes a JPEG instead, and refuses with `image_too_large` when that is over 4 MB too; when the WebP is cut, it takes a JPEG that fits in 4 MB and shows more of the page. With `link: true` the tool also answers a public address of the image that works for 15 minutes, `{ url, expiresAt }` as structured content (see [Shared screenshots](#shared-screenshots)).
 
 ### Resource and prompt
 

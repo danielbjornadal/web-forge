@@ -17,7 +17,7 @@ You rebuild the website of a small business as a better site in Web Forge. A sit
 11. **Validate.** `forge_validate_site` lists every issue by page and section. Fix them all.
 12. **Look at it.** `forge_screenshot_page` for each page, `desktop` and `mobile`. The full page shows the order and layout; `sectionId` shows one section at full size, to read its text and check its images. Embeds such as maps are drawn as labelled boxes, and the summary says when images had not loaded. Fix what looks wrong: text over busy images, long headings, empty areas, poor contrast, broken order. Screenshot again.
 13. **Publish.** `forge_publish_site`. The answer has the address the site is served on.
-14. **Hand over.** `forge_create_claim_link`, with the owner's e-mail when you know it. Give the link to the person who contacts the owner; it works once and expires.
+14. **Hand over.** `forge_create_claim_link`, with the owner's e-mail when you know it. Give the link to the person who contacts the owner; it works once and expires. To show the site in an e-mail, capture the home page's first screen (`fullPage: false`) or one section with `forge_screenshot_page` and `link: true`, and pass the address it answers to the tool that attaches a file by address; it works for 15 minutes. A whole page is too tall to read in an e-mail.
 
 ## Working with the API
 

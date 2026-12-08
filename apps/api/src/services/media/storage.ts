@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   type S3Client,
 } from "@aws-sdk/client-s3";
@@ -19,6 +20,8 @@ export type MediaStorage = {
   get(key: string): Promise<StoredObject | null>;
   /** Deletes the objects; keys without an object are skipped. */
   delete(keys: readonly string[]): Promise<void>;
+  /** The keys of every object whose key starts with `prefix`. */
+  list(prefix: string): Promise<string[]>;
 };
 
 /**
@@ -79,6 +82,18 @@ export function s3MediaStorage(client: S3Client, bucket: string): MediaStorage {
       for (const key of keys)
         await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
+    async list(prefix) {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const page = await client.send(
+          new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+        );
+        for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+      return keys;
+    },
   };
 }
 
@@ -104,6 +119,9 @@ export function memoryMediaStorage(): MediaStorage & { objects: Map<string, Stor
     },
     async delete(keys) {
       for (const key of keys) objects.delete(key);
+    },
+    async list(prefix) {
+      return [...objects.keys()].filter((key) => key.startsWith(prefix));
     },
   };
 }

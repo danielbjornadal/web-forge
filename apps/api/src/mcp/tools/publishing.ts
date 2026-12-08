@@ -1,19 +1,20 @@
 import { pagePathSchema, sectionIdSchema } from "@forge/schema";
 import { templates } from "@forge/sections";
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { ContentBlock, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createClaimLink, createClaimLinkInputSchema } from "../../services/claims";
 import { getDraft } from "../../services/draft";
 import { createPreviewLink, createPreviewLinkInputSchema } from "../../services/preview";
 import { listSnapshots, publishSite, rollbackSite } from "../../services/publish";
+import { createScreenshotLink } from "../../services/screenshot-links";
 import { getSite } from "../../services/sites";
 import { siteId } from "../inputs";
 import { captureScreenshot } from "../screenshot";
 import { annotations, defineTool, type ToolContext } from "../tool";
 import { groupIssues, osloTime, siteAddress } from "../views";
 
-/** How long the preview link behind a screenshot lives. */
-const SCREENSHOT_LINK_TTL_SECONDS = 300;
+/** How long the preview link the screenshot service loads lives. */
+const CAPTURE_PREVIEW_TTL_SECONDS = 300;
 
 const snapshotOutput = z.looseObject({
   snapshot: z.looseObject({ id: z.string(), number: z.number() }),
@@ -107,15 +108,21 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
             .enum(Object.keys(templates) as [string, ...string[]])
             .optional()
             .describe("Show the draft in this template instead of the site's own."),
+          link: z
+            .boolean()
+            .default(false)
+            .describe(
+              "true also answers a public address of the image that works for 15 minutes, for a tool that takes a file by address, such as an e-mail attachment. Anyone with the address sees the image.",
+            ),
         }),
         annotations: annotations.read,
       },
-      async ({ siteId: site, path, viewport, fullPage, sectionId, template }) => {
+      async ({ siteId: site, path, viewport, fullPage, sectionId, template, link: share }) => {
         const link = await createPreviewLink(
           { ...deps, preview: { ...deps.preview, baseUrl: screenshot.previewBaseUrl } },
           principal,
           site,
-          { path, ttlSeconds: SCREENSHOT_LINK_TTL_SECONDS },
+          { path, ttlSeconds: CAPTURE_PREVIEW_TTL_SECONDS },
         );
         const url = template ? `${link.url}?template=${encodeURIComponent(template)}` : link.url;
         const shot = await captureScreenshot(screenshot, {
@@ -133,9 +140,20 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
           shot.pendingImages > 0
             ? `; ${shot.pendingImages} ${shot.pendingImages === 1 ? "image" : "images"} had not loaded`
             : "";
+        const summary = `${what} on ${viewport}${template ? ` in the ${template} template` : ""}: ${size}, ${shot.mimeType}${cutOff}${pending}.`;
+        const content: ContentBlock[] = [
+          { type: "image", data: shot.data.toString("base64"), mimeType: shot.mimeType },
+        ];
+        if (!share) return { summary, content };
+        const shared = await createScreenshotLink(deps, {
+          baseUrl: screenshot.linkBaseUrl,
+          shot,
+          viewport,
+        });
         return {
-          summary: `${what} on ${viewport}${template ? ` in the ${template} template` : ""}: ${size}, ${shot.mimeType}${cutOff}${pending}.`,
-          content: [{ type: "image", data: shot.data.toString("base64"), mimeType: shot.mimeType }],
+          summary: `${summary} Public address until ${osloTime(shared.expiresAt)}: ${shared.url}`,
+          content,
+          data: shared,
         };
       },
     );

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { apiTestDatabaseUrl, seedWorkspace, testAuth, testServices } from "../../../test/support";
 import { createApp } from "../../app";
 import { createApiKey } from "../../auth/api-keys";
+import { createScreenshotLink, SCREENSHOT_LINK_TTL_SECONDS } from "../../services/screenshot-links";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let secret: string;
@@ -35,4 +36,46 @@ it.each([
   });
   expect(response.status).toBe(status);
   expect(await response.json()).toMatchObject({ error: { code } });
+});
+
+it.each([
+  { name: "a live link, without a key", later: 0, id: (id: string) => id, status: 200 },
+  {
+    name: "an expired link",
+    later: SCREENSHOT_LINK_TTL_SECONDS,
+    id: (id: string) => id,
+    status: 404,
+  },
+  {
+    name: "a link with a later expiry written in",
+    later: 0,
+    id: (id: string) => id.replace(/^\d{10}/, "9999999999"),
+    status: 404,
+  },
+  { name: "a malformed id", later: 0, id: () => "not-an-id", status: 404 },
+])("serves a shared screenshot: $name answers $status", async ({ later, id, status }) => {
+  let now = new Date("2026-12-08T08:00:00Z");
+  const services = testServices(db, { clock: { now: () => now } });
+  const app = createApp({
+    logger: pino({ level: "silent" }),
+    readiness: {},
+    services,
+    auth: testAuth(),
+  });
+  const { url } = await createScreenshotLink(services, {
+    baseUrl: "http://localhost/v1/screenshots/",
+    shot: { data: Buffer.from("webp bytes"), mimeType: "image/webp" },
+    viewport: "desktop",
+  });
+  now = new Date(now.getTime() + later * 1000);
+  const [, , , shared, file] = new URL(url).pathname.split("/");
+
+  const response = await app.request(`/v1/screenshots/${id(shared ?? "")}/${file}`);
+
+  expect(response.status).toBe(status);
+  if (status === 200) {
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(Buffer.from(await response.arrayBuffer()).toString()).toBe("webp bytes");
+  }
 });

@@ -354,6 +354,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
           url: trimSlashes(c.SCREENSHOT_URL),
           token: c.SCREENSHOT_TOKEN,
           previewBaseUrl: trimSlashes(c.SCREENSHOT_PREVIEW_BASE_URL ?? previewBaseUrl),
+          linkBaseUrl: new URL("v1/screenshots/", trimSlashes(mcpPublicUrl)).href,
         }
       : null,
     sandbox: c.SANDBOX_TOKEN ? { url: trimSlashes(c.SANDBOX_URL), token: c.SANDBOX_TOKEN } : null,

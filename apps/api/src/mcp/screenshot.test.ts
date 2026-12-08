@@ -5,6 +5,7 @@ const settings = {
   url: "http://screenshot.test",
   token: "t".repeat(32),
   previewBaseUrl: "http://preview.test",
+  linkBaseUrl: "http://api.test/v1/screenshots/",
 };
 const request = {
   url: "http://preview.test/_preview/x/",

@@ -15,6 +15,7 @@ import { mediaRoutes } from "./media";
 import { memberRoutes } from "./members";
 import { pageRoutes } from "./pages";
 import { previewRoutes } from "./preview";
+import { screenshotRoutes } from "./screenshots";
 import { siteRoutes } from "./sites";
 import { translationRoutes } from "./translations";
 
@@ -25,13 +26,14 @@ export type V1Options = {
 
 /**
  * The `/v1` API. Every route needs an API key or a Studio session, except the preview
- * document, which takes a preview token.
+ * document, which takes a preview token, and shared screenshots, whose address is the key.
  */
 export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Options = {}) {
   const app = new Hono<AppEnv>();
   if (options.limiter) app.use("*", options.limiter);
   app.use("*", requestBodyLimit);
   app.route("/", previewRoutes(deps));
+  app.route("/", screenshotRoutes(deps));
 
   const authenticated = authenticate(deps.db, deps.clock, auth);
   for (const path of ["/me", "/sites", "/sites/*", "/content/*", "/claims/*", "/invites/*"])

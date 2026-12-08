@@ -6,6 +6,8 @@ export type ScreenshotSettings = {
   token: string;
   /** The renderer's preview address as the screenshot service reaches it. */
   previewBaseUrl: string;
+  /** The public address of shared screenshots, `<API>/v1/screenshots/`, ending in `/`. */
+  linkBaseUrl: string;
 };
 
 export type ScreenshotRequest = {
