@@ -390,7 +390,7 @@ Platform admins are the people whose sign-in address is in `PLATFORM_ADMIN_EMAIL
 
 ### Claim links and invitations
 
-**Claim links** hand a site an agent built to the business owner. An agent creates one with the MCP tool `forge_create_claim_link` (with `workspace:admin`), an operator with [`create-claim-link`](#the-forge-cli). The link is `<STUDIO_URL>/claim/<token>`; it works once, expires after `ttlDays` (1–30, default 14), and with an `email` only for the person signed in with that address. Creating a link stops the site's older unused links. Redeeming it makes the signed-in person an owner, marks a draft site as claimed and stops the site's other unused links.
+**Claim links** hand a site an agent built to the business owner. An agent creates one with the MCP tool `forge_create_claim_link` (with `workspace:admin`), an operator with [`create-claim-link`](#the-forge-cli), and a platform admin or owner on the Studio's People screen while nobody has claimed the site (`POST /v1/sites/:siteId/claim-links`). The link is `<STUDIO_URL>/claim/<token>`; it works once, expires after `ttlDays` (1–30, default 14), and with an `email` only for the person signed in with that address. Creating a link stops the site's older unused links. Redeeming it makes the signed-in person an owner, marks a draft site as claimed and stops the site's other unused links.
 
 **Invitations** add members. An owner invites an address with one or more of the roles `owner`, `editor` and `staff`; the invitation is `<STUDIO_URL>/invite/<token>`, works once, for 14 days, and only for the person signed in with that address. Inviting the address again revokes its open invitation. Accepting adds the invited roles to the ones the person holds.
 
@@ -408,6 +408,11 @@ Platform admins are the people whose sign-in address is in `PLATFORM_ADMIN_EMAIL
 | `DELETE /v1/sites/:siteId/members/:userId`   | `204`                                                                                                            |
 | `POST /v1/sites/:siteId/invites`             | Body `{ email, roles }`; answers `201` with `{ url, expiresAt }`                                                 |
 | `DELETE /v1/sites/:siteId/invites/:inviteId` | `204`                                                                                                            |
+| `GET /v1/sites/:siteId/claim-links`          | `{ claimLinks: [{ id, email, status, expiresAt, usedAt, createdBy, createdAt }] }`, newest first, without tokens |
+| `POST /v1/sites/:siteId/claim-links`         | Body `{ email?, ttlDays? }`; answers `201` with `{ url, expiresAt, claimLink }`                                  |
+| `DELETE /v1/sites/:siteId/claim-links`       | Stops the site's unused claim links; answers `{ revoked }`                                                       |
+
+The claim link routes take the `manage_members` permission: owners, platform admins and keys with `workspace:admin`. A link's `status` is `active`, `used`, `revoked` or `expired`.
 
 The errors of these routes, besides `401 unauthorized` without a valid session:
 

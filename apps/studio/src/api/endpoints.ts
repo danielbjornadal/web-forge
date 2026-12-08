@@ -9,6 +9,8 @@ import type {
   BookingStatus,
   BookingView,
   Claim,
+  ClaimLink,
+  ClaimLinkInput,
   CollectionView,
   CustomerDetails,
   CustomerNote,
@@ -279,6 +281,15 @@ export const api = {
     }),
   revokeInvite: (siteId: string, inviteId: string) =>
     request<void>(`${site(siteId)}/invites/${enc(inviteId)}`, { method: "DELETE" }),
+  listClaimLinks: (siteId: string) =>
+    request<{ claimLinks: ClaimLink[] }>(`${site(siteId)}/claim-links`).then((r) => r.claimLinks),
+  createClaimLink: (siteId: string, input: ClaimLinkInput) =>
+    request<{ url: string; expiresAt: string; claimLink: ClaimLink }>(
+      `${site(siteId)}/claim-links`,
+      { method: "POST", body: input },
+    ),
+  revokeClaimLinks: (siteId: string) =>
+    request<{ revoked: number }>(`${site(siteId)}/claim-links`, { method: "DELETE" }),
   changeRoles: (siteId: string, userId: string, roles: SiteRole[]) =>
     request<unknown>(`${site(siteId)}/members/${enc(userId)}`, {
       method: "PATCH",

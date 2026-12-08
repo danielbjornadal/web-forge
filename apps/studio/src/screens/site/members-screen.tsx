@@ -8,9 +8,11 @@ import { useI18n } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
-import { Checkbox, FieldShell, Input, useFieldId } from "../../ui/field";
+import { Checkbox, FieldShell, Input, Select, useFieldId } from "../../ui/field";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
+import { claimLinkDays, claimLinkInput, defaultClaimLinkDays } from "./claim-links-data";
+import { useSite } from "./data";
 import { SiteScreen } from "./site-layout";
 
 const roles: SiteRole[] = ["owner", "editor", "staff"];
@@ -158,6 +160,180 @@ function InviteDialog({
   );
 }
 
+function ClaimLinkDialog({
+  siteId,
+  open,
+  onClose,
+}: {
+  siteId: string;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const queryClient = useQueryClient();
+  const emailId = useFieldId();
+  const daysId = useFieldId();
+  const [email, setEmail] = useState("");
+  const [days, setDays] = useState<number>(defaultClaimLinkDays);
+  const [result, setResult] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [error, setError] = useState<string>();
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setEmail("");
+    setDays(defaultClaimLinkDays);
+    setResult(null);
+    setError(undefined);
+    setCopied(false);
+    onClose();
+  };
+  // A second request would revoke the link the first one created.
+  const create = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      setResult(await api.createClaimLink(siteId, claimLinkInput(email, days)));
+      await queryClient.invalidateQueries({ queryKey: ["claim-links", siteId] });
+    } catch (e) {
+      setError(isApiError(e, "validation_failed") ? t.errors.email : t.common.somethingWrong);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      title={t.members.claim.create}
+      size="sm"
+      closeLabel={t.common.close}
+      footer={
+        result ? (
+          <Button variant="primary" onClick={close}>
+            {t.common.done}
+          </Button>
+        ) : (
+          <>
+            <Button onClick={close}>{t.common.cancel}</Button>
+            <Button variant="primary" disabled={busy} onClick={create}>
+              {t.members.claim.create}
+            </Button>
+          </>
+        )
+      }
+    >
+      {result ? (
+        <div className="space-y-3">
+          <p className="text-sm">
+            {t.members.claim.ready(formatDateTime(result.expiresAt, locale))}
+          </p>
+          <div className="flex gap-2">
+            <Input
+              readOnly
+              value={result.url}
+              aria-label={t.members.claim.link}
+              onFocus={(e) => e.target.select()}
+            />
+            <Button
+              onClick={async () => {
+                await navigator.clipboard.writeText(result.url);
+                setCopied(true);
+              }}
+            >
+              {copied ? t.common.copied : t.common.copy}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          {error && <Notice tone="danger">{error}</Notice>}
+          <FieldShell id={emailId} label={t.members.claim.email} help={t.members.claim.emailHelp}>
+            <Input
+              id={emailId}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </FieldShell>
+          <FieldShell id={daysId} label={t.members.claim.days}>
+            <Select id={daysId} value={days} onChange={(e) => setDays(Number(e.target.value))}>
+              {claimLinkDays.map((n) => (
+                <option key={n} value={n}>
+                  {t.members.claim.dayCount(n)}
+                </option>
+              ))}
+            </Select>
+          </FieldShell>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+/** Claim links for a site nobody has claimed yet; hidden once the site is claimed. */
+function HandOverCard({ siteId }: { siteId: string }) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const site = useSite(siteId);
+  const unclaimed = site.data?.status === "draft";
+  const links = useQuery({
+    queryKey: ["claim-links", siteId],
+    queryFn: () => api.listClaimLinks(siteId),
+    enabled: unclaimed,
+    retry: false,
+  });
+  const [creating, setCreating] = useState(false);
+  if (!unclaimed || links.isError) return null;
+  const active = links.data?.find((link) => link.status === "active");
+  const stop = async () => {
+    try {
+      await api.revokeClaimLinks(siteId);
+      await queryClient.invalidateQueries({ queryKey: ["claim-links", siteId] });
+      toast.show({ tone: "success", message: t.members.claim.stopped });
+    } catch {
+      toast.show({ tone: "error", message: t.common.somethingWrong });
+    }
+  };
+  return (
+    <Card>
+      <h2 className="text-base font-semibold">{t.members.claim.title}</h2>
+      <p className="mt-1 text-sm text-ink-soft">{t.members.claim.intro}</p>
+      {links.isPending ? (
+        <Spinner label={t.common.loading} />
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-sm">
+            {active
+              ? t.members.claim.active(active.email, formatDateTime(active.expiresAt, locale))
+              : t.members.claim.none}
+          </p>
+          {active && (
+            <Button size="sm" variant="ghost" onClick={stop}>
+              {t.members.claim.stop}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={active ? "secondary" : "primary"}
+            onClick={() => setCreating(true)}
+          >
+            {active ? t.members.claim.replace : t.members.claim.create}
+          </Button>
+        </div>
+      )}
+      <ClaimLinkDialog siteId={siteId} open={creating} onClose={() => setCreating(false)} />
+    </Card>
+  );
+}
+
 export function MembersScreen() {
   const { siteId = "" } = useParams();
   const { t, locale } = useI18n();
@@ -232,6 +408,7 @@ export function MembersScreen() {
         </Notice>
       ) : (
         <div className="space-y-6">
+          <HandOverCard siteId={siteId} />
           {members.data.members.length === 0 ? (
             <EmptyState>{t.members.none}</EmptyState>
           ) : (

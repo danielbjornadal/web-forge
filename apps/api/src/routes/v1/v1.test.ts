@@ -2,13 +2,21 @@ import { createDb } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { apiTestDatabaseUrl, seedWorkspace, testAuth, testServices } from "../../../test/support";
+import {
+  apiTestDatabaseUrl,
+  seedSite,
+  seedWorkspace,
+  testAuth,
+  testServices,
+} from "../../../test/support";
 import { createApp } from "../../app";
 import { createApiKey } from "../../auth/api-keys";
 import { createScreenshotLink, SCREENSHOT_LINK_TTL_SECONDS } from "../../services/screenshot-links";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let secret: string;
+let adminSecret: string;
+let siteId: string;
 
 beforeAll(async () => {
   await truncateAll(db);
@@ -18,6 +26,12 @@ beforeAll(async () => {
     { kind: "system", name: "test" },
     { workspaceId, name: "test", scopes: ["sites:read"] },
   ));
+  ({ secret: adminSecret } = await createApiKey(
+    db,
+    { kind: "system", name: "test" },
+    { workspaceId, name: "admin", scopes: ["sites:read", "workspace:admin"] },
+  ));
+  ({ siteId } = await seedSite(db, workspaceId, "routes-site"));
 });
 afterAll(() => close());
 
@@ -36,6 +50,33 @@ it.each([
   });
   expect(response.status).toBe(status);
   expect(await response.json()).toMatchObject({ error: { code } });
+});
+
+it.each([
+  { name: "a key that may manage members", admin: true, status: 201 },
+  { name: "a key that may only read", admin: false, status: 403 },
+])("creating a claim link with $name answers $status", async ({ admin, status }) => {
+  const app = createApp({
+    logger: pino({ level: "silent" }),
+    readiness: {},
+    services: testServices(db),
+    auth: testAuth(),
+  });
+  const response = await app.request(`/v1/sites/${siteId}/claim-links`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${admin ? adminSecret : secret}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ email: "owner@example.com", ttlDays: 7 }),
+  });
+  expect(response.status).toBe(status);
+  if (status === 201) {
+    expect(await response.json()).toMatchObject({
+      url: expect.stringContaining("/claim/"),
+      claimLink: { email: "owner@example.com", status: "active" },
+    });
+  }
 });
 
 it.each([

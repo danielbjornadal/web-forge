@@ -573,6 +573,27 @@ export const en = {
     removeYourself: "You lose access to this site after this.",
     lastOwner: "A site needs at least one owner.",
     ownersOnly: "Only owners can see who has access.",
+    claim: {
+      title: "Hand over the site",
+      intro:
+        "Nobody has claimed this site yet. Whoever opens a claim link becomes its owner, and the site starts e-mailing its messages and bookings.",
+      create: "Create claim link",
+      replace: "Create a new claim link",
+      active: (email: string | null, when: string) =>
+        email
+          ? `A link for ${email} works until ${when}.`
+          : `A link for anyone works until ${when}.`,
+      none: "No claim link works right now.",
+      stop: "Stop the link",
+      stopped: "The claim link no longer works.",
+      email: "Owner's e-mail address",
+      emailHelp: "Optional: only this address can use the link.",
+      days: "Works for",
+      dayCount: (n: number) => plural(n, "day", "days"),
+      ready: (when: string) =>
+        `Send this link to the owner. It works once, until ${when}, and older links stop working.`,
+      link: "Claim link",
+    },
   },
   dataSources: {
     title: "Data sources",

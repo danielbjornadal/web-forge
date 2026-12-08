@@ -163,6 +163,17 @@ export type Member = {
 };
 export type Invite = { id: string; email: string; roles: SiteRole[]; expiresAt: string };
 
+export type ClaimLink = {
+  id: string;
+  email: string | null;
+  status: "active" | "used" | "revoked" | "expired";
+  expiresAt: string;
+  usedAt: string | null;
+  createdBy: string;
+  createdAt: string;
+};
+export type ClaimLinkInput = { email?: string; ttlDays: number };
+
 export type Claim = {
   site: { id: string; name: string };
   expiresAt: string;

@@ -581,6 +581,27 @@ export const nb: Messages = {
     removeYourself: "Du mister tilgangen til dette nettstedet etter dette.",
     lastOwner: "Et nettsted må ha minst én eier.",
     ownersOnly: "Bare eiere kan se hvem som har tilgang.",
+    claim: {
+      title: "Overlever nettstedet",
+      intro:
+        "Ingen har tatt over dette nettstedet ennå. Den som åpner en eierlenke blir eier, og nettstedet begynner å sende meldinger og bestillinger på e-post.",
+      create: "Lag eierlenke",
+      replace: "Lag en ny eierlenke",
+      active: (email: string | null, when: string) =>
+        email
+          ? `En lenke for ${email} virker til ${when}.`
+          : `En lenke for hvem som helst virker til ${when}.`,
+      none: "Ingen eierlenke virker nå.",
+      stop: "Stopp lenken",
+      stopped: "Eierlenken virker ikke lenger.",
+      email: "Eierens e-postadresse",
+      emailHelp: "Valgfritt: bare denne adressen kan bruke lenken.",
+      days: "Virker i",
+      dayCount: (n: number) => antall(n, "dag", "dager"),
+      ready: (when: string) =>
+        `Send denne lenken til eieren. Den virker én gang, til ${when}, og eldre lenker slutter å virke.`,
+      link: "Eierlenke",
+    },
   },
   dataSources: {
     title: "Datakilder",

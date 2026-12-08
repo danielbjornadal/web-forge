@@ -1,6 +1,13 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../../env";
-import { getClaim, redeemClaim } from "../../services/claims";
+import {
+  type CreateClaimLinkInput,
+  createClaimLink,
+  getClaim,
+  listClaimLinks,
+  redeemClaim,
+  revokeClaimLinks,
+} from "../../services/claims";
 import type { ServiceDeps } from "../../services/deps";
 import {
   acceptInvite,
@@ -61,5 +68,22 @@ export function memberRoutes(deps: ServiceDeps) {
     .delete("/sites/:siteId/invites/:inviteId", async (c) => {
       await revokeInvite(deps, c.get("principal"), c.req.param("siteId"), c.req.param("inviteId"));
       return c.body(null, 204);
-    });
+    })
+    .get("/sites/:siteId/claim-links", async (c) =>
+      c.json({
+        claimLinks: await listClaimLinks(deps, c.get("principal"), c.req.param("siteId")),
+      }),
+    )
+    .post("/sites/:siteId/claim-links", async (c) => {
+      const link = await createClaimLink(
+        deps,
+        c.get("principal"),
+        c.req.param("siteId"),
+        (await readJson(c)) as CreateClaimLinkInput,
+      );
+      return c.json(link, 201);
+    })
+    .delete("/sites/:siteId/claim-links", async (c) =>
+      c.json(await revokeClaimLinks(deps, c.get("principal"), c.req.param("siteId"))),
+    );
 }
