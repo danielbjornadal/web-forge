@@ -322,6 +322,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     auth,
     sitesBaseUrl: trimSlashes(c.SITES_BASE_URL),
     sites: {
+      domain: new URL(c.SITES_BASE_URL).hostname,
       reservedSlugs: [
         ...new Set([
           ...c.SITES_RESERVED_SLUGS,
@@ -337,8 +338,10 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     domains: {
       reservedDomains: [
         ...new Set([
-          new URL(c.SITES_BASE_URL).hostname,
           new URL(studioUrl).hostname,
+          new URL(previewBaseUrl).hostname,
+          new URL(mcpPublicUrl).hostname,
+          ...(c.CLOUDFLARE_CNAME_TARGET ? [c.CLOUDFLARE_CNAME_TARGET] : []),
           ...c.DOMAINS_RESERVED,
         ]),
       ],

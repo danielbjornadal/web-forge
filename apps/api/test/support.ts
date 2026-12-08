@@ -162,7 +162,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     logger: pino({ level: "silent" }),
     clock: { now: () => new Date() },
     templates: knownTemplates,
-    sites: { reservedSlugs: [] },
+    sites: { domain: "sites.test", reservedSlugs: [] },
     preview: { signingSecret: testSigningSecret, baseUrl: "http://preview.localhost:3200" },
     studio: { url: testStudioOrigin },
     media: {
@@ -178,7 +178,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     customSections: { sandbox: null, cache: createRenderCache() },
     data: createDataFetcher(testDataSettings, { logger: pino({ level: "silent" }) }),
     domains: {
-      reservedDomains: ["sites.test", "studio.webforge.test"],
+      reservedDomains: ["studio.webforge.test"],
       cloudflare: null,
       managedDns: null,
       resolveTxt: async () => [],

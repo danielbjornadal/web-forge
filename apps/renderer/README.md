@@ -21,7 +21,7 @@ The seeded demo site then answers on <http://demo.localhost:3200>. Browsers reso
 
 For a request on any host other than `PREVIEW_HOST`, the renderer finds the site in this order:
 
-1. An active row in `domains` with the hostname (custom domains and preview hostnames the API created).
+1. An active row in `domains` with the hostname (custom domains, names of the sites domain a platform admin gave a site, and preview hostnames the API created). A domain at `<label>.<SITES_DOMAIN>` wins over a site whose slug is the label.
 2. `<slug>-<preview token>.<SITES_DOMAIN>`, such as `nilsen-elektro-k7m2xq4d.<SITES_DOMAIN>`: the site with the slug, when the last 8 characters are its preview token. This is the address of a site nobody has claimed yet: the token keeps it from being found by the business's name.
 3. `<slug>.<SITES_DOMAIN>` of a claimed site. With `RENDERER_SLUG_HOSTS=true` every site answers on its slug; that is meant for development and refused at start-up when `NODE_ENV=production`.
 

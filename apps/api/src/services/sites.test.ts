@@ -1,4 +1,4 @@
-import { createDb } from "@forge/db";
+import { createDb, domains } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -81,12 +81,33 @@ it.each([
     outcome: "conflict",
   },
   { name: "a business named after a reserved slug", input: { name: "Mail" }, outcome: "mail-2" },
-])("creating a site with $name: $outcome", async ({ input, outcome }) => {
+  {
+    name: "a slug whose address is a domain",
+    input: { name: "Butikk", slug: "butikk" },
+    held: "butikk",
+    outcome: "conflict",
+  },
+  {
+    name: "a business named after a domain's label",
+    input: { name: "Bakeri" },
+    held: "bakeri",
+    outcome: "bakeri-2",
+  },
+])("creating a site with $name: $outcome", async ({ input, held, outcome }) => {
   const { sites: siteSettings } = testApiConfig({
     SITES_BASE_URL: "https://sites.test",
     PREVIEW_BASE_URL: "https://preview.sites.test",
     SITES_RESERVED_SLUGS: "kript",
   });
+  if (held) {
+    const holder = await seedSite(db, workspaceId, `holder-${held}`);
+    await db.insert(domains).values({
+      siteId: holder.siteId,
+      hostname: `${held}.sites.test`,
+      kind: "external",
+      status: "active",
+    });
+  }
   const result = await createSite({ ...deps, sites: siteSettings }, principal, input).then(
     (site) => site.slug,
     (error: unknown) => (error instanceof AppError ? error.code : error),

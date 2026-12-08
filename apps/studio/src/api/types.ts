@@ -204,7 +204,7 @@ export type DomainRecord = {
 export type DomainView = {
   id: string;
   hostname: string;
-  kind: "preview" | "custom" | "zone";
+  kind: "preview" | "custom" | "zone" | "external";
   status: DomainStatus;
   isPrimary: boolean;
   records: DomainRecord[];

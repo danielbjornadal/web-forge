@@ -1,6 +1,7 @@
 import {
   and,
   desc,
+  domains,
   eq,
   like,
   newPreviewToken,
@@ -157,13 +158,37 @@ function isReserved(deps: Pick<ServiceDeps, "sites">, slug: string): boolean {
   return builtInReservedSlugs.includes(slug) || deps.sites.reservedSlugs.includes(slug);
 }
 
+/** Whether `<slug>.<sites domain>` is a domain of a site, which the renderer serves before the slug. */
+async function slugHeldByDomain(
+  deps: Pick<ServiceDeps, "sites">,
+  tx: Tx,
+  slug: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: domains.id })
+    .from(domains)
+    .where(eq(domains.hostname, `${slug}.${deps.sites.domain}`))
+    .limit(1);
+  return row !== undefined;
+}
+
 async function freeSlug(deps: Pick<ServiceDeps, "sites">, tx: Tx, base: string): Promise<string> {
   const stem = base || "site";
+  const suffix = `.${deps.sites.domain}`;
   const rows = await tx
     .select({ slug: sites.slug })
     .from(sites)
     .where(or(eq(sites.slug, stem), like(sites.slug, `${stem}-%`)));
-  const taken = new Set(rows.map((r) => r.slug));
+  const held = await tx
+    .select({ hostname: domains.hostname })
+    .from(domains)
+    .where(
+      or(eq(domains.hostname, `${stem}${suffix}`), like(domains.hostname, `${stem}-%${suffix}`)),
+    );
+  const taken = new Set([
+    ...rows.map((r) => r.slug),
+    ...held.map((d) => d.hostname.slice(0, -suffix.length)),
+  ]);
   if (isReserved(deps, stem)) taken.add(stem);
   if (!taken.has(stem)) return stem;
   for (let n = 2; n < 1000; n++) if (!taken.has(`${stem}-${n}`)) return `${stem}-${n}`;
@@ -203,6 +228,8 @@ export async function createSite(
         .from(workspaces)
         .where(eq(workspaces.id, workspaceId));
       if (!workspace) throw new AppError("not_found", "Workspace not found");
+      if (data.slug && (await slugHeldByDomain(deps, tx, data.slug)))
+        throw new AppError("conflict", `The slug ${data.slug} is taken`, { field: "slug" });
       const slug =
         data.slug ?? (await freeSlug(deps, tx, slugify(data.name, GENERATED_SLUG_MAX_LENGTH)));
       const siteId = crypto.randomUUID();

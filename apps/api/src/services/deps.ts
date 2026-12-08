@@ -34,7 +34,7 @@ export type MediaSettings = {
 };
 
 export type DomainSettings = {
-  /** A custom domain may be neither one of these nor under one: the sites domain, the Studio's hostname and `DOMAINS_RESERVED`. */
+  /** No domain may be one of these or under one: the hostnames of the Studio, the previews and MCP, the CNAME target and `DOMAINS_RESERVED`. */
   reservedDomains: readonly string[];
   /** Cloudflare for SaaS, for customers' hostnames; null when it is not configured. */
   cloudflare: CustomHostnames | null;
@@ -56,6 +56,8 @@ export type BookingSettings = {
 };
 
 export type SiteAddressSettings = {
+  /** The sites domain, the host of `SITES_BASE_URL`: a claimed site answers on `<slug>.<domain>`. */
+  domain: string;
   /** Slugs no site may have besides the built-in ones: `SITES_RESERVED_SLUGS` and the labels of the forge's own hostnames under the sites domain. */
   reservedSlugs: readonly string[];
 };

@@ -674,6 +674,7 @@ export const en = {
     copyValue: (name: string) => `Copy the value for ${name}`,
     ownershipMissing: "The ownership record has not been found yet.",
     managed: "Web Forge manages this domain's DNS, so there is nothing to set up.",
+    external: "Web Forge only stores this domain. Its DNS is set up outside Web Forge.",
     failures: {
       moved: "The domain no longer points to the site. Check the CNAME record, then check again.",
       blocked: "Cloudflare does not accept this domain. Contact us if you think this is wrong.",

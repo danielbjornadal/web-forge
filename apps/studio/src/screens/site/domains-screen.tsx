@@ -157,6 +157,9 @@ function DomainCard({
       {domain.kind === "zone" && domain.status === "active" && (
         <p className="text-xs text-ink-soft">{t.domains.managed}</p>
       )}
+      {domain.kind === "external" && domain.status === "active" && (
+        <p className="text-xs text-ink-soft">{t.domains.external}</p>
+      )}
       {domain.errors && domain.errors.length > 0 && (
         <div className="text-xs text-ink-soft">
           <p>{t.domains.cloudflareSays}</p>

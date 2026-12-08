@@ -681,6 +681,7 @@ export const nb: Messages = {
     copyValue: (name: string) => `Kopier verdien for ${name}`,
     ownershipMissing: "Eierskapsposten er ikke funnet ennå.",
     managed: "Web Forge styrer DNS for dette domenet, så det er ingenting å sette opp.",
+    external: "Web Forge lagrer bare dette domenet. DNS for det settes opp utenfor Web Forge.",
     failures: {
       moved: "Domenet peker ikke lenger til nettstedet. Sjekk CNAME-posten, og sjekk på nytt.",
       blocked:

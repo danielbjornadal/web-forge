@@ -66,9 +66,11 @@ export const actorKinds = ["user", "api_key", "system"] as const;
 export const customSectionStatuses = ["pending", "ready", "failed"] as const;
 /**
  * `custom`: a customer's hostname through Cloudflare for SaaS; `zone`: a hostname in a
- * Cloudflare zone of the forge's own account, whose DNS record the forge writes.
+ * Cloudflare zone of the forge's own account, whose DNS record the forge writes;
+ * `external`: the sites domain or a name under it, whose DNS the operator sets up outside
+ * the forge.
  */
-export const domainKinds = ["preview", "custom", "zone"] as const;
+export const domainKinds = ["preview", "custom", "zone", "external"] as const;
 export const domainStatuses = ["pending", "active", "failed"] as const;
 export const submissionStatuses = ["new", "read", "spam"] as const;
 /** `pending` until the e-mail to the site is tried; `skipped` when the site has no address to send to. */

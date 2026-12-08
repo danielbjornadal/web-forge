@@ -126,6 +126,7 @@ const txt = new Map<string, string[][]>();
 const { reservedDomains } = testApiConfig({
   SITES_BASE_URL: "https://sites.test",
   STUDIO_URL: "https://studio.webforge.test",
+  PREVIEW_BASE_URL: "https://preview.sites.test",
   DOMAINS_RESERVED: "reserved.test",
 }).domains;
 
@@ -643,6 +644,53 @@ it.each<[string, "admin" | "owner", string, string, ((hostname: string) => unkno
       expected === "active" ? site.siteId : null,
     );
     if (expected === "active") expect(managedDns.at(hostname)).toHaveLength(1);
+  },
+);
+
+it.each<[string, string, string, { configured?: boolean; setup?: () => Promise<unknown> }?]>([
+  ["a name under the sites domain", "www.sites.test", "external:active"],
+  [
+    "a name under the sites domain without Cloudflare",
+    "shop.sites.test",
+    "external:active",
+    { configured: false },
+  ],
+  ["the sites domain itself", "sites.test", "external:active"],
+  ["the preview host", "preview.sites.test", "invalid_hostname:reserved"],
+  [
+    "another site's address",
+    "naboen.sites.test",
+    "conflict:hostname_taken",
+    { setup: () => seedSite(db, workspaceId, "naboen") },
+  ],
+])(
+  "a platform admin adding %s (%s) answers %s",
+  async (_name, hostname, expected, options = {}) => {
+    const site = await seedClaimedSite();
+    await options.setup?.();
+    const services =
+      options.configured === false
+        ? deps({
+            domains: {
+              reservedDomains,
+              cloudflare: null,
+              managedDns: null,
+              resolveTxt: async () => [],
+            },
+          })
+        : deps();
+    const principal = await admin();
+    const outcome = await addDomain(services, principal, site.siteId, { hostname }).then(
+      (domain) => `${domain.kind}:${domain.status}`,
+      codeOf,
+    );
+    expect(outcome).toBe(expected);
+    expect((await findSiteByHostname(db, hostname))?.site.id ?? null).toBe(
+      expected === "external:active" ? site.siteId : null,
+    );
+    expect([cloudflare.has(hostname), managedDns.at(hostname)]).toEqual([false, []]);
+    if (options.configured === false)
+      expect((await listDomains(services, principal, site.siteId)).configured).toBe(true);
   },
 );
 

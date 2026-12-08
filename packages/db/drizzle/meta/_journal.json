@@ -99,6 +99,13 @@
       "when": 1796393904304,
       "tag": "0013_managed_dns_domains",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796762712703,
+      "tag": "0014_external_domains",
+      "breakpoints": true
     }
   ]
 }

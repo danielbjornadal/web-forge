@@ -14,6 +14,8 @@ import {
   lt,
   ne,
   newVerificationToken,
+  or,
+  previewHostLabel,
   sites,
   sql,
 } from "@forge/db";
@@ -33,17 +35,22 @@ import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 
 /**
- * A site's own hostnames, in one of two kinds. A `custom` domain is a customer's hostname,
+ * A site's own hostnames, in one of three kinds. A `custom` domain is a customer's hostname,
  * a custom hostname of the forge's Cloudflare for SaaS zone: it is `pending` until
  * Cloudflare has validated the hostname and issued its certificate and the customer has
  * published the domain's ownership token in DNS, then `active`. A `zone` domain lies in a
  * Cloudflare zone of the forge's own account: the forge points its DNS record at the
- * forge's origin and the domain is `active` at once. The renderer serves the site on
- * every active domain. One active domain per site may be primary: the renderer redirects
- * the site's other hostnames to it.
+ * forge's origin and the domain is `active` at once. An `external` domain is the sites
+ * domain or a name under it, which only a platform admin adds: the forge stores it as
+ * `active` at once and calls no provider, since its DNS and certificate are the
+ * operator's. The renderer serves the site on every active domain. One active domain per
+ * site may be primary: the renderer redirects the site's other hostnames to it.
  */
 
 export const MAX_CUSTOM_DOMAINS = 10;
+
+/** The kinds of a site's own hostnames, which count towards `MAX_CUSTOM_DOMAINS`. */
+const ownKinds: Domain["kind"][] = ["custom", "zone", "external"];
 
 /** A pending domain is checked on every poll for this long, then hourly. */
 const FRESH_MS = 7 * 86_400_000;
@@ -289,9 +296,13 @@ function requireManagedDns(deps: Pick<ServiceDeps, "domains">): ManagedDns {
   return managedDns;
 }
 
-/** The Cloudflare client that holds the domain's remote part: managed DNS for a `zone` domain, Cloudflare for SaaS otherwise. */
+/** The Cloudflare client that holds the domain's remote part: managed DNS for a `zone` domain, Cloudflare for SaaS for a `custom` one, none otherwise. */
 const providerOf = (deps: Pick<ServiceDeps, "domains">, row: Domain) =>
-  row.kind === "zone" ? deps.domains.managedDns : deps.domains.cloudflare;
+  row.kind === "zone"
+    ? deps.domains.managedDns
+    : row.kind === "custom"
+      ? deps.domains.cloudflare
+      : null;
 
 const domainNotFound = () => new AppError("not_found", "Domain not found");
 
@@ -331,7 +342,8 @@ function requireZoneAdmin(principal: Principal): void {
 
 /**
  * The site's domains. `configured` says whether the caller can add one: Cloudflare for
- * SaaS is set up, or managed DNS is and the caller is a platform admin.
+ * SaaS is set up, or the caller is a platform admin, who can always add a name of the
+ * sites domain.
  */
 export async function listDomains(
   deps: Pick<ServiceDeps, "db" | "domains">,
@@ -346,9 +358,7 @@ export async function listDomains(
     .orderBy(asc(domains.createdAt), asc(domains.id));
   return {
     domains: rows.map(domainView),
-    configured:
-      deps.domains.cloudflare !== null ||
-      (deps.domains.managedDns !== null && isPlatformAdmin(principal)),
+    configured: deps.domains.cloudflare !== null || isPlatformAdmin(principal),
   };
 }
 
@@ -537,13 +547,14 @@ export type AddDomainInput = z.input<typeof addDomainInputSchema>;
 type AuthorizedSite = Awaited<ReturnType<typeof authorizeSite>>;
 
 /**
- * Adds a domain to a claimed site (any site for a platform admin). A hostname in one of
- * the forge's own zones becomes a `zone` domain, any other a `custom` one: it is first
- * reserved as a pending row, then created at Cloudflare, and the answer lists the DNS
- * records to create, the domain's ownership record among them.
+ * Adds a domain to a claimed site (any site for a platform admin). The sites domain or a
+ * name under it becomes an `external` domain, a hostname in one of the forge's own zones
+ * a `zone` domain, any other a `custom` one: it is first reserved as a pending row, then
+ * created at Cloudflare, and the answer lists the DNS records to create, the domain's
+ * ownership record among them.
  */
 export async function addDomain(
-  deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "domains" | "sites" | "clock" | "logger">,
   principal: Principal,
   siteId: string,
   input: AddDomainInput,
@@ -554,8 +565,10 @@ export async function addDomain(
     throw new AppError("forbidden", "Custom domains can be added once the site is claimed", {
       reason: "site_not_claimed",
     });
-  if (!deps.domains.cloudflare && !deps.domains.managedDns) throw notConfigured();
   const hostname = normalizeHostname(data.hostname, deps.domains.reservedDomains);
+  if (isUnder(hostname, deps.sites.domain))
+    return addExternalDomain(deps, principal, site, hostname);
+  if (!deps.domains.cloudflare && !deps.domains.managedDns) throw notConfigured();
   const zone = deps.domains.managedDns ? await deps.domains.managedDns.findZone(hostname) : null;
   if (zone) return addManagedDomain(deps, principal, site, hostname, zone);
 
@@ -607,16 +620,18 @@ export async function addDomain(
 }
 
 /**
- * Reserves the hostname for the site as a pending row of `kind`. A hostname another site
- * lost as `ownership_not_verified` is taken over; any other holder refuses it.
+ * Reserves the hostname for the site as a pending row of `kind`, or with `active` adds it
+ * as active at once, audited as `domain.add`. A hostname another site lost as
+ * `ownership_not_verified` is taken over; any other holder refuses it.
  */
 async function reserveDomain(
   deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
   principal: Principal,
   site: AuthorizedSite,
   hostname: string,
-  kind: "custom" | "zone",
+  kind: "custom" | "zone" | "external",
   verification: Verification,
+  options: { active?: boolean } = {},
 ): Promise<Domain> {
   const [unverified] = await deps.db
     .select()
@@ -655,17 +670,26 @@ async function reserveDomain(
       const [existing] = await tx
         .select({ n: count() })
         .from(domains)
-        .where(and(eq(domains.siteId, site.id), inArray(domains.kind, ["custom", "zone"])));
+        .where(and(eq(domains.siteId, site.id), inArray(domains.kind, ownKinds)));
       if ((existing?.n ?? 0) >= MAX_CUSTOM_DOMAINS)
         throw new AppError("conflict", `A site can have at most ${MAX_CUSTOM_DOMAINS} domains`, {
           reason: "domain_limit",
           max: MAX_CUSTOM_DOMAINS,
         });
+      const status = options.active ? "active" : "pending";
       const [row] = await tx
         .insert(domains)
-        .values({ siteId: site.id, hostname, kind, status: "pending", verification })
+        .values({ siteId: site.id, hostname, kind, status, verification })
         .returning();
       if (!row) throw new Error("Insert returned no row");
+      if (options.active)
+        await recordAudit(tx, {
+          actor: principal,
+          workspaceId: site.workspaceId,
+          siteId: site.id,
+          action: "domain.add",
+          details: { domainId: row.id, hostname, status, kind },
+        });
       return row;
     });
   } catch (error) {
@@ -698,6 +722,59 @@ async function claimRecord(
     record: await dns.createRecord(zone.id, hostname, `Web Forge domain ${domainId}`),
     adopted: false,
   };
+}
+
+/**
+ * Whether `label`, a first label under the sites domain, is another site's address: its
+ * slug, which it answers on once claimed, or its `<slug>-<preview token>`. The renderer
+ * resolves a domain before a slug, so a domain there would hide that site.
+ */
+async function isOtherSiteAddress(db: DbOrTx, siteId: string, label: string): Promise<boolean> {
+  const cut = label.lastIndexOf("-");
+  const rows = await db
+    .select({ id: sites.id, slug: sites.slug, previewToken: sites.previewToken })
+    .from(sites)
+    .where(
+      cut > 0
+        ? or(eq(sites.slug, label), eq(sites.slug, label.slice(0, cut)))
+        : eq(sites.slug, label),
+    );
+  return rows.some(
+    (row) => row.id !== siteId && (row.slug === label || previewHostLabel(row) === label),
+  );
+}
+
+/**
+ * Adds the sites domain or a name under it, for a platform admin only: the names of the
+ * sites domain are the forge's own. The forge stores the domain as active and calls no
+ * provider; the operator brings the hostname to the renderer, which a first-level name
+ * reaches like every site's `<slug>.<sites domain>`.
+ */
+async function addExternalDomain(
+  deps: Pick<ServiceDeps, "db" | "domains" | "sites" | "logger">,
+  principal: Principal,
+  site: AuthorizedSite,
+  hostname: string,
+): Promise<DomainView> {
+  if (!isPlatformAdmin(principal))
+    throw invalid("reserved", "The hostname belongs to Web Forge itself");
+  const label = hostname.slice(0, -`.${deps.sites.domain}`.length);
+  if (
+    hostname !== deps.sites.domain &&
+    !label.includes(".") &&
+    (await isOtherSiteAddress(deps.db, site.id, label))
+  )
+    throw hostnameTaken();
+  const row = await reserveDomain(
+    deps,
+    principal,
+    site,
+    hostname,
+    "external",
+    { records: [] },
+    { active: true },
+  );
+  return domainView(row);
 }
 
 /**
@@ -924,9 +1001,10 @@ export async function removeDomain(
 
 /**
  * For an archived site: removes its custom hostnames, and the DNS records the forge
- * created for its `zone` domains, at Cloudflare and marks its domains `failed` with
- * `site_archived`. A domain whose removal fails keeps its id, so the poller, or removing
- * the domain, tries again. Running it again changes only what is not released yet.
+ * created for its `zone` domains, at Cloudflare and marks its domains of every kind
+ * `failed` with `site_archived`. A domain whose removal fails keeps its id, so the poller,
+ * or removing the domain, tries again. Running it again changes only what is not released
+ * yet.
  */
 export async function releaseSiteDomains(
   deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
@@ -936,7 +1014,7 @@ export async function releaseSiteDomains(
   const rows = await deps.db
     .select()
     .from(domains)
-    .where(and(eq(domains.siteId, siteId), inArray(domains.kind, ["custom", "zone"])));
+    .where(and(eq(domains.siteId, siteId), inArray(domains.kind, ownKinds)));
   for (const row of rows) {
     if (row.status === "failed" && verificationOf(row).failureReason === "site_archived") {
       await releaseAtCloudflare(deps, row);
@@ -1023,7 +1101,7 @@ export async function refreshDomains(
     .where(
       and(
         eq(sites.status, "archived"),
-        inArray(domains.kind, ["custom", "zone"]),
+        inArray(domains.kind, ownKinds),
         sql`not (${domains.status} = 'failed' and ${domains.verification}->>'failureReason' = 'site_archived' and ${domains.cloudflareId} is null)`,
       ),
     );
