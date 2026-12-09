@@ -110,6 +110,30 @@ const hints: Partial<Record<string, string>> = {
   navigation_failed:
     "The preview page did not load. Check that the page path exists (forge_get_site lists the paths).",
   image_too_large: "Capture with fullPage false, or capture the page in parts.",
+  invalid_hostname:
+    "details.reason says why. Send the hostname alone, such as www.bakeri.no: no https://, path, port, * or IP address. reserved names belong to Web Forge itself; not_covered_by_certificate takes the zone's own name or one label below it.",
+  domains_not_configured:
+    "This installation cannot add own domains. The site stays reachable on its address under the sites domain; tell the owner.",
+  cloudflare_failed:
+    "Cloudflare did not answer or refused (details.reason). Try again in a minute; with reason quota, ask the Web Forge operator.",
+};
+
+/** Hints for refusals whose code is shared, by `<code>:<details.reason>`. */
+const reasonHints: Partial<Record<string, string>> = {
+  "forbidden:site_not_claimed":
+    "Own domains are added once the owner has claimed the site. Create a claim link with forge_create_claim_link and give it to the owner; after the claim, add the domain again.",
+  "forbidden:managed_zone_admin_only":
+    "The hostname lies in Web Forge's own Cloudflare zones, which only a platform admin changes in the Studio. Ask the Web Forge operator; retrying will not help.",
+  "conflict:hostname_taken":
+    "Another site uses this hostname. Check the site and the hostname; never remove another site's domain to free it.",
+  "conflict:hostname_on_zone":
+    "Cloudflare still holds this hostname from earlier without a site using it. Ask the Web Forge operator to clear it, then add it again.",
+  "conflict:domain_limit":
+    "The site has the most domains it may have (details.max). Remove one with forge_remove_domain first.",
+  "conflict:dns_record_exists":
+    "The hostname has a DNS record in Web Forge's zone that leads elsewhere. Ask the Web Forge operator to remove it.",
+  "conflict:domain_not_active":
+    "Only an active domain can be primary. forge_list_domains says what the domain still needs.",
 };
 
 const scopeHint = (scope: unknown) =>
@@ -123,7 +147,7 @@ function hintFor(code: string, details: Record<string, unknown> | undefined) {
   if (code === "forbidden" && details?.reason === "site_archived")
     return "The site is archived and can only be read.";
   if (code === "conflict" && details?.field === "slug") return slugConflictHint;
-  return hints[code];
+  return reasonHints[`${code}:${String(details?.reason)}`] ?? hints[code];
 }
 
 /**

@@ -4,6 +4,7 @@ import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   apiTestDatabaseUrl,
+  fakeCloudflare,
   keyPrincipal,
   seedSite,
   seedWorkspace,
@@ -13,7 +14,6 @@ import {
 } from "../../test/support";
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
-import type { CustomHostname, CustomHostnames } from "./cloudflare";
 import type { DnsRecord, ManagedDns, ManagedZone } from "./cloudflare-dns";
 import type { ServiceDeps } from "./deps";
 import {
@@ -31,60 +31,6 @@ const { db, close } = createDb(apiTestDatabaseUrl(), { max: 4 });
 let workspaceId: string;
 let siteCount = 0;
 let userCount = 0;
-
-/** Cloudflare's custom hostnames in memory; `set` changes what Cloudflare reports. */
-function fakeCloudflare() {
-  const byId = new Map<string, CustomHostname>();
-  let gate: Promise<void> | null = null;
-  const client = {
-    cnameTarget: "customers.sites.test",
-    creates: 0,
-    async create(hostname: string) {
-      client.creates++;
-      await gate;
-      if ([...byId.values()].some((h) => h.hostname === hostname))
-        throw new AppError("conflict", "On the zone", { reason: "hostname_on_zone" });
-      const created: CustomHostname = {
-        id: crypto.randomUUID(),
-        hostname,
-        status: "pending",
-        ssl: { status: "initializing" },
-      };
-      byId.set(created.id, created);
-      return created;
-    },
-    async get(id: string) {
-      return byId.get(id) ?? null;
-    },
-    async revalidate(id: string) {
-      return byId.get(id) ?? null;
-    },
-    /** While true, every deletion fails as Cloudflare being unreachable. */
-    failRemoves: false,
-    async remove(id: string) {
-      if (client.failRemoves)
-        throw new AppError("cloudflare_failed", "Unreachable", { reason: "network" });
-      byId.delete(id);
-    },
-    has: (hostname: string) => [...byId.values()].some((h) => h.hostname === hostname),
-    set(hostname: string, status: string, sslStatus: string) {
-      for (const h of byId.values())
-        if (h.hostname === hostname) Object.assign(h, { status, ssl: { status: sslStatus } });
-    },
-    /** Holds every `create` until the returned function is called. */
-    hold(): () => void {
-      let release = () => {};
-      gate = new Promise((resolve) => {
-        release = () => {
-          gate = null;
-          resolve();
-        };
-      });
-      return release;
-    },
-  } satisfies CustomHostnames & Record<string, unknown>;
-  return client;
-}
 
 const cloudflare = fakeCloudflare();
 

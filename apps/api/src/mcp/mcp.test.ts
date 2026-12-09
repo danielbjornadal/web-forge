@@ -1,4 +1,4 @@
-import { createDb } from "@forge/db";
+import { createDb, eq, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { pino } from "pino";
@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
+  fakeCloudflare,
   fakeSandbox,
   seedWorkspace,
   testAuth,
@@ -145,5 +146,54 @@ it("answers a custom section that does not compile with the sandbox's diagnostic
     source: 'import fs from "fs";',
   });
   expect(refused.error).toMatchObject({ code: "invalid_custom_section", details: { diagnostics } });
+  await client.close();
+});
+
+it("adds a domain of a claimed site and guides it from DNS records to primary", async () => {
+  const cloudflare = fakeCloudflare();
+  const txt = new Map<string, string[][]>();
+  const client = await connect(
+    secret,
+    testServices(db, {
+      domains: {
+        reservedDomains: [],
+        cloudflare,
+        managedDns: null,
+        resolveTxt: async (name) => txt.get(name) ?? [],
+      },
+    }),
+  );
+  const created = await call<Created>(client, "forge_create_site", { name: "Rana Ent" });
+  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, created.site.id));
+
+  type Answer = {
+    domain: {
+      id: string;
+      status: string;
+      records: { type: string; name: string; value: string; required: boolean }[];
+      next: { action: string };
+    };
+  };
+  const added = await call<Answer>(client, "forge_add_domain", {
+    siteId: created.site.id,
+    hostname: "www.ranaent.no",
+  });
+  expect(added.domain).toMatchObject({
+    status: "pending",
+    records: [
+      { type: "CNAME", name: "www.ranaent.no", value: "customers.sites.test", required: true },
+      { type: "TXT", name: "_forge-verify.www.ranaent.no", required: true },
+    ],
+    next: { action: "create_dns_records" },
+  });
+
+  const ownership = added.domain.records.find((r) => r.type === "TXT");
+  txt.set(ownership?.name ?? "", [[ownership?.value ?? ""]]);
+  cloudflare.set("www.ranaent.no", "active", "active");
+  const checked = await call<Answer>(client, "forge_check_domain", {
+    siteId: created.site.id,
+    domainId: added.domain.id,
+  });
+  expect(checked.domain).toMatchObject({ status: "active", next: { action: "make_primary" } });
   await client.close();
 });

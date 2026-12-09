@@ -10,7 +10,6 @@ import {
 import { templates } from "@forge/sections";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { listDomains } from "../../services/domains";
 import { listPages } from "../../services/pages";
 import { listSnapshots } from "../../services/publish";
 import {
@@ -233,28 +232,6 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
       return {
         summary: `Updated ${Object.keys(settings).join(", ")}; draft revision ${site.draftRevision}.`,
         data: { site: { ...siteSummary(site), settings: site.settings } },
-      };
-    },
-  );
-
-  defineTool(
-    server,
-    ctx,
-    "forge_list_domains",
-    {
-      title: "List a site's domains",
-      description:
-        "The site's own domains with their kind, status (pending, active, failed), which one is primary, and the DNS records the owner must create. A `custom` domain is the owner's hostname at their own DNS provider; a `zone` domain lies in Web Forge's own Cloudflare zones, whose DNS Web Forge manages, so it has no records to create; an `external` domain is the sites domain or a name under it, which Web Forge only stores while its DNS is set up outside Web Forge. The owner adds and removes custom domains in the Studio once they have claimed the site, and a platform admin adds zone and external domains; tell the owner which records to create when a custom domain is pending.",
-      input: z.strictObject({ siteId }),
-      output: z.looseObject({ domains: z.array(z.looseObject({ hostname: z.string() })) }),
-      annotations: annotations.read,
-    },
-    async ({ siteId: id }) => {
-      const { domains, configured } = await listDomains(deps, principal, id);
-      const primary = domains.find((d) => d.isPrimary);
-      return {
-        summary: `${domains.length} domains${primary ? `, primary ${primary.hostname}` : ""}${configured ? "" : "; custom domains are not set up on this server"}.`,
-        data: { domains, configured },
       };
     },
   );
