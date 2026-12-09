@@ -1,7 +1,12 @@
 import { MAX_RENDERED_SECTION_LENGTH, type SiteDocument } from "@forge/schema";
 import { expect, it } from "vitest";
 import { fakeSandbox, testSettings } from "../../test/support";
-import { createRenderCache, osloMidnight, renderCustomSections } from "./custom-render";
+import {
+  createRenderCache,
+  MAX_RENDER_DATA_LENGTH,
+  osloMidnight,
+  renderCustomSections,
+} from "./custom-render";
 
 it.each([
   ["a winter day", "2026-11-26", "2026-11-25T23:00:00.000Z"],
@@ -40,4 +45,54 @@ it("leaves out the sections that would take the rendered HTML over its total lim
   expect(result.issues).toEqual([
     expect.objectContaining({ code: "document_too_large", path: ["pages", 0, "sections", 64] }),
   ]);
+});
+
+const documentWith = (data?: SiteDocument["data"]): SiteDocument => ({
+  site: testSettings("data"),
+  pages: [
+    {
+      id: "home",
+      path: "/",
+      title: "Hjem",
+      sections: [{ id: "s0", type: "custom:board", props: {} }],
+    },
+  ],
+  collections: [],
+  items: [],
+  media: [],
+  customSections: [
+    { slug: "board", name: "Board", fields: {}, dataSources: data ? Object.keys(data) : [] },
+  ],
+  ...(data && { data }),
+});
+
+it("refuses to send a section more data than the render limit, without calling the sandbox", async () => {
+  const value = "x".repeat(MAX_RENDER_DATA_LENGTH / 2);
+  const fetchedAt = "2026-11-26T08:00:00.000Z";
+  const sandbox = fakeSandbox();
+  const result = await renderCustomSections(
+    { sandbox, cache: createRenderCache() },
+    documentWith({ a: { value, fetchedAt }, b: { value, fetchedAt } }),
+    new Map([["board", "(bundle)"]]),
+    { mode: "published", today: "2026-11-26" },
+  );
+  expect(sandbox.renderBatch).not.toHaveBeenCalled();
+  expect(result.issues).toEqual([expect.objectContaining({ reason: "data_too_large" })]);
+});
+
+it.each([
+  { code: "worker_failed", renders: 2 },
+  { code: "runtime_error", renders: 1 },
+])("renders a section again after $code: $renders renders", async ({ code, renders }) => {
+  const sandbox = fakeSandbox();
+  sandbox.renderBatch.mockImplementation(async (items) =>
+    items.map(() => ({ ok: false, code, message: "failed" })),
+  );
+  const runtime = { sandbox, cache: createRenderCache() };
+  for (let i = 0; i < 2; i++)
+    await renderCustomSections(runtime, documentWith(), new Map([["board", "(bundle)"]]), {
+      mode: "published",
+      today: "2026-11-26",
+    });
+  expect(sandbox.renderBatch).toHaveBeenCalledTimes(renders);
 });

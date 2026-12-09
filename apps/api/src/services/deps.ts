@@ -7,6 +7,7 @@ import type { DataFetcher } from "./data/fetcher";
 import type { Mailer } from "./forms/mailer";
 import type { UrlFetchTransport } from "./media/fetch-url";
 import type { MediaStorage } from "./media/storage";
+import type { ActionLimiter } from "./rate-limit";
 
 export type Clock = { now(): Date };
 
@@ -87,4 +88,6 @@ export type ServiceDeps = {
   bookings: BookingSettings;
   /** DNS and HTTP used by imports by URL; tests replace them. */
   fetchTransport?: UrlFetchTransport;
+  /** How often each principal may do the costly actions; absent, as often as it likes (the CLI, tests). */
+  limits?: ActionLimiter;
 };

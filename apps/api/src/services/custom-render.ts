@@ -75,6 +75,10 @@ export type CustomSectionBundles = Map<string, string | null>;
 const BATCH_SIZE = 50;
 /** The sandbox takes batches of at most 32 MB; a batch is cut before its JSON passes this. */
 const BATCH_BYTES = 24 * 1024 * 1024;
+/** The most JSON of data-source values one section's render may carry. */
+export const MAX_RENDER_DATA_LENGTH = 4 * 1024 * 1024;
+/** Room for the item's own keys around its bundle, props, context and data in a batch. */
+const ITEM_OVERHEAD = 1024;
 
 function hasDataRef(fields: Fields): boolean {
   const visit = (def: FieldDef): boolean =>
@@ -90,12 +94,12 @@ export function readsData(def: Pick<CustomSectionDef, "fields" | "dataSources">)
 }
 
 /** Cuts the renders into batches of at most `BATCH_SIZE` items and about `BATCH_BYTES` of JSON. */
-function batches<T extends { item: RenderItem }>(instances: T[]): T[][] {
+function batches<T extends { size: number }>(instances: T[]): T[][] {
   const result: T[][] = [];
   let current: T[] = [];
   let bytes = 0;
   for (const instance of instances) {
-    const size = JSON.stringify(instance.item).length;
+    const { size } = instance;
     if (current.length > 0 && (current.length >= BATCH_SIZE || bytes + size > BATCH_BYTES)) {
       result.push(current);
       current = [];
@@ -139,9 +143,13 @@ export function osloMidnight(date: string): number {
   return utcMidnight - minutes * 60_000;
 }
 
+/** Refusals that say nothing lasting about the section: rendering it again may succeed. */
+const uncachedCodes = new Set(["timeout", "worker_failed"]);
+
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
-type Instance = { path: IssuePath; sectionId: string; key: string; item: RenderItem };
+/** `size`: about the length of the item's JSON, from lengths taken once per bundle and data source. */
+type Instance = { path: IssuePath; sectionId: string; key: string; item: RenderItem; size: number };
 
 function renderIssue(path: IssuePath, reason: string, message: string): Issue {
   return { path, code: "custom_render_failed", reason, message };
@@ -169,7 +177,17 @@ export async function renderCustomSections(
   const defs = new Map(document.customSections.map((def) => [def.slug, def]));
   const media = new Map(document.media.map((ref) => [ref.id, ref]));
   const pagePaths = new Map(document.pages.map((page) => [page.id, page.path]));
-  const bundleHashes = new Map<string, string>();
+  const bundleDigests = new Map<string, { hash: string; length: number }>();
+  const dataDigests = new Map<string, { hash: string; length: number }>();
+  const digestOf = <K>(memo: Map<K, { hash: string; length: number }>, key: K, value: unknown) => {
+    let digest = memo.get(key);
+    if (!digest) {
+      const json = JSON.stringify(value);
+      digest = { hash: sha256(json), length: json.length };
+      memo.set(key, digest);
+    }
+    return digest;
+  };
   const issues: Issue[] = [];
   const instances: Instance[] = [];
 
@@ -217,20 +235,34 @@ export async function renderCustomSections(
         }
       }
       const data: Record<string, DataValue> = {};
+      const dataHashes: Record<string, string> = {};
+      let dataLength = 0;
       for (const source of sources)
-        if (document.data && Object.hasOwn(document.data, source))
+        if (document.data && Object.hasOwn(document.data, source)) {
           data[source] = document.data[source] as DataValue;
-      if (sources.size > 0) context.data = data;
-      let bundleHash = bundleHashes.get(slug);
-      if (!bundleHash) {
-        bundleHash = sha256(bundle);
-        bundleHashes.set(slug, bundleHash);
+          const digest = digestOf(dataDigests, source, data[source]);
+          dataHashes[source] = digest.hash;
+          dataLength += digest.length + source.length;
+        }
+      if (dataLength > MAX_RENDER_DATA_LENGTH) {
+        issues.push(
+          renderIssue(
+            path,
+            "data_too_large",
+            `The data sources of the custom section ${slug} hold more than ${MAX_RENDER_DATA_LENGTH} characters of JSON`,
+          ),
+        );
+        return;
       }
+      const ownJson = JSON.stringify([props, context]);
+      if (sources.size > 0) context.data = data;
+      const bundleDigest = digestOf(bundleDigests, slug, bundle);
       instances.push({
         path,
         sectionId: section.id,
-        key: `${bundleHash}:${sha256(JSON.stringify([props, context]))}`,
+        key: `${bundleDigest.hash}:${sha256(JSON.stringify([ownJson, dataHashes]))}`,
         item: { bundle, props, context },
+        size: bundleDigest.length + ownJson.length + dataLength + ITEM_OVERHEAD,
       });
     });
   });
@@ -286,7 +318,8 @@ export async function renderCustomSections(
       chunk.forEach((instance, index) => {
         const outcome = results[index] as RenderOutcome;
         outcomes.set(instance, outcome);
-        if (outcome.ok || outcome.code !== "timeout") runtime.cache.set(instance.key, outcome);
+        if (outcome.ok || !uncachedCodes.has(outcome.code))
+          runtime.cache.set(instance.key, outcome);
       });
     } catch (error) {
       if (!(error instanceof AppError)) throw error;

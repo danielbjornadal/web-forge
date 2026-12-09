@@ -8,6 +8,12 @@ import { isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
 import { readDraft } from "./draft";
 
+/**
+ * The most JSON a published snapshot holds. The renderer keeps published documents in a
+ * cache of 64 MB by default, and loads one that does not fit from the database on every request.
+ */
+export const MAX_SNAPSHOT_LENGTH = 48 * 1024 * 1024;
+
 export type SnapshotSummary = {
   id: string;
   number: number;
@@ -40,16 +46,28 @@ function snapshotSummary(
  * holds the site row's lock from its revision check until it commits.
  */
 export async function publishSite(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "limits">,
   principal: Principal,
   siteId: string,
 ): Promise<SnapshotSummary> {
   await authorizeSite(deps.db, principal, siteId, "publish");
+  deps.limits?.take(principal, "publish");
   for (let attempt = 0; attempt < 2; attempt++) {
     const draft = await readDraft(deps, siteId, "published");
     if (!draft.valid)
       throw new AppError("invalid_document", "The draft has issues to fix before publishing", {
         issues: draft.issues,
+      });
+    const length = JSON.stringify(draft.document).length;
+    if (length > MAX_SNAPSHOT_LENGTH)
+      throw new AppError("invalid_document", "The site is too large to publish", {
+        issues: [
+          {
+            path: [],
+            code: "document_too_large",
+            message: `The published site would hold ${length} characters of JSON; at most ${MAX_SNAPSHOT_LENGTH} are allowed`,
+          },
+        ],
       });
     const snapshot = await storeSnapshot(deps, principal, siteId, draft);
     if (snapshot) return snapshot;

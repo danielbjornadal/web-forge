@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createDb, eq, media as mediaTable, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { mediaRefSchema } from "@forge/schema";
@@ -18,7 +19,7 @@ import type { ServiceDeps } from "../deps";
 import { mediaRef } from "../draft";
 import { addSection, getPage } from "../pages";
 import { variantWidthsFor } from "./images";
-import { deleteMedia, reprocessMedia, uploadMediaBytes } from "./service";
+import { deleteMedia, reprocessMedia, uploadMedia, uploadMediaBytes } from "./service";
 import { memoryMediaStorage, originalKey, variantKey } from "./storage";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
@@ -98,6 +99,18 @@ it.each([
   }).then(() => "stored", codeOf);
   expect(outcome).toBe("unsupported_media_type");
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+it("removes the file it took in when the rest of the upload fails", async () => {
+  let dir = "";
+  const failing = uploadMedia(deps, principal, siteId, async (ingest) => {
+    const file = await ingest([Buffer.from('{"open":true}')], "data.json");
+    dir = file.dir;
+    throw new AppError("bad_request", "Malformed multipart body: more than one file");
+  });
+  expect(await failing.then(() => "stored", codeOf)).toBe("bad_request");
+  expect(dir).not.toBe("");
+  expect(existsSync(dir)).toBe(false);
 });
 
 it.each([

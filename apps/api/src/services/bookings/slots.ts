@@ -51,6 +51,16 @@ export function freeSlots(query: SlotQuery): DaySlots[] {
   const days: DaySlots[] = [];
   for (let date = query.from; date <= query.to && date <= lastDate; date = addDays(date, 1)) {
     const free = new Map<number, string[]>();
+    // Every employee's intervals share the day's minutes; each instant is worked out once.
+    const instants = new Map<number, number>();
+    const instant = (minute: number) => {
+      let at = instants.get(minute);
+      if (at === undefined) {
+        at = osloInstant(date, minute).getTime();
+        instants.set(minute, at);
+      }
+      return at;
+    };
     for (const employee of query.employees) {
       const busy = busyOf(employee.id);
       for (const interval of intervalsOn(employee.hours, date)) {
@@ -60,9 +70,9 @@ export function freeSlots(query: SlotQuery): DaySlots[] {
           minute + query.service.durationMinutes <= closes;
           minute += query.intervalMinutes
         ) {
-          const start = osloInstant(date, minute).getTime();
+          const start = instant(minute);
           if (start < earliest) continue;
-          if (start + durationMs > osloInstant(date, closes).getTime()) continue;
+          if (start + durationMs > instant(closes)) continue;
           const taken = busy.some(
             (b) => b.startsAt.getTime() < start + busyMs && b.endsAt.getTime() > start,
           );

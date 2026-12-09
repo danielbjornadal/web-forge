@@ -196,7 +196,7 @@ export const saveCustomSectionInputSchema = z.strictObject({
  * save goes ahead.
  */
 export async function saveCustomSection(
-  deps: Pick<ServiceDeps, "db" | "customSections" | "data">,
+  deps: Pick<ServiceDeps, "db" | "customSections" | "data" | "limits">,
   principal: Principal,
   siteId: string,
   input: z.input<typeof saveCustomSectionInputSchema>,
@@ -204,6 +204,7 @@ export async function saveCustomSection(
   const data = saveCustomSectionInputSchema.parse(input);
   const fields = parseFields(data.fields);
   const site = await authorizeSite(deps.db, principal, siteId, "write");
+  deps.limits?.take(principal, "custom_section");
   const sandbox = deps.customSections.sandbox;
   if (!sandbox)
     throw new AppError(

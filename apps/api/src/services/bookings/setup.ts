@@ -203,6 +203,28 @@ async function nextPosition(
   return row?.last === null || row?.last === undefined ? 0 : row.last + 1;
 }
 
+/**
+ * The most services and employees a site has. Every website visitor asking for free times
+ * makes the API work through each employee's hours on its main thread.
+ */
+const MAX_SERVICES = 100;
+const MAX_EMPLOYEES = 50;
+
+async function refuseBeyond(
+  tx: DbOrTx,
+  table: typeof bookingServices | typeof bookingEmployees,
+  siteId: string,
+  max: number,
+  what: "services" | "employees",
+) {
+  const [row] = await tx.select({ n: count() }).from(table).where(eq(table.siteId, siteId));
+  if ((row?.n ?? 0) >= max)
+    throw new AppError("conflict", `A site has at most ${max} booking ${what}`, {
+      reason: "limit",
+      max,
+    });
+}
+
 export async function createService(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
@@ -212,6 +234,7 @@ export async function createService(
   const data = serviceInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   return deps.db.transaction(async (tx) => {
+    await refuseBeyond(tx, bookingServices, site.id, MAX_SERVICES, "services");
     const position = data.position ?? (await nextPosition(tx, bookingServices, site.id));
     const [row] = await tx
       .insert(bookingServices)
@@ -369,6 +392,7 @@ export async function createEmployee(
   const { serviceIds = [], email, ...data } = employeeInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   return deps.db.transaction(async (tx) => {
+    await refuseBeyond(tx, bookingEmployees, site.id, MAX_EMPLOYEES, "employees");
     const position = data.position ?? (await nextPosition(tx, bookingEmployees, site.id));
     const [row] = await tx
       .insert(bookingEmployees)

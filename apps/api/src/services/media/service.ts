@@ -224,17 +224,28 @@ export type ReceiveUpload = (
  * Bytes the site already has return the existing media (`created: false`).
  */
 export async function uploadMedia(
-  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media">,
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media" | "limits">,
   principal: Principal,
   siteId: string,
   receive: ReceiveUpload,
 ): Promise<{ media: MediaView; created: boolean }> {
   const site = await authorizeSite(deps.db, principal, siteId, "media");
+  deps.limits?.take(principal, "media");
   const limits = deps.media.maxBytes;
-  const { file, ...meta } = await receive(
-    (body, filename) => ingestStream(body, limits, filename),
-    limits,
-  );
+  // A body can fail after its file was taken in, such as a later part of a malformed form.
+  const ingested: IngestedFile[] = [];
+  let received: Awaited<ReturnType<ReceiveUpload>>;
+  try {
+    received = await receive(async (body, filename) => {
+      const ingestedFile = await ingestStream(body, limits, filename);
+      ingested.push(ingestedFile);
+      return ingestedFile;
+    }, limits);
+  } catch (error) {
+    await Promise.all(ingested.map((ingestedFile) => ingestedFile.cleanup()));
+    throw error;
+  }
+  const { file, ...meta } = received;
   try {
     return await storeMedia(deps, principal, site, file, meta);
   } finally {
@@ -244,7 +255,7 @@ export async function uploadMedia(
 
 /** Stores a file held in memory, such as one an MCP tool received as base64. */
 export async function uploadMediaBytes(
-  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media">,
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media" | "limits">,
   principal: Principal,
   siteId: string,
   input: { bytes: Uint8Array } & MediaMeta,
@@ -270,13 +281,14 @@ export const importMediaInputSchema = z.strictObject({
  * time limit and the byte cap of its kind.
  */
 export async function importMediaFromUrl(
-  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media" | "fetchTransport">,
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media" | "fetchTransport" | "limits">,
   principal: Principal,
   siteId: string,
   input: z.input<typeof importMediaInputSchema>,
 ): Promise<{ media: MediaView; created: boolean }> {
   const data = importMediaInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "media");
+  deps.limits?.take(principal, "media");
   const limits = deps.media.maxBytes;
   const signal = AbortSignal.timeout(deps.media.fetch.timeoutMs);
   const { url, response } = await fetchPublicUrl(
@@ -427,12 +439,13 @@ const uncapped = {
  * site serves them until the next publish.
  */
 export async function reprocessMedia(
-  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media">,
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media" | "limits">,
   principal: Principal,
   siteId: string,
   mediaId: string,
 ): Promise<MediaView> {
   const site = await authorizeSite(deps.db, principal, siteId, "media");
+  deps.limits?.take(principal, "media");
   const row = await findMedia(deps.db, siteId, mediaId);
   if (row.kind !== "image" || row.mime === SVG_MIME)
     throw new AppError(

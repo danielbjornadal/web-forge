@@ -86,8 +86,13 @@ function body(code: ErrorCode, message: string, details?: unknown): ErrorBody {
 }
 
 export function onError(error: Error, c: Context<AppEnv>) {
-  if (error instanceof AppError)
+  if (error instanceof AppError) {
+    const retryAfter = (error.details as { retryAfterSeconds?: unknown } | undefined)
+      ?.retryAfterSeconds;
+    if (error.code === "rate_limited" && typeof retryAfter === "number")
+      c.header("Retry-After", String(retryAfter));
     return c.json(body(error.code, error.message, error.details), error.status);
+  }
   if (error instanceof ZodError) {
     const details = error.issues.map((issue) => ({
       path: issue.path.map(String),

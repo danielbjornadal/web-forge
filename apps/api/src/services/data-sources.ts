@@ -179,12 +179,13 @@ export async function getDataSource(
 
 /** Fetches a data source now, whatever its interval. */
 export async function refreshDataSource(
-  deps: Pick<ServiceDeps, "db" | "data">,
+  deps: Pick<ServiceDeps, "db" | "data" | "limits">,
   principal: Principal,
   siteId: string,
   slug: string,
 ): Promise<DataSourceDetail> {
   const site = await authorizeSite(deps.db, principal, siteId, "write");
+  deps.limits?.take(principal, "data_refresh");
   const row = await findRow(deps.db, siteId, slug);
   if (!row) throw notFound();
   return detail(

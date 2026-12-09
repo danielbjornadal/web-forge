@@ -5,6 +5,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
+import { addressLimiter } from "./middleware/rate-limit";
 import { scheduleBookingJobs } from "./services/bookings/jobs";
 import { cloudflareCustomHostnames } from "./services/cloudflare";
 import { cloudflareManagedDns } from "./services/cloudflare-dns";
@@ -16,6 +17,7 @@ import { smtpMailer } from "./services/forms/mailer";
 import { scheduleFormRetention } from "./services/forms/retention";
 import { turnstileVerifier } from "./services/forms/turnstile";
 import { s3MediaStorage } from "./services/media/storage";
+import { actionLimiter } from "./services/rate-limit";
 import { createSandboxClient } from "./services/sandbox";
 import { scheduleScreenshotLinkCleanup } from "./services/screenshot-links";
 
@@ -52,6 +54,7 @@ const services: ServiceDeps = {
   },
   mailer,
   bookings: config.bookings,
+  limits: actionLimiter(),
 };
 const captcha = config.forms.turnstileSecretKey
   ? turnstileVerifier({ secretKey: config.forms.turnstileSecretKey, logger })
@@ -67,6 +70,7 @@ const app = createApp({
   },
   services,
   auth: config.auth,
+  limiter: addressLimiter({ burst: 600, windowMs: 60_000 }),
   ...(config.studio.distDir ? { studioDistDir: config.studio.distDir } : {}),
   mcp: {
     allowedHosts: config.mcp.allowedHosts,

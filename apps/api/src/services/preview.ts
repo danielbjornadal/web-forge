@@ -66,13 +66,14 @@ export type PreviewLink = { token: string; url: string; expiresAt: string };
  * expires. Anyone holding the link sees the draft, so creating one takes `write`.
  */
 export async function createPreviewLink(
-  deps: Pick<ServiceDeps, "db" | "clock" | "preview">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "limits">,
   principal: Principal,
   siteId: string,
   input: z.input<typeof createPreviewLinkInputSchema>,
 ): Promise<PreviewLink> {
   const data = createPreviewLinkInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "write");
+  deps.limits?.take(principal, "preview_link");
   const expiresAt = new Date(
     Math.floor(deps.clock.now().getTime() / 1000) * 1000 + data.ttlSeconds * 1000,
   );

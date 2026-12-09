@@ -555,13 +555,14 @@ type AuthorizedSite = Awaited<ReturnType<typeof authorizeSite>>;
  * create, the domain's ownership record among them.
  */
 export async function addDomain(
-  deps: Pick<ServiceDeps, "db" | "domains" | "sites" | "clock" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "domains" | "sites" | "clock" | "logger" | "limits">,
   principal: Principal,
   siteId: string,
   input: AddDomainInput,
 ): Promise<DomainView> {
   const data = addDomainInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
+  deps.limits?.take(principal, "domain");
   if (site.status !== "claimed" && !isPlatformAdmin(principal) && principal.kind !== "api_key")
     throw new AppError("forbidden", "Custom domains can be added once the site is claimed", {
       reason: "site_not_claimed",
@@ -881,12 +882,13 @@ async function checkManagedDomain(
 
 /** Checks the domain at Cloudflare and in DNS now; a domain that is not active is validated again. */
 export async function refreshDomain(
-  deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger" | "limits">,
   principal: Principal,
   siteId: string,
   domainId: string,
 ): Promise<DomainView> {
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
+  deps.limits?.take(principal, "domain");
   const row = await siteDomain(deps.db, site.id, domainId);
   if (row.kind === "zone") return domainView(await checkManagedDomain(deps, principal, row));
   if (row.kind !== "custom" || !row.cloudflareId) return domainView(row);

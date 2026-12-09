@@ -81,12 +81,42 @@ const lossyMimes = new Set(["image/jpeg", "image/webp", "image/avif"]);
  * metadata, upright): a JPEG, WebP or AVIF is then kept as it is instead of losing
  * detail to another encoding, and `original.path` is the input.
  */
-export async function processImage(
+export function processImage(
   input: string,
   type: DetectedType,
   dir: string,
   maxPixels: number,
-  { keepLossyOriginal = false }: { keepLossyOriginal?: boolean } = {},
+  options: { keepLossyOriginal?: boolean } = {},
+): Promise<ProcessedImage> {
+  return withImageSlot(() => encodeImage(input, type, dir, maxPixels, options));
+}
+
+/**
+ * Images processed at once. Each one decodes up to `maxPixels` about nine times, so more at
+ * once would take the API's CPU and memory from every other request; the rest wait their turn.
+ */
+const IMAGE_SLOTS = 2;
+let busySlots = 0;
+const waiting: (() => void)[] = [];
+
+async function withImageSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (busySlots < IMAGE_SLOTS) busySlots++;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await task();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else busySlots--;
+  }
+}
+
+async function encodeImage(
+  input: string,
+  type: DetectedType,
+  dir: string,
+  maxPixels: number,
+  { keepLossyOriginal = false }: { keepLossyOriginal?: boolean },
 ): Promise<ProcessedImage> {
   const options = { limitInputPixels: maxPixels, animated: true } as const;
   let metadata: Metadata;

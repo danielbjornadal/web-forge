@@ -134,6 +134,28 @@ it.each([
   expect(await outcomeOf(remove(deps, otherSiteKey, ids.other, id()))).toBe("not_found");
 });
 
+it.each([
+  {
+    what: "services",
+    max: 100,
+    create: () => createService(deps, people.owner, ids.other, { name: "X", durationMinutes: 30 }),
+  },
+  {
+    what: "employees",
+    max: 50,
+    create: () => createEmployee(deps, people.owner, ids.other, { name: "X" }),
+  },
+])("refuses a site's booking $what beyond $max", async ({ max, create }) => {
+  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, ids.other));
+  const [owner] = await db.select().from(users).where(eq(users.email, "owner@example.com"));
+  await db
+    .insert(siteMembers)
+    .values({ siteId: ids.other, userId: owner?.id ?? "", roles: ["owner"] })
+    .onConflictDoNothing();
+  for (let i = 0; i < max; i++) await create();
+  expect(await outcomeOf(create())).toBe("conflict");
+});
+
 it("gives a time to only one of two bookings made at once", async () => {
   const startsAt = nextStart();
   const outcomes = await Promise.all([
