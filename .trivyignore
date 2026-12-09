@@ -7,3 +7,9 @@
 # Remove these once the pinned distroless digest carries 3.5.10.
 CVE-2026-107494 exp:2026-12-18
 CVE-2026-124709 exp:2026-12-18
+
+# glibc privilege escalation through OUTPUT_CHARSET in setuid programs, in libc6 2.41-12+deb13u5
+# of the distroless Node base image, fixed in Debian's 2.41-12+deb13u6 before distroless published a
+# rebuild. The images hold no setuid program and every pod runs without privilege escalation.
+# Remove this once the pinned distroless digest carries 2.41-12+deb13u6.
+CVE-2026-136270 exp:2026-12-23
