@@ -67,7 +67,13 @@ export const renderBatchRequestSchema = z.strictObject({
 
 export type RenderErrorBody = {
   ok: false;
-  code: "timeout" | "memory" | "output_too_large" | "runtime_error" | "invalid_props";
+  code:
+    | "timeout"
+    | "memory"
+    | "output_too_large"
+    | "runtime_error"
+    | "worker_failed"
+    | "invalid_props";
   message: string;
 };
 

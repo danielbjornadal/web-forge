@@ -10,7 +10,7 @@
  * - Memory: the QuickJS memory limit, backed by the WebAssembly.Memory maximum,
  *   which the engine cannot grow past.
  * - Output and error text are capped inside the engine before they are copied
- *   into this worker's heap.
+ *   into this worker's heap, and the output's elements before the host sanitizes it.
  * - No host function is exposed to the engine and promise jobs never run.
  *
  * This file imports packages and type-only modules only, so it runs with
@@ -39,6 +39,35 @@ const WASM_HEADROOM_MB = 32;
 const STACK_BYTES = 1024 * 1024;
 const ERROR_TEXT_CHARS = 500;
 const ERROR_TEXT_BUDGET_MS = 20;
+/**
+ * The most start tags an output may have. The host sanitizes the output on its main thread,
+ * with a parser whose cost grows with the number of tags times their nesting depth.
+ */
+export const MAX_START_TAGS = 10_000;
+
+/** The number of `<` followed by a letter: every start tag, and rendered markup escapes text. */
+function startTags(html: string): number {
+  let count = 0;
+  for (let i = 0; i < html.length - 1; i++) {
+    if (html.charCodeAt(i) !== 60) continue;
+    const next = html.charCodeAt(i + 1) | 0x20;
+    if (next >= 97 && next <= 122) count++;
+  }
+  return count;
+}
+
+/** The string a handle holds when it is one of at most `max` characters, checked before it is copied out. */
+function shortString(ctx: QuickJSContext, handle: QuickJSHandle, max: number): string | null {
+  if (ctx.typeof(handle) !== "string") return null;
+  const length = ctx.getProp(handle, "length");
+  try {
+    return ctx.typeof(length) === "number" && ctx.getNumber(length) <= max
+      ? ctx.getString(handle)
+      : null;
+  } finally {
+    length.dispose();
+  }
+}
 
 async function render(init: RenderWorkerInit, job: RenderJob): Promise<RenderResult> {
   const { limits } = job;
@@ -70,7 +99,8 @@ async function render(init: RenderWorkerInit, job: RenderJob): Promise<RenderRes
   const fail = (errorHandle: QuickJSHandle): RenderResult => {
     keep(errorHandle);
     const text = describeError(ctx, errorText, errorHandle);
-    if (/^InternalError: interrupted/.test(text))
+    // A section can throw an error that reads like the interrupt; only a passed deadline is a timeout.
+    if (/^InternalError: interrupted/.test(text) && Date.now() >= deadline)
       return { ok: false, code: "timeout", message: `The render exceeded ${limits.timeoutMs} ms` };
     if (/out of memory/i.test(text))
       return { ok: false, code: "memory", message: `The render exceeded ${limits.memoryMb} MB` };
@@ -111,6 +141,12 @@ async function render(init: RenderWorkerInit, job: RenderJob): Promise<RenderRes
       return tooLarge;
     const html = ctx.getString(value);
     if (Buffer.byteLength(html, "utf8") > limits.maxOutputBytes) return tooLarge;
+    if (startTags(html) > MAX_START_TAGS)
+      return {
+        ok: false,
+        code: "output_too_large",
+        message: `The output has more than ${MAX_START_TAGS} elements`,
+      };
     return { ok: true, html };
   } catch (error) {
     // The WebAssembly instance itself failed, such as aborting when its memory ran out.
@@ -139,10 +175,9 @@ function describeError(
   const name = ctx.typeof(errorHandle) === "object" ? ctx.getProp(errorHandle, "name") : null;
   try {
     // QuickJS's own interrupt and out-of-memory errors are recognised without running agent code.
-    if (name && ctx.typeof(name) === "string" && ctx.getString(name) === "InternalError") {
+    if (name && shortString(ctx, name, "InternalError".length) === "InternalError") {
       const message = ctx.getProp(errorHandle, "message");
-      const text =
-        ctx.typeof(message) === "string" ? ctx.getString(message).slice(0, ERROR_TEXT_CHARS) : "";
+      const text = shortString(ctx, message, ERROR_TEXT_CHARS) ?? "";
       message.dispose();
       return `InternalError: ${text}`;
     }
@@ -154,14 +189,7 @@ function describeError(
       result.error.dispose();
       return "unprintable error";
     }
-    const length =
-      ctx.typeof(result.value) === "string" ? ctx.getProp(result.value, "length") : null;
-    const fits =
-      length !== null &&
-      ctx.typeof(length) === "number" &&
-      ctx.getNumber(length) <= ERROR_TEXT_CHARS;
-    const text = fits ? ctx.getString(result.value) : "unprintable error";
-    length?.dispose();
+    const text = shortString(ctx, result.value, ERROR_TEXT_CHARS) ?? "unprintable error";
     result.value.dispose();
     return text;
   } finally {

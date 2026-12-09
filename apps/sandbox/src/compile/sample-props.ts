@@ -73,6 +73,14 @@ export function sampleData(
 }
 
 const LIST_ITEMS = 3;
+/**
+ * The most values the sample props hold. Lists in groups of up to 40 fields each multiply
+ * over five levels, and the props are built on the main thread: past the budget, lists get
+ * no further items.
+ */
+const MAX_SAMPLE_VALUES = 2_000;
+
+type Budget = { left: number };
 
 function sampleText(def: { label: string; maxLength?: number }, index: number): string {
   const text = index > 0 ? `${def.label} ${index}` : def.label;
@@ -86,7 +94,8 @@ function sampleNumber(def: Extract<FieldDef, { kind: "number" }>, index: number)
   return def.integer ? Math.round(value) : value;
 }
 
-function sampleValue(def: FieldDef, index: number, ref: DataRef): unknown {
+function sampleValue(def: FieldDef, index: number, ref: DataRef, budget: Budget): unknown {
+  budget.left -= 1;
   if (def.default !== undefined) return structuredClone(def.default);
   switch (def.kind) {
     case "text":
@@ -117,16 +126,24 @@ function sampleValue(def: FieldDef, index: number, ref: DataRef): unknown {
     case "list": {
       let count = Math.max(def.minItems ?? 0, LIST_ITEMS);
       if (def.maxItems !== undefined) count = Math.min(count, def.maxItems);
-      return Array.from({ length: count }, (_, i) => sampleValue(def.of, i + 1, ref));
+      const items: unknown[] = [];
+      for (let i = 0; i < count && budget.left > 0; i++)
+        items.push(sampleValue(def.of, i + 1, ref, budget));
+      return items;
     }
     case "group":
-      return sampleOf(def.fields, index, ref);
+      return sampleOf(def.fields, index, ref, budget);
   }
 }
 
-function sampleOf(fields: Fields, index: number, ref: DataRef): Record<string, unknown> {
+function sampleOf(
+  fields: Fields,
+  index: number,
+  ref: DataRef,
+  budget: Budget,
+): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(fields).map(([name, def]) => [name, sampleValue(def, index, ref)]),
+    Object.entries(fields).map(([name, def]) => [name, sampleValue(def, index, ref, budget)]),
   );
 }
 
@@ -136,5 +153,5 @@ function sampleOf(fields: Fields, index: number, ref: DataRef): Record<string, u
  * are numbered, so keys built from their text are unique.
  */
 export function sampleProps(fields: Fields, ref: DataRef): Record<string, unknown> {
-  return sampleOf(fields, 0, ref);
+  return sampleOf(fields, 0, ref, { left: MAX_SAMPLE_VALUES });
 }

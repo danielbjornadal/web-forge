@@ -74,6 +74,17 @@ describe("field descriptors round-trip", () => {
     ["a field name that is not camelCase", { "my field": { kind: "text", label: "T" } }],
     ["min above max", { n: { kind: "number", label: "N", min: 5, max: 1 } }],
     ["an unknown kind", { x: { kind: "html", label: "X" } }],
+    [
+      "nested lists whose minItems ask for a million values",
+      {
+        a: {
+          kind: "list",
+          label: "A",
+          minItems: 1000,
+          of: { kind: "list", label: "B", minItems: 1000, of: { kind: "text", label: "C" } },
+        },
+      },
+    ],
   ])("refuses a descriptor with %s", (_name, descriptor) => {
     expect(() => parseFieldsDescriptor(descriptor)).toThrow();
   });

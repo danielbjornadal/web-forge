@@ -67,7 +67,8 @@ export function sectionHtml(
   const wrapper = renderToStaticMarkup(
     createElement(RenderContext, { value }, createElement(Section, { id: sectionId }, CONTENT)),
   );
-  const at = wrapper.indexOf(CONTENT);
+  // The section id is an attribute before the content, and may itself hold the marker.
+  const at = wrapper.lastIndexOf(CONTENT);
   return {
     html: `${wrapper.slice(0, at)}${sanitized.html}${wrapper.slice(at + CONTENT.length)}`,
     removed: sanitized.removed,

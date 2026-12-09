@@ -90,6 +90,17 @@ const hostile: Array<[name: string, expected: string, body: string, message?: Re
     "exports.default = () => { throw { get name() { for (;;) {} }, message: 'm' }; };",
   ],
   ["no default export", "runtime_error", "exports.other = () => null;", /no default export/],
+  [
+    "markup nested 20 000 deep",
+    "output_too_large",
+    "exports.default = () => jsx('div', { dangerouslySetInnerHTML: { __html: '<b>'.repeat(20000) } });",
+    /elements/,
+  ],
+  [
+    "a thrown object that reads like the interrupt",
+    "runtime_error",
+    "exports.default = () => { throw { name: 'InternalError', message: 'interrupted' }; };",
+  ],
 ];
 
 describe("render engine", () => {

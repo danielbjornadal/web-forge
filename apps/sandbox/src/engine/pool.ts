@@ -112,12 +112,12 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     } catch (error) {
       return {
         ok: false,
-        code: "runtime_error",
+        code: "worker_failed",
         message: `The render worker failed to start: ${(error as Error).message}`,
       };
     }
     const worker = slot.worker;
-    if (!worker) return { ok: false, code: "runtime_error", message: "The render worker stopped" };
+    if (!worker) return { ok: false, code: "worker_failed", message: "The render worker stopped" };
     return new Promise<PoolResult>((resolve) => {
       let settled = false;
       const settle = (result: PoolResult, replace: boolean) => {
@@ -150,7 +150,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
             ? { ok: false, code: "memory", message: "The render worker ran out of memory" }
             : {
                 ok: false,
-                code: "runtime_error",
+                code: "worker_failed",
                 message: `The render worker failed: ${error.message}`,
               },
           true,
@@ -158,7 +158,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
       );
       worker.on("exit", (code) =>
         settle(
-          { ok: false, code: "runtime_error", message: `The render worker exited (${code})` },
+          { ok: false, code: "worker_failed", message: `The render worker exited (${code})` },
           true,
         ),
       );

@@ -131,20 +131,20 @@ export default function Estimate({ hourlyRate, callOut }: Props) {
 
 ## Limits
 
-Source 64 KB, compiled bundle 256 KB, a render 250 ms of CPU and 64 MB of memory, rendered HTML 512 KB.
+Source 64 KB, compiled bundle 256 KB, a render 250 ms of CPU and 64 MB of memory, rendered HTML 512 KB with at most 10 000 elements. The lists' `minItems` may ask for at most 1000 values in all, counted through nested lists and groups.
 
 ## Diagnostics
 
 Every diagnostic is `{ stage, message, line?, column?, code? }`, with `line` and `column` 1-based in your source:
 
-| Stage     | Means                                                                                                          |
-| --------- | -------------------------------------------------------------------------------------------------------------- |
-| `size`    | The source or the bundle is too large                                                                          |
-| `syntax`  | TypeScript cannot parse the source, or there is no default export                                              |
-| `imports` | A module other than `react` or `@forge/kit`, `import()`, `require`, `import.meta` or top-level `await`         |
-| `types`   | A type error; `code` is the TypeScript error (`TS2339`)                                                        |
-| `css`     | A class produced CSS that loads a resource or is not allowed                                                   |
-| `render`  | The test render with sample props failed; `code` is `runtime_error`, `timeout`, `memory` or `output_too_large` |
+| Stage     | Means                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `size`    | The source or the bundle is too large                                                                                           |
+| `syntax`  | TypeScript cannot parse the source, or there is no default export                                                               |
+| `imports` | A module other than `react` or `@forge/kit`, `import()`, `require`, `import.meta` or top-level `await`                          |
+| `types`   | A type error; `code` is the TypeScript error (`TS2339`)                                                                         |
+| `css`     | A class produced CSS that loads a resource or is not allowed                                                                    |
+| `render`  | The test render with sample props failed; `code` is `runtime_error`, `timeout`, `memory`, `output_too_large` or `worker_failed` |
 
 ## Example
 

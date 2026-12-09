@@ -267,6 +267,8 @@ export function toDescriptor(fields: Fields): FieldsDescriptor {
 
 const MAX_FIELDS_PER_LEVEL = 40;
 const MAX_DEPTH = 5;
+/** The most values the lists' `minItems` may ask a value of the fields to hold. */
+const MAX_REQUIRED_VALUES = 1000;
 
 const fieldNameSchema = z
   .string()
@@ -375,6 +377,19 @@ function depth(fields: Fields): number {
   return max;
 }
 
+/** The fewest values a value holding every field holds, with each list at its `minItems`. */
+function requiredValues(fields: Fields): number {
+  const of = (def: FieldDef): number =>
+    def.kind === "group"
+      ? requiredValues(def.fields)
+      : def.kind === "list"
+        ? (def.minItems ?? 0) * of(def.of)
+        : 1;
+  let total = 0;
+  for (const def of Object.values(fields)) total += of(def);
+  return total;
+}
+
 function checkDefault(def: FieldDef, path: string[], ctx: z.RefinementCtx) {
   if (def.kind === "group")
     for (const [name, child] of Object.entries(def.fields))
@@ -393,6 +408,11 @@ export const fieldsDescriptorSchema: z.ZodType<FieldsDescriptor> =
   fieldsDescriptorShapeSchema.superRefine((fields, ctx) => {
     if (depth(fields) > MAX_DEPTH)
       ctx.addIssue({ code: "custom", message: `Fields nest at most ${MAX_DEPTH} levels deep` });
+    else if (requiredValues(fields) > MAX_REQUIRED_VALUES)
+      ctx.addIssue({
+        code: "custom",
+        message: `The lists' minItems may ask for at most ${MAX_REQUIRED_VALUES} values in all`,
+      });
     for (const [name, def] of Object.entries(fields)) checkDefault(def, [name], ctx);
   });
 

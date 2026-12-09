@@ -110,8 +110,9 @@ The section renders inside the kit's `RenderContext`. Its HTML is sanitized with
 | ------------------ | ---------------------------------------------------------------------------------------------- |
 | `timeout`          | The render ran longer than `SANDBOX_RENDER_TIMEOUT_MS`                                         |
 | `memory`           | The render needed more than `SANDBOX_RENDER_MEMORY_MB`                                         |
-| `output_too_large` | The HTML is larger than `SANDBOX_MAX_OUTPUT_BYTES`                                             |
+| `output_too_large` | The HTML is larger than `SANDBOX_MAX_OUTPUT_BYTES`, or has more than 10 000 elements           |
 | `runtime_error`    | The section threw, or has no default export; `message` holds the error, at most 500 characters |
+| `worker_failed`    | The render worker failed or stopped, not the section; rendering again may succeed              |
 | `invalid_props`    | `props` is not an object or exceeds 1 MB                                                       |
 
 ### `POST /v1/render-batch`
