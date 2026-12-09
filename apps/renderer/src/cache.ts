@@ -34,32 +34,50 @@ export class SizedLruCache<V> {
   }
 }
 
-/** A cache whose entries expire `ttlMs` after they were stored, holding at most `maxEntries`. */
+/**
+ * A cache whose entries expire `ttlMs` after they were stored, holding at most `maxEntries`
+ * and, with `maxSize`, entries of at most that total size. Every `set` drops the expired
+ * entries, so what has expired holds no memory however rarely its key is asked for again.
+ */
 export class TtlCache<V> {
-  readonly #entries = new Map<string, { value: V; expires: number }>();
+  readonly #entries = new Map<string, { value: V; expires: number; size: number }>();
+  #total = 0;
 
   constructor(
     readonly ttlMs: number,
     readonly maxEntries: number,
     readonly now: () => number = Date.now,
+    readonly maxSize = Number.POSITIVE_INFINITY,
   ) {}
 
   get(key: string): V | undefined {
     const entry = this.#entries.get(key);
     if (!entry) return undefined;
     if (entry.expires <= this.now()) {
-      this.#entries.delete(key);
+      this.delete(key);
       return undefined;
     }
     return entry.value;
   }
 
-  set(key: string, value: V): void {
-    this.#entries.delete(key);
-    this.#entries.set(key, { value, expires: this.now() + this.ttlMs });
-    for (const oldest of this.#entries.keys()) {
-      if (this.#entries.size <= this.maxEntries) break;
-      this.#entries.delete(oldest);
+  /** Stores the value with a time to live from now; `size` counts towards `maxSize`. */
+  set(key: string, value: V, size = 0): void {
+    this.delete(key);
+    const now = this.now();
+    this.#entries.set(key, { value, expires: now + this.ttlMs, size });
+    this.#total += size;
+    // Entries are kept in the order they were stored, which is the order they expire in.
+    for (const [oldest, entry] of this.#entries) {
+      const over = this.#entries.size > this.maxEntries || this.#total > this.maxSize;
+      if (!over && entry.expires > now) break;
+      this.delete(oldest);
     }
+  }
+
+  delete(key: string): void {
+    const entry = this.#entries.get(key);
+    if (!entry) return;
+    this.#entries.delete(key);
+    this.#total -= entry.size;
   }
 }

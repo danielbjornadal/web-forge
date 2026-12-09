@@ -732,6 +732,13 @@ it.each<{
   await check?.(response, "");
 });
 
+it("answers a path of many slashes before a letter without stalling", async () => {
+  const started = performance.now();
+  const response = await request("bakeri.no", `${"/".repeat(100_000)}x`);
+  expect(response.status).toBe(404);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
 it("serves a published page with its live data and custom sections", async () => {
   const body = await (await request("timebok.no", "/")).text();
   expect(body).toContain('<section id="board">Live board</section>');

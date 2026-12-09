@@ -41,7 +41,9 @@ export function routePath(
   const redirect = redirectFor(requestPath);
   if (redirect) return redirect;
 
-  const trimmed = requestPath.replace(/\/+$/, "") || "/";
+  let end = requestPath.length;
+  while (end > 0 && requestPath.charCodeAt(end - 1) === 0x2f) end--;
+  const trimmed = requestPath.slice(0, end) || "/";
   if (trimmed !== requestPath) {
     if (pages.has(trimmed)) return { kind: "redirect", status: 301, location: address(trimmed) };
     const trimmedRedirect = redirectFor(trimmed);
