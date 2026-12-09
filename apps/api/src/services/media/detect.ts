@@ -48,9 +48,14 @@ export const MAX_TEXT_BYTES = 1024 * 1024;
 /** Bytes read before deciding the type; enough for every accepted format's signature. */
 export const SNIFF_BYTES = 16 * 1024;
 
-/** An XML prolog, comments and a doctype, then the `<svg` root element. */
+/**
+ * An XML prolog, comments and a doctype, then the `<svg` root element. No two parts may
+ * match the same characters (a comment holds no `-->`, an internal subset no `]`, and only
+ * one part takes the whitespace before a `>`), so each input matches one way only and the
+ * test stays linear on hostile input.
+ */
 const svgStart =
-  /^\uFEFF?\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE\s+svg[^>[]*(?:\[[\s\S]*?\])?\s*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i;
+  /^\uFEFF?\s*(?:<\?xml[^>]*\?>\s*)?(?:(?:<!--(?:(?!-->)[\s\S])*-->|<!DOCTYPE\s+svg[^>[]*(?:\[[^\]]*\]\s*)?>)\s*)*<svg[\s>]/i;
 
 /**
  * The type of a file from its first bytes, never from a declared Content-Type. Only content
@@ -62,9 +67,10 @@ export async function detectMediaType(
   head: Uint8Array,
   filename?: string,
 ): Promise<DetectedType | null> {
-  const found = await fileTypeFromBuffer(head);
+  const sniffed = head.subarray(0, SNIFF_BYTES);
+  const found = await fileTypeFromBuffer(sniffed);
   if (found && found.ext !== "xml") return accepted[found.ext] ?? null;
-  const text = Buffer.from(head).toString("utf8");
+  const text = Buffer.from(sniffed).toString("utf8");
   if (svgStart.test(text)) return svgType;
   const ext = /\.([a-z0-9]+)$/i.exec(filename ?? "")?.[1]?.toLowerCase();
   return ext && Object.hasOwn(textTypes, ext) ? (textTypes[ext] ?? null) : null;

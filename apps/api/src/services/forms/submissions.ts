@@ -6,6 +6,7 @@ import {
   contactFormInputs,
   emailAddressSchema,
   findContactForm,
+  hasControlCharacter,
   pagePathSchema,
   prefixedPath,
   sectionIdSchema,
@@ -52,6 +53,8 @@ export const submissionInputSchema = z.strictObject({
     .record(z.string().max(64), z.string().max(20_000))
     .refine((fields) => Object.keys(fields).length <= 50, "At most 50 fields"),
   ip: z.string().max(64).optional(),
+  /** The hostname the visitor posted to, which a Turnstile token must have been solved on. */
+  hostname: z.string().max(253).optional(),
   userAgent: z.string().max(2_000).optional(),
   turnstileToken: z.string().max(2_048).optional(),
   /** The further language the form was shown in; its page path then has the language prefix. */
@@ -85,7 +88,10 @@ export function parseSubmissionFields(
     }
     if (value.length > contactFormInputs[name].maxLength)
       issues.push({ field: name, reason: "too_long" });
-    else if (name === "email" && !emailAddressSchema.safeParse(value).success)
+    else if (
+      hasControlCharacter(value) ||
+      (name === "email" && !emailAddressSchema.safeParse(value).success)
+    )
       issues.push({ field: name, reason: "invalid" });
     else data[name] = value;
   }
@@ -150,7 +156,10 @@ export async function receiveSubmission(
   if (deps.captcha) {
     const accepted =
       input.turnstileToken !== undefined &&
-      (await deps.captcha.verify(input.turnstileToken, input.ip));
+      (await deps.captcha.verify(input.turnstileToken, {
+        ip: input.ip,
+        hostname: input.hostname,
+      }));
     if (!accepted) throw new AppError("captcha_failed", "The captcha was not solved");
   }
 

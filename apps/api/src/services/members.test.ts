@@ -140,7 +140,7 @@ it.each([
     email: invited(guest.email),
     roles: ["editor"],
   });
-  const token = url.split("/invite/")[1] ?? "";
+  const token = url.split("/invite#")[1] ?? "";
   expect(await outcomeOf(acceptInvite(deps, guest, token))).toBe(outcome);
   const members = await db.select().from(siteMembers).where(eq(siteMembers.siteId, team.siteId));
   expect(members).toHaveLength(outcome === "ok" ? 2 : 1);
@@ -160,7 +160,7 @@ it("accepting an invitation as staff after becoming an editor keeps both roles",
   await db
     .insert(siteMembers)
     .values({ siteId: team.siteId, userId: guest.userId, roles: ["editor"] });
-  await acceptInvite(deps, guest, url.split("/invite/")[1] ?? "");
+  await acceptInvite(deps, guest, url.split("/invite#")[1] ?? "");
   const [member] = await db
     .select({ roles: siteMembers.roles })
     .from(siteMembers)

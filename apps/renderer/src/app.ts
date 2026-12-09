@@ -11,7 +11,7 @@ import { type Context, Hono } from "hono";
 import { requestId } from "hono/request-id";
 import type { SiteAssets } from "./assets";
 import { type BookingAction, type BookingSettings, bookingRequest } from "./booking/route";
-import { type FormSettings, receiveFormPost } from "./forms/route";
+import { crossOriginPost, type FormSettings, receiveFormPost } from "./forms/route";
 import { signFormToken } from "./forms/token";
 import { contentSecurityPolicy, htmlHeaders } from "./headers";
 import type { Logger } from "./logger";
@@ -316,6 +316,10 @@ export function createApp(deps: AppDeps) {
     if (!host) return errorResponse(404);
     if (host.hostname === deps.previewHost)
       return formPost || bookingAction ? errorResponse(403, previewHeaders) : preview(c, path);
+    if (c.req.method === "POST" && crossOriginPost(c, host.host))
+      return bookingAction
+        ? c.json({ ok: false, code: "invalid" }, 403, { "Cache-Control": "no-store" })
+        : errorResponse(403);
 
     const resolved = await deps.hosts.resolve(host.hostname);
     if (!resolved) return errorResponse(404);
@@ -354,6 +358,7 @@ export function createApp(deps: AppDeps) {
       return receiveFormPost(c, {
         siteId: site.id,
         snapshotId: site.publishedSnapshotId,
+        hostname: host.hostname,
         document: locale ? inLanguage(document, locale) : document,
         locale,
         sectionId: formPost[2],
@@ -367,6 +372,7 @@ export function createApp(deps: AppDeps) {
         ? bookingRequest(c, {
             siteId: site.id,
             snapshotId: site.publishedSnapshotId,
+            hostname: host.hostname,
             document,
             sectionId: booking[1],
             action: bookingAction,

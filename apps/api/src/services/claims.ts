@@ -97,6 +97,10 @@ export async function createClaimLink(
     actor.kind === "system"
       ? await siteForSystem(deps.db, siteId)
       : await authorizeSite(deps.db, actor, siteId, "manage_members");
+  if (site.status !== "draft")
+    throw new AppError("conflict", "The site is claimed; invite people to it instead", {
+      reason: "site_claimed",
+    });
   const now = deps.clock.now();
   const token = newLinkToken();
   const tokenHash = hashLinkToken(token);
@@ -129,7 +133,7 @@ export async function createClaimLink(
     });
     return {
       claimLink: claimLinkView(row, now),
-      url: `${deps.studio.url}/claim/${token}`,
+      url: `${deps.studio.url}/claim#${token}`,
       expiresAt: row.expiresAt.toISOString(),
     };
   });
@@ -192,6 +196,7 @@ async function usableClaim(db: DbOrTx, token: string, now: Date, lock: boolean) 
   if (status === "expired") throw new AppError("claim_expired", "The claim link has expired");
   if (row.site.status === "archived")
     throw new AppError("forbidden", "The site is archived", { reason: "site_archived" });
+  if (row.site.status !== "draft") throw new AppError("claim_used", "The site has been claimed");
   return row;
 }
 

@@ -34,6 +34,19 @@ export function contactFormFields(props: ContactFormProps): ContactFormField[] {
 export const emailAddressSchema = z.email().max(contactFormInputs.email.maxLength);
 
 /**
+ * Whether a visitor's value holds a control character other than tab, line feed and
+ * carriage return. PostgreSQL refuses NUL in text, so such a value is refused as invalid.
+ */
+export function hasControlCharacter(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if ((code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f)
+      return true;
+  }
+  return false;
+}
+
+/**
  * The contact section with a form by section id, its page, and its props with field
  * defaults filled in, so snapshots published before a field existed read like new ones.
  * Null when the document has no such section or the section shows no form.

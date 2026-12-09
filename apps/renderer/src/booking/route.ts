@@ -78,6 +78,8 @@ export async function bookingRequest(
   input: {
     siteId: string;
     snapshotId: string;
+    /** The hostname the request was sent to. */
+    hostname: string;
     document: SiteDocument;
     sectionId: string;
     action: BookingAction;
@@ -149,6 +151,7 @@ export async function bookingRequest(
     body: {
       pagePath: found.page.path,
       fields,
+      hostname: input.hostname,
       ...(ip && { ip }),
       ...(turnstileToken && { turnstileToken }),
     },

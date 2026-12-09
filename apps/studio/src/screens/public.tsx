@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, type ReactNode, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { isApiError } from "../api/client";
 import { api } from "../api/endpoints";
@@ -105,9 +105,29 @@ function linkError(error: unknown, t: ReturnType<typeof useI18n>["t"]): string {
   return t.common.somethingWrong;
 }
 
-/** `/claim/:token`: an AI agent hands a site over to its owner. */
+/**
+ * The token of a claim or invite link. Links carry it in the fragment, which no server or
+ * proxy log sees; older links carry it in the path. The tab's session storage keeps it while
+ * the person signs in, and the address bar shows `/claim` or `/invite` without it.
+ */
+function useLinkToken(kind: "claim" | "invite"): { token: string; forget: () => void } {
+  const { token: fromPath } = useParams();
+  const navigate = useNavigate();
+  const key = `forge.${kind}-token`;
+  const [token] = useState(() => {
+    const found = window.location.hash.slice(1) || fromPath || sessionStorage.getItem(key) || "";
+    if (found) sessionStorage.setItem(key, found);
+    return found;
+  });
+  useEffect(() => {
+    if (window.location.hash || fromPath) navigate(`/${kind}`, { replace: true });
+  }, [kind, fromPath, navigate]);
+  return { token, forget: () => sessionStorage.removeItem(key) };
+}
+
+/** `/claim#<token>`: an AI agent hands a site over to its owner. */
 export function ClaimScreen() {
-  const { token = "" } = useParams();
+  const { token, forget } = useLinkToken("claim");
   const { t, locale } = useI18n();
   const me = useMe();
   const navigate = useNavigate();
@@ -122,12 +142,13 @@ export function ClaimScreen() {
   const redeem = useMutation({
     mutationFn: () => api.redeemClaim(token),
     onSuccess: async ({ siteId }) => {
+      forget();
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       await queryClient.invalidateQueries({ queryKey: ["sites"] });
       navigate(`/sites/${encodeURIComponent(siteId)}`);
     },
   });
-  const here = `/claim/${encodeURIComponent(token)}`;
+  const here = "/claim";
   return (
     <Centered>
       <Wordmark />
@@ -167,9 +188,9 @@ export function ClaimScreen() {
   );
 }
 
-/** `/invite/:token`: an owner invited someone to a site. */
+/** `/invite#<token>`: an owner invited someone to a site. */
 export function InviteScreen() {
-  const { token = "" } = useParams();
+  const { token, forget } = useLinkToken("invite");
   const { t, locale } = useI18n();
   const me = useMe();
   const navigate = useNavigate();
@@ -184,12 +205,13 @@ export function InviteScreen() {
   const accept = useMutation({
     mutationFn: () => api.acceptInvite(token),
     onSuccess: async ({ siteId }) => {
+      forget();
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       await queryClient.invalidateQueries({ queryKey: ["sites"] });
       navigate(`/sites/${encodeURIComponent(siteId)}`);
     },
   });
-  const here = `/invite/${encodeURIComponent(token)}`;
+  const here = "/invite";
   return (
     <Centered>
       <Wordmark />

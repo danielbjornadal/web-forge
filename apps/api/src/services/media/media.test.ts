@@ -86,6 +86,21 @@ it.each([
 });
 
 it.each([
+  { name: "many comments", text: `${"<!---->".repeat(27)}x` },
+  { name: "many doctypes", text: `${"<!DOCTYPE svg  >".repeat(27)}x` },
+  { name: "a doctype that never ends", text: `<!DOCTYPE svg${" ".repeat(200_000)}` },
+])("refuses a prolog of $name without stalling", async ({ text }) => {
+  const bytes = Buffer.from(text);
+  const started = performance.now();
+  const outcome = await uploadMediaBytes(deps, principal, siteId, {
+    bytes,
+    filename: "logo.svg",
+  }).then(() => "stored", codeOf);
+  expect(outcome).toBe("unsupported_media_type");
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
+it.each([
   { filename: "data.json", mime: "application/json", text: '{"name":"Acme","open":true}' },
   { filename: "notes.txt", mime: "text/plain", text: "Contact: mailto:post@example.com\n" },
   { filename: "prices.csv", mime: "text/csv", text: "item;price\r\nbread;45\r\n" },

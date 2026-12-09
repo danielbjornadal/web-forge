@@ -26,7 +26,13 @@ import type { ServiceDeps } from "../deps";
 import { createBooking, listBookings, updateBooking } from "./bookings";
 import { createCustomer, listCustomers, listCustomerTags } from "./customers";
 import { purgeCustomers, sendBookingReminders } from "./jobs";
-import { createEmployee, createService, updateBookingSettings } from "./setup";
+import {
+  createEmployee,
+  createService,
+  deleteEmployee,
+  deleteService,
+  updateBookingSettings,
+} from "./setup";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 4 });
 const mail = testMailer();
@@ -117,6 +123,15 @@ it.each([
     setup: () => updateBookingSettings(deps, principal(), ids.site, { reminderHours: 24 }),
   };
   expect(await outcomeOf(calls[call as keyof typeof calls]())).toBe(expected);
+});
+
+it.each([
+  { what: "service", remove: deleteService, id: () => ids.service },
+  { what: "employee", remove: deleteEmployee, id: () => ids.employee },
+])("deleting another site's $what under one's own answers not_found", async ({ remove, id }) => {
+  await book(people.owner, nextStart());
+  const otherSiteKey = keyPrincipal(ids.workspace, ["sites:write"], ids.other);
+  expect(await outcomeOf(remove(deps, otherSiteKey, ids.other, id()))).toBe("not_found");
 });
 
 it("gives a time to only one of two bookings made at once", async () => {

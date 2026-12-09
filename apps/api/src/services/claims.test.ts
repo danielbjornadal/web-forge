@@ -10,12 +10,16 @@ import {
   testServices,
   userPrincipal,
 } from "../../test/support";
-import type { Principal } from "../auth/principal";
+import { createApiKey, revokeApiKey } from "../auth/api-keys";
+import type { Actor, Principal, Scope } from "../auth/principal";
 import { AppError } from "../errors";
 import { createClaimLink, listClaimLinks, redeemClaim, revokeClaimLinks } from "./claims";
 import type { ServiceDeps } from "./deps";
 import { hashLinkToken } from "./ids";
+import { acceptInvite, createInvite, removeMember, updateMemberRoles } from "./members";
 import { getSite } from "./sites";
+
+const system: Actor = { kind: "system", name: "test" };
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let deps: ServiceDeps;
@@ -31,7 +35,7 @@ const DAY = 86_400_000;
 const daysAgo = (days: number): Pick<ServiceDeps, "clock"> => ({
   clock: { now: () => new Date(Date.now() - days * DAY) },
 });
-const tokenOf = (url: string) => url.split("/claim/")[1] ?? "";
+const tokenOf = (url: string) => url.split("/claim#")[1] ?? "";
 
 beforeAll(async () => {
   await truncateAll(db);
@@ -178,6 +182,85 @@ it.each<RedeemRow>([
     expect(hostLabel).toBe(`${site?.slug}-${site?.previewToken}`);
     expect(members.filter((m) => m.roles.includes("owner"))).toEqual([]);
   }
+});
+
+it.each([
+  { who: "an API key", actor: () => principal },
+  { who: "the CLI", actor: () => system },
+])("refuses $who a claim link for a site that is claimed", async ({ actor }) => {
+  const { siteId } = await seedSite(db, workspaceId, nextSlug());
+  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, siteId));
+  const error = await createClaimLink(deps, actor(), siteId).catch((e: unknown) => e);
+  expect(error).toMatchObject({ code: "conflict", details: { reason: "site_claimed" } });
+});
+
+it.each([
+  {
+    name: "the API key that created it is revoked",
+    act: async (siteId: string) => {
+      const { apiKey } = await createApiKey(db, system, {
+        workspaceId,
+        name: "agent",
+        scopes: ["workspace:admin"],
+      });
+      const key: Principal = {
+        kind: "api_key",
+        keyId: apiKey.id,
+        workspaceId,
+        scopes: apiKey.scopes as Scope[],
+        siteId: null,
+      };
+      const { url } = await createClaimLink(deps, key, siteId);
+      await revokeApiKey(db, system, apiKey.id);
+      return { claim: tokenOf(url), invite: null };
+    },
+  },
+  ...(["removed", "made an editor"] as const).map((change) => ({
+    name: `the owner who created it is ${change}`,
+    act: async (siteId: string) => {
+      const [leaver, stayer] = await db
+        .insert(users)
+        .values([
+          { googleSub: `leaver-${siteId}`, email: `leaver-${siteId}@example.com` },
+          { googleSub: `stayer-${siteId}`, email: `stayer-${siteId}@example.com` },
+        ])
+        .returning();
+      if (!leaver || !stayer) throw new Error("No users");
+      await db.insert(siteMembers).values([
+        { siteId, userId: leaver.id, roles: ["owner"] },
+        { siteId, userId: stayer.id, roles: ["owner"] },
+      ]);
+      const asLeaver = userPrincipal(leaver.id, leaver.email);
+      const { url } = await createClaimLink(deps, asLeaver, siteId);
+      const invite = await createInvite(deps, asLeaver, siteId, {
+        email: "owner@example.com",
+        roles: ["editor"],
+      });
+      const asStayer = userPrincipal(stayer.id, stayer.email);
+      if (change === "removed") await removeMember(deps, asStayer, siteId, leaver.id);
+      else await updateMemberRoles(deps, asStayer, siteId, leaver.id, { roles: ["editor"] });
+      return { claim: tokenOf(url), invite: invite.url.split("/invite#")[1] ?? "" };
+    },
+  })),
+])("links stop working once $name", async ({ act }) => {
+  const { siteId } = await seedSite(db, workspaceId, nextSlug());
+  const { claim, invite } = await act(siteId);
+  const codeOf = (error: unknown) => (error instanceof AppError ? error.code : error);
+  expect(await redeemClaim(deps, person, claim).then(() => "redeemed", codeOf)).toBe("claim_used");
+  if (invite)
+    expect(await acceptInvite(deps, person, invite).then(() => "accepted", codeOf)).toBe(
+      "invite_used",
+    );
+});
+
+it("refuses to redeem a link to a site claimed since the link was made", async () => {
+  const { siteId } = await seedSite(db, workspaceId, nextSlug());
+  const token = await newLink(siteId);
+  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, siteId));
+  const error = await redeemClaim(deps, person, token).catch((e: unknown) => e);
+  expect(error).toMatchObject({ code: "claim_used" });
+  const members = await db.select().from(siteMembers).where(eq(siteMembers.siteId, siteId));
+  expect(members).toEqual([]);
 });
 
 it("revokes the site's other unused links on redemption", async () => {

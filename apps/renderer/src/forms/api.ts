@@ -13,6 +13,8 @@ export type FormSubmission = {
   /** The posted values by input name, without the honeypot, `_ts` and the Turnstile token. */
   fields: Record<string, string>;
   ip?: string;
+  /** The hostname the visitor posted to. */
+  hostname: string;
   userAgent?: string;
   turnstileToken?: string;
   /** The further language the form was shown in; `pagePath` then has its prefix. */

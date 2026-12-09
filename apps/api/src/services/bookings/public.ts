@@ -16,6 +16,7 @@ import {
   daysBetween,
   emailAddressSchema,
   findBookingSection,
+  hasControlCharacter,
   osloDateOf,
   pagePathSchema,
   type SiteDocument,
@@ -209,6 +210,8 @@ export const publicBookingInputSchema = sectionRefSchema.extend({
     .record(z.string().max(64), z.string().max(5_000))
     .refine((fields) => Object.keys(fields).length <= 30, "At most 30 fields"),
   ip: z.string().max(64).optional(),
+  /** The hostname the visitor posted to, which a Turnstile token must have been solved on. */
+  hostname: z.string().max(253).optional(),
   turnstileToken: z.string().max(2_048).optional(),
 });
 
@@ -239,6 +242,7 @@ function parseBookingFields(props: BookingProps, fields: Record<string, string>)
     }
     if (text.length > bookingInputs[name].maxLength)
       issues.push({ field: name, reason: "too_long" });
+    else if (hasControlCharacter(text)) issues.push({ field: name, reason: "invalid" });
     else data[name] = text;
   }
   if (data.email && !emailAddressSchema.safeParse(data.email).success)
@@ -288,7 +292,10 @@ export async function createPublicBooking(
   if (deps.captcha) {
     const accepted =
       input.turnstileToken !== undefined &&
-      (await deps.captcha.verify(input.turnstileToken, input.ip));
+      (await deps.captcha.verify(input.turnstileToken, {
+        ip: input.ip,
+        hostname: input.hostname,
+      }));
     if (!accepted) throw new AppError("captcha_failed", "The captcha was not solved");
   }
   const now = deps.clock.now();

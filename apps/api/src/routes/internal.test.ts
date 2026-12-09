@@ -152,6 +152,15 @@ it.each<{
         },
       }),
   },
+  {
+    name: "a value with a NUL character",
+    fields: { ...message, name: "Kari\u0000Nordmann" },
+    status: 422,
+    check: async (response) =>
+      expect(await response.json()).toMatchObject({
+        error: { details: { issues: [{ field: "name", reason: "invalid" }] } },
+      }),
+  },
   { name: "a visitor's third message in 10 minutes", fields: message, earlier: 2, status: 429 },
   {
     name: "a third message in 10 minutes from visitors without a valid address",

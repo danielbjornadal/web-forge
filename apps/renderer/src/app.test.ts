@@ -539,7 +539,14 @@ const renderedAgo = (seconds: number, sectionId = "home-contact", siteId = "clai
     new Date(Date.parse("2026-11-26T12:00:00Z") - seconds * 1000),
   );
 
-const post = (host: string, path: string, body: string, json: boolean, peer: string) =>
+const post = (
+  host: string,
+  path: string,
+  body: string,
+  json: boolean,
+  peer: string,
+  headers: Record<string, string> = {},
+) =>
   app.request(
     `http://${host}${path}`,
     {
@@ -549,6 +556,7 @@ const post = (host: string, path: string, body: string, json: boolean, peer: str
         "content-type": json ? "application/json" : "application/x-www-form-urlencoded",
         ...(json && { accept: "application/json" }),
         "x-real-ip": "203.0.113.7",
+        ...headers,
       },
       body,
     },
@@ -566,6 +574,7 @@ it.each<{
   json?: boolean;
   /** The connection's peer; by default a proxy inside the trusted ranges. */
   peer?: string;
+  headers?: Record<string, string>;
   status: number;
   forwarded: boolean;
   check?: Check;
@@ -629,6 +638,7 @@ it.each<{
         sectionId: "home-contact",
         pagePath: "/",
         fields: message,
+        hostname: "bakeri.no",
         ip: "203.0.113.7",
       });
     },
@@ -670,6 +680,34 @@ it.each<{
     forwarded: false,
   },
   {
+    name: "a post from the site's own page with its Origin",
+    headers: { origin: "http://bakeri.no", "sec-fetch-site": "same-origin" },
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    status: 303,
+    forwarded: true,
+  },
+  {
+    name: "a post another site's page sent with 403",
+    headers: { "sec-fetch-site": "cross-site" },
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    status: 403,
+    forwarded: false,
+  },
+  {
+    name: "a post from a sibling site under the sites domain with 403",
+    headers: { origin: "https://other.sites.test", "sec-fetch-site": "same-site" },
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    status: 403,
+    forwarded: false,
+  },
+  {
+    name: "a post whose Origin names another host with 403",
+    headers: { origin: "https://evil.example" },
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    status: 403,
+    forwarded: false,
+  },
+  {
     name: "a post of the site script with JSON",
     body: () => JSON.stringify({ ...message, _ts: renderedAgo(60) }),
     json: true,
@@ -678,10 +716,17 @@ it.each<{
     check: async (r) => expect(await r.json()).toMatchObject({ ok: true }),
   },
 ])("answers $name", async (row) => {
-  const { host = "bakeri.no", path, body, json = false, peer = "10.0.0.5" } = row;
+  const { host = "bakeri.no", path, body, json = false, peer = "10.0.0.5", headers } = row;
   const { status, forwarded, check } = row;
   const before = submissions.length;
-  const response = await post(host, path ?? "/_forge/forms/home-contact", body(), json, peer);
+  const response = await post(
+    host,
+    path ?? "/_forge/forms/home-contact",
+    body(),
+    json,
+    peer,
+    headers,
+  );
   expect(response.status).toBe(status);
   expect(submissions.length).toBe(before + (forwarded ? 1 : 0));
   await check?.(response, "");
@@ -707,6 +752,7 @@ it.each<{
   host?: string;
   path?: string;
   body?: () => string;
+  headers?: Record<string, string>;
   status: number;
   forwarded: boolean;
   check?: Check;
@@ -721,7 +767,7 @@ it.each<{
       expect(bookingCalls.at(-1)).toMatchObject({
         siteId: "claimed",
         path: "snapshots/claimed-snapshot/bookings/home-booking",
-        body: { pagePath: "/", fields: booking, ip: "203.0.113.7" },
+        body: { pagePath: "/", fields: booking, hostname: "bakeri.no", ip: "203.0.113.7" },
       });
     },
   },
@@ -747,6 +793,13 @@ it.each<{
     forwarded: false,
   },
   {
+    name: "a booking another site's page sent with 403",
+    headers: { "sec-fetch-site": "cross-site" },
+    body: () => form({ ...booking, _ts: renderedAgo(60, "home-booking") }),
+    status: 403,
+    forwarded: false,
+  },
+  {
     name: "a section that is not a booking with 404",
     path: "/_forge/booking/home-contact",
     body: () => form({ ...booking, _ts: renderedAgo(60, "home-contact") }),
@@ -766,7 +819,7 @@ it.each<{
   const response =
     method === "GET"
       ? await request(host, path)
-      : await post(host, path, row.body?.() ?? "", false, "10.0.0.5");
+      : await post(host, path, row.body?.() ?? "", false, "10.0.0.5", row.headers);
   expect(response.status).toBe(row.status);
   expect(bookingCalls.length).toBe(before + (row.forwarded ? 1 : 0));
   await row.check?.(response, "");

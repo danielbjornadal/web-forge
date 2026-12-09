@@ -2,9 +2,15 @@ import { createMiddleware } from "hono/factory";
 import type { AppEnv } from "../env";
 import type { Logger } from "../logger";
 
-/** Claim and invite tokens open what they name, so logs carry them redacted. */
-const loggedPath = (path: string) =>
-  path.replace(/^\/v1\/(claims|invites)\/[^/]+/, "/v1/$1/<token>");
+/**
+ * Claim and invite tokens and the ids of shared screenshots open what they name, so logs
+ * carry them redacted: in the Studio's addresses of older links and in the API's.
+ */
+export const loggedPath = (path: string) =>
+  path
+    .replace(/^\/(claim|invite)\/[^/]+/, "/$1/<token>")
+    .replace(/^\/v1\/(claims|invites)\/[^/]+/, "/v1/$1/<token>")
+    .replace(/^\/v1\/screenshots\/[^/]+/, "/v1/screenshots/<id>");
 
 /**
  * Gives each request a child logger with its request id (set by hono's

@@ -77,6 +77,24 @@ export async function readBody(request: Request): Promise<Body> {
   return { ok: true, values };
 }
 
+/**
+ * Whether the browser says a post was sent from a page other than the site's own: from
+ * another site, also a sibling under the sites domain, which counts as same-site, or from
+ * an opaque origin. Clients that send neither header pass; the signed time stamp, the
+ * honeypot and the rate limits apply to them.
+ */
+export function crossOriginPost(c: Ctx, host: string): boolean {
+  const fetchSite = c.req.header("sec-fetch-site");
+  if (fetchSite !== undefined && fetchSite !== "same-origin" && fetchSite !== "none") return true;
+  const origin = c.req.header("origin");
+  if (origin === undefined) return false;
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    return true;
+  }
+}
+
 function peerAddress(c: Ctx): string | undefined {
   try {
     const address = getConnInfo(c).remote.address;
@@ -108,6 +126,8 @@ export async function receiveFormPost(
   input: {
     siteId: string;
     snapshotId: string;
+    /** The hostname the post was sent to. */
+    hostname: string;
     /** The published document, translated when the form was shown in a further language. */
     document: SiteDocument;
     /** The further language the form was shown in; absent for the main language. */
@@ -168,6 +188,7 @@ export async function receiveFormPost(
     sectionId,
     pagePath,
     fields,
+    hostname: input.hostname,
     ...(ip && { ip }),
     ...(userAgent && { userAgent }),
     ...(turnstileToken && { turnstileToken }),

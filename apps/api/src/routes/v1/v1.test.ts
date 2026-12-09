@@ -73,7 +73,7 @@ it.each([
   expect(response.status).toBe(status);
   if (status === 201) {
     expect(await response.json()).toMatchObject({
-      url: expect.stringContaining("/claim/"),
+      url: expect.stringContaining("/claim#"),
       claimLink: { email: "owner@example.com", status: "active" },
     });
   }

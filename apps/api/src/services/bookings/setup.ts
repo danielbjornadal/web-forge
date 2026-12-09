@@ -260,6 +260,7 @@ export async function updateService(
 /** Refuses to delete what upcoming bookings still hold; deactivating keeps it off the site. */
 async function refuseUpcoming(
   tx: DbOrTx,
+  siteId: string,
   column: typeof bookings.serviceId | typeof bookings.employeeId,
   id: string,
   now: Date,
@@ -268,7 +269,12 @@ async function refuseUpcoming(
     .select({ n: count() })
     .from(bookings)
     .where(
-      and(eq(column, id), inArray(bookings.status, [...busyStatuses]), gt(bookings.startsAt, now)),
+      and(
+        eq(bookings.siteId, siteId),
+        eq(column, id),
+        inArray(bookings.status, [...busyStatuses]),
+        gt(bookings.startsAt, now),
+      ),
     );
   if ((row?.n ?? 0) > 0)
     throw new AppError("conflict", "Upcoming bookings use it; deactivate it instead", {
@@ -286,7 +292,7 @@ export async function deleteService(
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(serviceId)) throw serviceNotFound();
   await deps.db.transaction(async (tx) => {
-    await refuseUpcoming(tx, bookings.serviceId, serviceId, deps.clock.now());
+    await refuseUpcoming(tx, site.id, bookings.serviceId, serviceId, deps.clock.now());
     const [row] = await tx
       .delete(bookingServices)
       .where(and(eq(bookingServices.id, serviceId), eq(bookingServices.siteId, site.id)))
@@ -422,7 +428,7 @@ export async function deleteEmployee(
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(employeeId)) throw employeeNotFound();
   await deps.db.transaction(async (tx) => {
-    await refuseUpcoming(tx, bookings.employeeId, employeeId, deps.clock.now());
+    await refuseUpcoming(tx, site.id, bookings.employeeId, employeeId, deps.clock.now());
     const [row] = await tx
       .delete(bookingEmployees)
       .where(and(eq(bookingEmployees.id, employeeId), eq(bookingEmployees.siteId, site.id)))

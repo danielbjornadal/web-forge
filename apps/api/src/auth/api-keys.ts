@@ -4,7 +4,14 @@ import { AppError } from "../errors";
 import { recordAudit } from "../services/audit";
 import { type DbOrTx, isUuid } from "../services/db";
 import { base32 } from "../services/ids";
-import { type Actor, scopes as knownScopes, type Principal, type Scope } from "./principal";
+import { revokeLinksCreatedBy } from "../services/members";
+import {
+  type Actor,
+  actorLabel,
+  scopes as knownScopes,
+  type Principal,
+  type Scope,
+} from "./principal";
 
 const keyPattern = /^fk_([a-z2-7]{8})_([a-z2-7]{52})$/;
 
@@ -173,12 +180,17 @@ export async function revokeApiKey(db: DbOrTx, actor: Actor, id: string): Promis
       if (!existing) throw new AppError("not_found", "API key not found");
       return apiKeyView(existing);
     }
+    const revoked = await revokeLinksCreatedBy(
+      tx,
+      actorLabel(principalOf(row)),
+      row.revokedAt ?? new Date(),
+    );
     await recordAudit(tx, {
       actor,
       workspaceId: row.workspaceId,
       siteId: row.siteId,
       action: "api_key.revoke",
-      details: { keyId: row.id },
+      details: { keyId: row.id, revoked },
     });
     return apiKeyView(row);
   });

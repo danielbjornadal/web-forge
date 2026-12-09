@@ -67,7 +67,9 @@ function Shell() {
       <Suspense fallback={<Spinner label={t.common.loading} className="m-8" />}>
         <Routes>
           <Route path="/sign-in" element={<SignInScreen />} />
+          <Route path="/claim" element={<ClaimScreen />} />
           <Route path="/claim/:token" element={<ClaimScreen />} />
+          <Route path="/invite" element={<InviteScreen />} />
           <Route path="/invite/:token" element={<InviteScreen />} />
           <Route
             path="/"

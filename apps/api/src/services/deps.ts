@@ -74,7 +74,7 @@ export type ServiceDeps = {
   templates: TemplateRegistry;
   sites: SiteAddressSettings;
   preview: { signingSecret: string; baseUrl: string };
-  /** The Studio, where claim links lead: `<url>/claim/<token>`. */
+  /** The Studio, where claim and invite links lead: `<url>/claim#<token>`, `<url>/invite#<token>`. */
   studio: { url: string };
   media: MediaSettings;
   /** The custom-section sandbox and the cache of its renders. */

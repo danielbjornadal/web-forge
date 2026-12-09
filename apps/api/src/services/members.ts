@@ -1,6 +1,7 @@
 import {
   and,
   asc,
+  claimLinks,
   eq,
   gt,
   isNull,
@@ -236,7 +237,7 @@ export async function createInvite(
         action: "invite.create",
         details: { inviteId: row.id, roles: row.roles, revoked: revoked.length },
       });
-      return { url: `${deps.studio.url}/invite/${token}`, expiresAt: row.expiresAt.toISOString() };
+      return { url: `${deps.studio.url}/invite#${token}`, expiresAt: row.expiresAt.toISOString() };
     });
 
   try {
@@ -307,9 +308,12 @@ export const updateMemberInputSchema = z.strictObject({ roles: rolesSchema });
 
 export type UpdateMemberInput = z.input<typeof updateMemberInputSchema>;
 
-/** Replaces the member's roles. */
+/**
+ * Replaces the member's roles. A member who is no longer an owner stops the unused claim
+ * links and open invitations they created on the site, as they could no longer create them.
+ */
 export async function updateMemberRoles(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "clock">,
   principal: Principal,
   siteId: string,
   userId: string,
@@ -327,12 +331,21 @@ export async function updateMemberRoles(
         .update(siteMembers)
         .set({ roles })
         .where(and(eq(siteMembers.siteId, site.id), eq(siteMembers.userId, userId)));
+      const revoked =
+        member.roles.includes("owner") && !roles.includes("owner")
+          ? await revokeLinksCreatedBy(
+              tx,
+              actorLabel({ kind: "user", userId, email: member.email, isPlatformAdmin: false }),
+              deps.clock.now(),
+              site.id,
+            )
+          : undefined;
       await recordAudit(tx, {
         actor: principal,
         workspaceId: site.workspaceId,
         siteId: site.id,
         action: "member.update_roles",
-        details: { userId, from: member.roles, to: roles },
+        details: { userId, from: member.roles, to: roles, ...(revoked && { revoked }) },
       });
     }
     return {
@@ -345,8 +358,48 @@ export async function updateMemberRoles(
   });
 }
 
+/**
+ * Revokes the unused, unexpired claim links and open invitations that `creator` (an
+ * `actorLabel`) created, of one site or, without `siteId`, of every site. A link outlives
+ * neither the member who handed it out nor the API key that made it.
+ */
+export async function revokeLinksCreatedBy(
+  tx: DbOrTx,
+  creator: string,
+  now: Date,
+  siteId?: string,
+): Promise<{ claimLinks: number; invites: number }> {
+  const revokedLinks = await tx
+    .update(claimLinks)
+    .set({ revokedAt: now })
+    .where(
+      and(
+        eq(claimLinks.createdBy, creator),
+        siteId === undefined ? undefined : eq(claimLinks.siteId, siteId),
+        isNull(claimLinks.usedAt),
+        isNull(claimLinks.revokedAt),
+        gt(claimLinks.expiresAt, now),
+      ),
+    )
+    .returning({ id: claimLinks.id });
+  const revokedInvites = await tx
+    .update(siteInvites)
+    .set({ revokedAt: now })
+    .where(
+      and(
+        eq(siteInvites.createdBy, creator),
+        siteId === undefined ? undefined : eq(siteInvites.siteId, siteId),
+        isNull(siteInvites.acceptedAt),
+        isNull(siteInvites.revokedAt),
+        gt(siteInvites.expiresAt, now),
+      ),
+    )
+    .returning({ id: siteInvites.id });
+  return { claimLinks: revokedLinks.length, invites: revokedInvites.length };
+}
+
 export async function removeMember(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "clock">,
   principal: Principal,
   siteId: string,
   userId: string,
@@ -359,12 +412,18 @@ export async function removeMember(
     await tx
       .delete(siteMembers)
       .where(and(eq(siteMembers.siteId, site.id), eq(siteMembers.userId, userId)));
+    const revoked = await revokeLinksCreatedBy(
+      tx,
+      actorLabel({ kind: "user", userId, email: member.email, isPlatformAdmin: false }),
+      deps.clock.now(),
+      site.id,
+    );
     await recordAudit(tx, {
       actor: principal,
       workspaceId: site.workspaceId,
       siteId: site.id,
       action: "member.remove",
-      details: { userId, roles: member.roles },
+      details: { userId, roles: member.roles, revoked },
     });
   });
 }

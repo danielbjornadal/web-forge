@@ -130,6 +130,11 @@ it.each<{
     expected: "invalid_submission",
   },
   {
+    name: "a name with a NUL character",
+    fields: { name: "Kari\u0000Nordmann" },
+    expected: "invalid_submission",
+  },
+  {
     name: "a booking while booking is switched off",
     arrange: async () => {
       await db
