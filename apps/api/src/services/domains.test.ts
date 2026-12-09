@@ -202,6 +202,12 @@ it.each<
   [
     "a workspace:admin key, unclaimed site",
     async () => keyPrincipal(workspaceId, ["workspace:admin"]),
+    "ok",
+    { claimed: false },
+  ],
+  [
+    "an owner, unclaimed site",
+    async (s) => s.owner,
     "forbidden:site_not_claimed",
     { claimed: false },
   ],

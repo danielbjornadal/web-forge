@@ -547,11 +547,12 @@ export type AddDomainInput = z.input<typeof addDomainInputSchema>;
 type AuthorizedSite = Awaited<ReturnType<typeof authorizeSite>>;
 
 /**
- * Adds a domain to a claimed site (any site for a platform admin). The sites domain or a
- * name under it becomes an `external` domain, a hostname in one of the forge's own zones
- * a `zone` domain, any other a `custom` one: it is first reserved as a pending row, then
- * created at Cloudflare, and the answer lists the DNS records to create, the domain's
- * ownership record among them.
+ * Adds a domain to a claimed site; a platform admin, and an API key with `workspace:admin`
+ * (which `manage_members` requires of a key), add one to any site of theirs. The sites
+ * domain or a name under it becomes an `external` domain, a hostname in one of the
+ * forge's own zones a `zone` domain, any other a `custom` one: it is first reserved as a
+ * pending row, then created at Cloudflare, and the answer lists the DNS records to
+ * create, the domain's ownership record among them.
  */
 export async function addDomain(
   deps: Pick<ServiceDeps, "db" | "domains" | "sites" | "clock" | "logger">,
@@ -561,7 +562,7 @@ export async function addDomain(
 ): Promise<DomainView> {
   const data = addDomainInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
-  if (site.status !== "claimed" && !isPlatformAdmin(principal))
+  if (site.status !== "claimed" && !isPlatformAdmin(principal) && principal.kind !== "api_key")
     throw new AppError("forbidden", "Custom domains can be added once the site is claimed", {
       reason: "site_not_claimed",
     });

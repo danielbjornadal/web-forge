@@ -31,7 +31,7 @@ const answer = (domain: DomainView) => ({
 });
 
 const managing =
-  "Needs the workspace:admin scope; an API key adds and changes `custom` domains of claimed sites only.";
+  "Needs the workspace:admin scope; an API key adds and changes `custom` domains only.";
 
 export function registerDomainTools(server: McpServer, ctx: ToolContext) {
   const { deps, principal } = ctx;
@@ -66,7 +66,7 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext) {
     "forge_add_domain",
     {
       title: "Add a domain",
-      description: `Puts the site on a hostname of the business's own, such as www.bakeri.no, once the owner has claimed the site. The answer is the pending domain with the DNS records to create where the hostname's DNS is managed (a CNAME that sends visitors to the site and a TXT record that proves ownership) and next.steps; follow them, then call forge_check_domain. Prefer the www. address: a CNAME record at a bare domain (bakeri.no) works only with DNS providers that offer CNAME flattening or ALIAS records, and the owner can forward the bare domain to the www. address there. ${managing}`,
+      description: `Puts the site on a hostname of the business's own, such as www.bakeri.no, before or after the owner has claimed the site. The answer is the pending domain with the DNS records to create where the hostname's DNS is managed (a CNAME that sends visitors to the site and a TXT record that proves ownership) and next.steps; follow them, then call forge_check_domain. Prefer the www. address: a CNAME record at a bare domain (bakeri.no) works only with DNS providers that offer CNAME flattening or ALIAS records, and the owner can forward the bare domain to the www. address there. ${managing}`,
       input: z.strictObject({
         siteId,
         hostname: addDomainInputSchema.shape.hostname.describe(

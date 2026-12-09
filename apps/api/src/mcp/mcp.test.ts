@@ -1,4 +1,4 @@
-import { createDb, eq, sites } from "@forge/db";
+import { createDb } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { pino } from "pino";
@@ -149,7 +149,7 @@ it("answers a custom section that does not compile with the sandbox's diagnostic
   await client.close();
 });
 
-it("adds a domain of a claimed site and guides it from DNS records to primary", async () => {
+it("adds a domain and guides it from DNS records to primary", async () => {
   const cloudflare = fakeCloudflare();
   const txt = new Map<string, string[][]>();
   const client = await connect(
@@ -164,7 +164,6 @@ it("adds a domain of a claimed site and guides it from DNS records to primary", 
     }),
   );
   const created = await call<Created>(client, "forge_create_site", { name: "Rana Ent" });
-  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, created.site.id));
 
   type Answer = {
     domain: {

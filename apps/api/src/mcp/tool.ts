@@ -120,8 +120,6 @@ const hints: Partial<Record<string, string>> = {
 
 /** Hints for refusals whose code is shared, by `<code>:<details.reason>`. */
 const reasonHints: Partial<Record<string, string>> = {
-  "forbidden:site_not_claimed":
-    "Own domains are added once the owner has claimed the site. Create a claim link with forge_create_claim_link and give it to the owner; after the claim, add the domain again.",
   "forbidden:managed_zone_admin_only":
     "The hostname lies in Web Forge's own Cloudflare zones, which only a platform admin changes in the Studio. Ask the Web Forge operator; retrying will not help.",
   "conflict:hostname_taken":
