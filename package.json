@@ -20,8 +20,8 @@
     "db:seed": "npm run seed -w @forge/db"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
-    "@types/node": "^24.19.4",
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^24.19.5",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
