@@ -120,7 +120,7 @@ jobs:
         if: steps.sarif.outcome == 'success'
         # Code scanning needs a public repository or GitHub Advanced Security.
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/trivy.sarif
           category: trivy-${{ matrix.app }}
