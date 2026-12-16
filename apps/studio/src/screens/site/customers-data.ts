@@ -1,18 +1,29 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "../../api/endpoints";
+import type { CustomerDetailsInput } from "../../api/types";
 
 export const CUSTOMERS_PAGE_SIZE = 25;
 
 /** Every query of a site's customers: the pages of the list, searches and customer cards. */
 const customersKey = (siteId: string) => ["customers", siteId] as const;
 
-export function useCustomers(siteId: string, q: string, page: number) {
+/** Customers holding a field key, and with `value`, holding it with that value. */
+export type FieldFilter = { key: string; value?: string };
+
+export function useCustomers(
+  siteId: string,
+  q: string,
+  page: number,
+  fieldFilter: FieldFilter | null = null,
+) {
   return useQuery({
-    queryKey: [...customersKey(siteId), "list", q, page],
+    queryKey: [...customersKey(siteId), "list", q, page, fieldFilter],
     queryFn: () =>
       api.listCustomers(siteId, {
         ...(q.trim() && { q: q.trim() }),
+        ...(fieldFilter && { field: fieldFilter.key }),
+        ...(fieldFilter?.value && { fieldValue: fieldFilter.value }),
         limit: CUSTOMERS_PAGE_SIZE,
         offset: page * CUSTOMERS_PAGE_SIZE,
       }),
@@ -40,7 +51,15 @@ export function useCustomerTags(siteId: string) {
   });
 }
 
-type Details = { name?: string; email?: string | null; phone?: string | null; tags?: string[] };
+/** The site's field keys with their values, most used first; refreshed like the tags. */
+export function useCustomerFields(siteId: string) {
+  return useQuery({
+    queryKey: [...customersKey(siteId), "fields"],
+    queryFn: () => api.listCustomerFields(siteId),
+    select: (fields) => fields.map((f) => ({ key: f.key, values: f.values.map((v) => v.value) })),
+    retry: false,
+  });
+}
 
 /** Changing customers and their notes; each refreshes the list and the card. */
 export function useCustomerActions(siteId: string) {
@@ -53,8 +72,9 @@ export function useCustomerActions(siteId: string) {
       return value;
     };
     return {
-      create: (details: Details & { name: string }) => after(api.createCustomer(siteId, details)),
-      update: (customerId: string, details: Details) =>
+      create: (details: CustomerDetailsInput & { name: string }) =>
+        after(api.createCustomer(siteId, details)),
+      update: (customerId: string, details: CustomerDetailsInput) =>
         after(api.updateCustomer(siteId, customerId, details)),
       remove: async (customerId: string) => {
         await api.deleteCustomer(siteId, customerId);

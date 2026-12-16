@@ -13,6 +13,8 @@ import type {
   ClaimLinkInput,
   CollectionView,
   CustomerDetails,
+  CustomerDetailsInput,
+  CustomerFieldUse,
   CustomerNote,
   CustomerSummary,
   CustomerTag,
@@ -411,26 +413,30 @@ export const api = {
 
   listCustomers: (
     siteId: string,
-    query: { q?: string; tag?: string; limit?: number; offset?: number } = {},
+    query: {
+      q?: string;
+      tag?: string;
+      field?: string;
+      fieldValue?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
   ) => request<{ items: CustomerSummary[]; total: number }>(`${site(siteId)}/customers`, { query }),
   customersExportUrl: (siteId: string) => `${site(siteId)}/customers/export`,
   listCustomerTags: (siteId: string) =>
     request<{ tags: CustomerTag[] }>(`${site(siteId)}/customers/tags`).then((r) => r.tags),
+  listCustomerFields: (siteId: string) =>
+    request<{ fields: CustomerFieldUse[] }>(`${site(siteId)}/customers/fields`).then(
+      (r) => r.fields,
+    ),
   getCustomer: (siteId: string, customerId: string) =>
     request<CustomerDetails>(`${site(siteId)}/customers/${enc(customerId)}`),
-  createCustomer: (
-    siteId: string,
-    customer: { name: string; email?: string | null; phone?: string | null; tags?: string[] },
-  ) =>
+  createCustomer: (siteId: string, customer: CustomerDetailsInput & { name: string }) =>
     request<{ customer: CustomerView }>(`${site(siteId)}/customers`, {
       method: "POST",
       body: customer,
     }).then((r) => r.customer),
-  updateCustomer: (
-    siteId: string,
-    customerId: string,
-    customer: { name?: string; email?: string | null; phone?: string | null; tags?: string[] },
-  ) =>
+  updateCustomer: (siteId: string, customerId: string, customer: CustomerDetailsInput) =>
     request<{ customer: CustomerView }>(`${site(siteId)}/customers/${enc(customerId)}`, {
       method: "PATCH",
       body: customer,

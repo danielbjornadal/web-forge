@@ -24,7 +24,14 @@ import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import type { ServiceDeps } from "../deps";
 import { createBooking, listBookings, updateBooking } from "./bookings";
-import { createCustomer, listCustomers, listCustomerTags } from "./customers";
+import {
+  createCustomer,
+  exportCustomers,
+  type ListCustomersQuery,
+  listCustomerFields,
+  listCustomers,
+  listCustomerTags,
+} from "./customers";
 import { purgeCustomers, sendBookingReminders } from "./jobs";
 import {
   createEmployee,
@@ -107,6 +114,7 @@ it.each([
     expected: "forbidden",
   },
   { who: "an editor", principal: () => people.editor, call: "tags", expected: "forbidden" },
+  { who: "an editor", principal: () => people.editor, call: "fields", expected: "forbidden" },
   { who: "an editor", principal: () => people.editor, call: "setup", expected: "allowed" },
   { who: "staff", principal: () => people.staff, call: "setup", expected: "forbidden" },
   {
@@ -120,6 +128,7 @@ it.each([
     bookings: () => listBookings(deps, principal(), ids.site, {}),
     customers: () => listCustomers(deps, principal(), ids.site, {}),
     tags: () => listCustomerTags(deps, principal(), ids.site),
+    fields: () => listCustomerFields(deps, principal(), ids.site),
     setup: () => updateBookingSettings(deps, principal(), ids.site, { reminderHours: 24 }),
   };
   expect(await outcomeOf(calls[call as keyof typeof calls]())).toBe(expected);
@@ -213,6 +222,67 @@ it("lists the site's tags by how many of its customers hold them, ignoring case"
     { tag: "VIP", customers: 2 },
     { tag: "allergi", customers: 1 },
   ]);
+});
+
+const seedFieldCustomers = async () => {
+  await createCustomer(deps, people.staff, ids.site, {
+    name: "Kari",
+    fields: { " Plan Tier ": " Pluss " },
+  });
+  await db.insert(customers).values([
+    { siteId: ids.site, name: "Ola", fields: { "Plan Tier": "Standard" } },
+    { siteId: ids.site, name: "Per", fields: { Referrer: "Pluss", "Plan Tier": "Pluss" } },
+    { siteId: ids.site, name: "Siri", fields: { Referrer: "Pluss" } },
+    { siteId: ids.other, name: "Elsewhere", fields: { "Plan Tier": "Pluss", Secret: "x" } },
+  ]);
+};
+
+it.each<{ query: ListCustomersQuery; expected: string[] }>([
+  { query: { field: "Plan Tier" }, expected: ["Kari", "Ola", "Per"] },
+  { query: { field: "Plan Tier", fieldValue: "Pluss" }, expected: ["Kari", "Per"] },
+  { query: { field: "Referrer", fieldValue: "Standard" }, expected: [] },
+  { query: { q: "standard" }, expected: ["Ola"] },
+])("filters customers by their fields: $query", async ({ query, expected }) => {
+  await seedFieldCustomers();
+  const { items } = await listCustomers(deps, people.staff, ids.site, query);
+  expect(items.map((c) => c.name)).toEqual(expected);
+});
+
+it("refuses fields whose keys differ only by case", async () => {
+  const create = createCustomer(deps, people.staff, ids.site, {
+    name: "Kari",
+    fields: { Plan: "Pluss", plan: "Standard" },
+  });
+  await expect(create).rejects.toThrow(/differs only by case/);
+});
+
+it("lists the site's field keys and values by how many customers hold them", async () => {
+  await seedFieldCustomers();
+
+  expect(await listCustomerFields(deps, people.staff, ids.site)).toEqual([
+    {
+      key: "Plan Tier",
+      customers: 3,
+      values: [
+        { value: "Pluss", customers: 2 },
+        { value: "Standard", customers: 1 },
+      ],
+    },
+    { key: "Referrer", customers: 2, values: [{ value: "Pluss", customers: 2 }] },
+  ]);
+});
+
+it("exports a column per field key, escaping keys a spreadsheet would run", async () => {
+  await db.insert(customers).values([
+    { siteId: ids.site, name: "Kari", fields: { "Plan Tier": "Pluss" } },
+    { siteId: ids.site, name: "Ola", fields: { "=cmd": "x", constructor: "y" } },
+  ]);
+
+  const [header, kari, ola] = (await exportCustomers(deps, people.staff, ids.site)).split("\r\n");
+
+  expect(header?.split(",").slice(-3)).toEqual([`"'=cmd"`, `"constructor"`, `"Plan Tier"`]);
+  expect(kari?.split(",").slice(-3)).toEqual(["", "", `"Pluss"`]);
+  expect(ola?.split(",").slice(-3)).toEqual([`"x"`, `"y"`, ""]);
 });
 
 it.each([

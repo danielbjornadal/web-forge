@@ -348,6 +348,8 @@ export type DaySlots = { date: string; slots: { startsAt: string; employeeIds: s
 
 export type CustomerView = BookingContact & {
   tags: string[];
+  /** Free key/value details, by key. */
+  fields: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 };
@@ -356,6 +358,21 @@ export type CustomerSummary = CustomerView & { bookings: number; lastBookingAt: 
 
 /** A tag of the site's customers, with how many customers hold it. */
 export type CustomerTag = { tag: string; customers: number };
+
+/** A field key of the site's customers with its most used values, each with how many hold it. */
+export type CustomerFieldUse = {
+  key: string;
+  customers: number;
+  values: { value: string; customers: number }[];
+};
+
+export type CustomerDetailsInput = {
+  name?: string;
+  email?: string | null;
+  phone?: string | null;
+  tags?: string[];
+  fields?: Record<string, string>;
+};
 
 export type CustomerNote = {
   id: string;

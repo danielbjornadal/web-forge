@@ -37,6 +37,8 @@ export type CustomerView = {
   email: string | null;
   phone: string | null;
   tags: string[];
+  /** Free key/value details, by key. */
+  fields: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 };
@@ -67,6 +69,7 @@ function customerView(row: Customer): CustomerView {
     email: row.email,
     phone: row.phone,
     tags: row.tags,
+    fields: Object.fromEntries(Object.entries(row.fields).sort(([a], [b]) => byText(a, b))),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -99,6 +102,39 @@ const tagsSchema = z
     });
   });
 
+const MAX_FIELDS = 30;
+const FIELD_KEY_LENGTH = 40;
+const FIELD_VALUE_LENGTH = 200;
+
+/** Ignoring case first, so `plan` and `Plan` sit together. */
+function byText(a: string, b: string): number {
+  const lower = a.toLocaleLowerCase().localeCompare(b.toLocaleLowerCase());
+  return lower || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+/** Free key/value details with trimmed keys and values, no two keys differing only by case. */
+const fieldsSchema = z.record(z.string(), z.string()).transform((input, ctx) => {
+  const entries: [string, string][] = [];
+  const seen = new Set<string>();
+  for (const [rawKey, rawValue] of Object.entries(input)) {
+    const key = rawKey.trim();
+    const value = rawValue.trim();
+    const issue = (message: string) => ctx.addIssue({ code: "custom", path: [rawKey], message });
+    if (!key || key.length > FIELD_KEY_LENGTH)
+      issue(`A key has 1 to ${FIELD_KEY_LENGTH} characters`);
+    else if (!value || value.length > FIELD_VALUE_LENGTH)
+      issue(`A value has 1 to ${FIELD_VALUE_LENGTH} characters`);
+    else if (seen.has(key.toLocaleLowerCase())) issue("Another key differs only by case");
+    else {
+      seen.add(key.toLocaleLowerCase());
+      entries.push([key, value]);
+    }
+  }
+  if (seen.size > MAX_FIELDS)
+    ctx.addIssue({ code: "custom", path: [], message: `At most ${MAX_FIELDS} fields` });
+  return Object.fromEntries(entries);
+});
+
 const contactFields = {
   name: z.string().trim().min(1).max(200),
   email: z.email().max(320).nullable().optional(),
@@ -108,6 +144,8 @@ const contactFields = {
 export const customerInputSchema = z.strictObject({
   ...contactFields,
   tags: tagsSchema.optional(),
+  /** Replaces every field of the customer. */
+  fields: fieldsSchema.optional(),
 });
 
 export type CustomerInput = z.input<typeof customerInputSchema>;
@@ -156,18 +194,28 @@ export async function customerForBooking(
   return row;
 }
 
-export const listCustomersQuerySchema = z.strictObject({
-  q: z.string().trim().max(200).optional(),
-  tag: z.string().trim().max(40).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
-});
+export const listCustomersQuerySchema = z
+  .strictObject({
+    q: z.string().trim().max(200).optional(),
+    tag: z.string().trim().max(40).optional(),
+    /** Customers holding this key; with `fieldValue`, holding it with that value. */
+    field: z.string().trim().min(1).max(FIELD_KEY_LENGTH).optional(),
+    fieldValue: z.string().trim().min(1).max(FIELD_VALUE_LENGTH).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .refine((query) => query.fieldValue === undefined || query.field !== undefined, {
+    path: ["fieldValue"],
+    message: "fieldValue needs field",
+  });
 
 export type ListCustomersQuery = z.input<typeof listCustomersQuerySchema>;
 
+type CustomerFilter = { q?: string; tag?: string; field?: string; fieldValue?: string };
+
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-function customerFilter(siteId: string, query: { q?: string; tag?: string }): SQL | undefined {
+function customerFilter(siteId: string, query: CustomerFilter): SQL | undefined {
   const pattern = query.q ? likePattern(query.q) : null;
   return and(
     eq(customers.siteId, siteId),
@@ -176,9 +224,15 @@ function customerFilter(siteId: string, query: { q?: string; tag?: string }): SQ
           sql`${customers.name} ilike ${pattern}`,
           sql`${customers.email} ilike ${pattern}`,
           sql`${customers.phone} ilike ${pattern}`,
+          sql`exists (select 1 from jsonb_each_text(${customers.fields}) as f where f.value ilike ${pattern})`,
         )
       : undefined,
     query.tag ? sql`${query.tag} = any(${customers.tags})` : undefined,
+    query.field === undefined
+      ? undefined
+      : query.fieldValue === undefined
+        ? sql`${customers.fields} ? ${query.field}`
+        : sql`${customers.fields} ->> ${query.field} = ${query.fieldValue}`,
   );
 }
 
@@ -235,6 +289,48 @@ export async function listCustomerTags(
     .from(tagged)
     .groupBy(tagged.tag)
     .orderBy(desc(count()), asc(sql`lower(${tagged.tag})`), asc(tagged.tag));
+}
+
+/** The most values listed per key. */
+const FIELD_VALUES_LISTED = 50;
+
+export type CustomerFieldUse = {
+  key: string;
+  customers: number;
+  values: { value: string; customers: number }[];
+};
+
+/**
+ * The keys of the site's customers with how many hold each, most used first, and per key
+ * its most used values with how many customers hold each.
+ */
+export async function listCustomerFields(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<CustomerFieldUse[]> {
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  const rows = await deps.db.execute<{ key: string; value: string; n: number; total: number }>(sql`
+    select key, value, n, total from (
+      select f.key, f.value, count(*)::int as n,
+        (sum(count(*)) over (partition by f.key))::int as total,
+        row_number() over (partition by f.key order by count(*) desc, lower(f.value), f.value) as value_rank
+      from ${customers} cross join lateral jsonb_each_text(${customers.fields}) as f
+      where ${customers.siteId} = ${site.id}
+      group by f.key, f.value
+    ) as used
+    where value_rank <= ${FIELD_VALUES_LISTED}
+    order by n desc, lower(value), value`);
+  const byKey = new Map<string, CustomerFieldUse>();
+  for (const row of rows) {
+    let use = byKey.get(row.key);
+    if (!use) {
+      use = { key: row.key, customers: row.total, values: [] };
+      byKey.set(row.key, use);
+    }
+    use.values.push({ value: row.value, customers: row.n });
+  }
+  return [...byKey.values()].sort((a, b) => b.customers - a.customers || byText(a.key, b.key));
 }
 
 async function findCustomer(db: DbOrTx, siteId: string, customerId: string): Promise<Customer> {
@@ -597,7 +693,17 @@ export async function exportCustomers(
     action: "customer.export",
     details: { customers: rows.length },
   });
-  const header = ["name", "email", "phone", "tags", "created_at", "bookings", "last_booking_at"];
+  const keys = [...new Set(rows.flatMap((r) => Object.keys(r.customer.fields)))].sort(byText);
+  const header = [
+    "name",
+    "email",
+    "phone",
+    "tags",
+    "created_at",
+    "bookings",
+    "last_booking_at",
+    ...keys,
+  ].map(csvField);
   const lines = rows.map((r) =>
     [
       r.customer.name,
@@ -607,6 +713,9 @@ export async function exportCustomers(
       r.customer.createdAt.toISOString(),
       r.bookings,
       r.lastBookingAt?.toISOString() ?? null,
+      ...keys.map((key) =>
+        Object.hasOwn(r.customer.fields, key) ? (r.customer.fields[key] ?? null) : null,
+      ),
     ]
       .map(csvField)
       .join(","),

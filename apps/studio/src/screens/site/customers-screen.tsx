@@ -9,7 +9,8 @@ import { formatCalendarDate, formatDateTime, formatTimeRange } from "../../i18n/
 import { Button } from "../../ui/button";
 import { cx } from "../../ui/cx";
 import { Dialog } from "../../ui/dialog";
-import { FieldShell, Input, Textarea, useFieldId } from "../../ui/field";
+import { FieldShell, Input, Select, Textarea, useFieldId } from "../../ui/field";
+import { fieldRows, KeyValueInput, rowsToFields } from "../../ui/key-value-input";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { addTags, TagInput } from "../../ui/tag-input";
 import { useToast } from "../../ui/toast";
@@ -17,8 +18,10 @@ import { bookingFailure, NewBookingDialog, statusTone } from "./booking-dialogs"
 import { useBookingSetup } from "./bookings-data";
 import {
   CUSTOMERS_PAGE_SIZE,
+  type FieldFilter,
   useCustomer,
   useCustomerActions,
+  useCustomerFields,
   useCustomers,
   useCustomerTags,
 } from "./customers-data";
@@ -26,7 +29,11 @@ import { useSite } from "./data";
 import { mailtoHref } from "./inbox-data";
 import { SiteScreen } from "./site-layout";
 
-/** Name, address, phone and tags of a customer, for a new one or to change one. */
+const sameFields = (a: Record<string, string>, b: Record<string, string>) =>
+  Object.keys(a).length === Object.keys(b).length &&
+  Object.entries(a).every(([key, value]) => b[key] === value);
+
+/** Name, address, phone, tags and custom fields of a customer, for a new one or to change one. */
 function DetailsForm({
   siteId,
   initial,
@@ -34,22 +41,42 @@ function DetailsForm({
   onSubmit,
 }: {
   siteId: string;
-  initial: { name: string; email: string; phone: string; tags: string[] };
+  initial: {
+    name: string;
+    email: string;
+    phone: string;
+    tags: string[];
+    fields: Record<string, string>;
+  };
   submitLabel: string;
   onSubmit: (details: {
     name: string;
     email: string | null;
     phone: string | null;
     tags: string[];
+    fields: Record<string, string>;
   }) => Promise<void>;
 }) {
   const { t } = useI18n();
-  const ids = { name: useFieldId(), email: useFieldId(), phone: useFieldId(), tags: useFieldId() };
-  const [value, setValue] = useState(initial);
+  const ids = {
+    name: useFieldId(),
+    email: useFieldId(),
+    phone: useFieldId(),
+    tags: useFieldId(),
+    fields: useFieldId(),
+  };
+  const { fields: initialFields, ...initialDetails } = initial;
+  const [value, setValue] = useState(initialDetails);
+  const [rows, setRows] = useState(() => fieldRows(initialFields));
   const [saving, setSaving] = useState(false);
   const [pendingTag, setPendingTag] = useState("");
   const knownTags = useCustomerTags(siteId);
-  const dirty = JSON.stringify(value) !== JSON.stringify(initial) || pendingTag.trim() !== "";
+  const knownFields = useCustomerFields(siteId);
+  const { fields, invalid } = rowsToFields(rows, knownFields.data);
+  const dirty =
+    JSON.stringify(value) !== JSON.stringify(initialDetails) ||
+    pendingTag.trim() !== "" ||
+    !sameFields(fields, initialFields);
   return (
     <form
       className="space-y-3"
@@ -62,6 +89,7 @@ function DetailsForm({
             email: value.email.trim() || null,
             phone: value.phone.trim() || null,
             tags: addTags(value.tags, [pendingTag], { known: knownTags.data }),
+            fields,
           });
         } finally {
           setSaving(false);
@@ -109,8 +137,31 @@ function DetailsForm({
           }}
         />
       </FieldShell>
+      <FieldShell
+        id={ids.fields}
+        label={t.customers.fields}
+        error={invalid.length > 0 ? t.customers.fieldsInvalid : undefined}
+      >
+        <KeyValueInput
+          id={ids.fields}
+          rows={rows}
+          onChange={setRows}
+          known={knownFields.data}
+          invalid={invalid}
+          labels={{
+            key: t.customers.fieldKey,
+            value: t.customers.fieldValue,
+            remove: t.customers.removeField,
+            add: t.customers.addField,
+          }}
+        />
+      </FieldShell>
       <div className="flex justify-end">
-        <Button type="submit" variant="primary" disabled={!dirty || !value.name.trim() || saving}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!dirty || !value.name.trim() || invalid.length > 0 || saving}
+        >
           {saving ? t.common.saving : submitLabel}
         </Button>
       </div>
@@ -285,6 +336,57 @@ function Notes({
   );
 }
 
+/** A field key to filter the list by and, once one is chosen, one of its values. */
+function FieldFilterSelects({
+  siteId,
+  value,
+  onChange,
+}: {
+  siteId: string;
+  value: FieldFilter | null;
+  onChange: (filter: FieldFilter | null) => void;
+}) {
+  const { t } = useI18n();
+  const known = useCustomerFields(siteId).data ?? [];
+  if (known.length === 0 && !value) return null;
+  const keys = known.map((k) => k.key);
+  if (value && !keys.includes(value.key)) keys.push(value.key);
+  const values = known.find((k) => k.key === value?.key)?.values ?? [];
+  if (value?.value && !values.includes(value.value)) values.push(value.value);
+  return (
+    <div className="flex gap-2">
+      <Select
+        aria-label={t.customers.filterField}
+        value={value?.key ?? ""}
+        onChange={(e) => onChange(e.target.value ? { key: e.target.value } : null)}
+      >
+        <option value="">{t.customers.allCustomers}</option>
+        {keys.map((key) => (
+          <option key={key} value={key}>
+            {key}
+          </option>
+        ))}
+      </Select>
+      {value && (
+        <Select
+          aria-label={t.customers.filterValue}
+          value={value.value ?? ""}
+          onChange={(e) =>
+            onChange({ key: value.key, ...(e.target.value && { value: e.target.value }) })
+          }
+        >
+          <option value="">{t.customers.anyValue}</option>
+          {values.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </Select>
+      )}
+    </div>
+  );
+}
+
 function CustomerCard({
   siteId,
   details,
@@ -350,6 +452,7 @@ function CustomerCard({
             email: customer.email ?? "",
             phone: customer.phone ?? "",
             tags: customer.tags,
+            fields: customer.fields,
           }}
           submitLabel={t.common.save}
           onSubmit={async (patch) => {
@@ -386,13 +489,14 @@ export function CustomersScreen() {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("customer");
   const [q, setQ] = useState("");
+  const [fieldFilter, setFieldFilter] = useState<FieldFilter | null>(null);
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
   const [booking, setBooking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const site = useSite(siteId);
   const setup = useBookingSetup(siteId);
-  const list = useCustomers(siteId, q, page);
+  const list = useCustomers(siteId, q, page, fieldFilter);
   const card = useCustomer(siteId, selectedId);
   const actions = useCustomerActions(siteId);
   const items = list.data?.items ?? [];
@@ -453,12 +557,22 @@ export function CustomersScreen() {
               setPage(0);
             }}
           />
+          <FieldFilterSelects
+            siteId={siteId}
+            value={fieldFilter}
+            onChange={(filter) => {
+              setFieldFilter(filter);
+              setPage(0);
+            }}
+          />
           {list.isPending ? (
             <Spinner label={t.common.loading} />
           ) : list.isError ? (
             <Notice tone="danger">{t.common.loadFailed}</Notice>
           ) : total === 0 ? (
-            <EmptyState>{q.trim() ? t.customers.noneFound : t.customers.none}</EmptyState>
+            <EmptyState>
+              {q.trim() || fieldFilter ? t.customers.noneFound : t.customers.none}
+            </EmptyState>
           ) : (
             <>
               <Card className="p-0">
@@ -532,7 +646,7 @@ export function CustomersScreen() {
       >
         <DetailsForm
           siteId={siteId}
-          initial={{ name: "", email: "", phone: "", tags: [] }}
+          initial={{ name: "", email: "", phone: "", tags: [], fields: {} }}
           submitLabel={t.customers.create}
           onSubmit={async (details) => {
             try {

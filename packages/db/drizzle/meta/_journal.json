@@ -106,6 +106,13 @@
       "when": 1796762712703,
       "tag": "0014_external_domains",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797424606495,
+      "tag": "0015_customer_fields",
+      "breakpoints": true
     }
   ]
 }

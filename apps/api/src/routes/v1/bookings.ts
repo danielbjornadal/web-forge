@@ -27,6 +27,7 @@ import {
   exportCustomers,
   getCustomer,
   type ListCustomersQuery,
+  listCustomerFields,
   listCustomers,
   listCustomerTags,
   type NoteInput,
@@ -217,6 +218,11 @@ export function bookingRoutes(deps: ServiceDeps) {
     })
     .get(`${site}/customers/tags`, async (c) =>
       c.json({ tags: await listCustomerTags(deps, c.get("principal"), c.req.param("siteId")) }),
+    )
+    .get(`${site}/customers/fields`, async (c) =>
+      c.json({
+        fields: await listCustomerFields(deps, c.get("principal"), c.req.param("siteId")),
+      }),
     )
     .post(`${site}/customers`, async (c) => {
       const customer = await createCustomer(

@@ -619,6 +619,8 @@ export const customers = pgTable(
     email: text("email"),
     phone: text("phone"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    /** Free key/value details staff keep about the customer, such as `Plan Tier: Pluss`. */
+    fields: jsonb("fields").$type<Record<string, string>>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -628,6 +630,7 @@ export const customers = pgTable(
       .on(t.siteId, t.email)
       .where(sql`${t.email} is not null`),
     check("customers_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    check("customers_fields_object", sql`jsonb_typeof(${t.fields}) = 'object'`),
   ],
 );
 
