@@ -22,7 +22,8 @@ import { type ErrorStatus, errorPage } from "./render/errors";
 import { escapeHtml } from "./render/html";
 import { inLanguage, languageOfPath, pageLanguages } from "./render/languages";
 import { notFoundPage, pageHasForm, renderPage } from "./render/page";
-import { type SiteUrls, sitePath } from "./render/urls";
+import { faviconMedia } from "./render/seo";
+import { mediaPath as mediaFilePath, type SiteUrls, sitePath } from "./render/urls";
 import { routePath } from "./routing";
 import type { DocumentSource, HostResolver, LiveContent, LiveOverlay, MediaStore } from "./sources";
 
@@ -386,7 +387,17 @@ export function createApp(deps: AppDeps) {
 
     const siteFile = await serveSiteFile(deps.media, document, path, { published: true });
     if (siteFile) return siteFile;
-    if (path === "/favicon.ico") return c.text("Not found", 404);
+    if (path === "/favicon.ico") {
+      const favicon = faviconMedia(document);
+      if (!favicon) return c.text("Not found", 404);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: mediaFilePath(urls, favicon.id),
+          "Cache-Control": "public, max-age=300",
+        },
+      });
+    }
     if (path === "/robots.txt") {
       const body = noindex
         ? "User-agent: *\nDisallow: /\n"

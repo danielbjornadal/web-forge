@@ -54,15 +54,21 @@ function socialImage(urls: SiteUrls, media: MediaRef) {
   };
 }
 
+/** The media item of the site's favicon, when the document has it and it is an image. */
+export function faviconMedia(document: SiteDocument): MediaRef | undefined {
+  const favicon = document.site.favicon;
+  const media = favicon && document.media.find((m) => m.id === favicon.mediaId);
+  return media?.kind === "image" ? media : undefined;
+}
+
 /**
  * Icon links for the site's favicon, all to its original file: an SVG as it is, any
  * other image with its type and size, and a PNG or JPEG of at least 180 pixels also
  * as the `apple-touch-icon` for home screens.
  */
 function iconLinks(document: SiteDocument, urls: SiteUrls): string[] {
-  const favicon = document.site.favicon;
-  const media = favicon && document.media.find((m) => m.id === favicon.mediaId);
-  if (media?.kind !== "image") return [];
+  const media = faviconMedia(document);
+  if (!media) return [];
   const href = escapeHtml(mediaPath(urls, media.id));
   const type = escapeHtml(media.mime);
   if (media.mime === "image/svg+xml") return [`<link rel="icon" type="${type}" href="${href}">`];

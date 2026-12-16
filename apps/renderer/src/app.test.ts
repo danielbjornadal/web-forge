@@ -41,6 +41,7 @@ const document: SiteDocument = {
   ),
   site: {
     ...seeded.document.site,
+    favicon: { mediaId: "logo-svg" },
     files: [{ path: "/.well-known/example.json", mediaId: "listing-json" }],
   },
   media: [
@@ -500,6 +501,13 @@ it.each<[string, string, string, number, Check?]>([
     },
   ],
   ["a file path the site has no file at", "bakeri.no", "/.well-known/other.json", 404],
+  [
+    "/favicon.ico, sent to the favicon's file",
+    "bakeri.no",
+    "/favicon.ico",
+    302,
+    (r) => expect(r.headers.get("location")).toBe("/_media/logo-svg/original"),
+  ],
   ["a media item the document does not reference", "bakeri.no", "/_media/unknown/original", 404],
   [
     "an SVG",
