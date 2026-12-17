@@ -67,6 +67,9 @@ export const nb: Messages = {
     tagline:
       "Endre tekster, bilder og åpningstider selv. Ingenting blir synlig før du trykker Publiser.",
     google: "Fortsett med Google",
+    with: (provider: string) => `Fortsett med ${provider}`,
+    signIn: "Logg inn",
+    noProviders: "Innlogging er ikke satt opp på denne serveren.",
     failed: "Innloggingen virket ikke. Prøv igjen.",
   },
   handover: {
@@ -74,12 +77,12 @@ export const nb: Messages = {
     claimIntro: (site: string) =>
       `${site} er klart for deg. Ta det over for å redigere og publisere det.`,
     claim: "Ta over nettstedet",
-    signInToClaim: "Logg inn med Google for å ta over nettstedet ditt.",
+    signInToClaim: "Logg inn for å ta over nettstedet ditt.",
     inviteTitle: "Du er invitert",
     inviteIntro: (site: string, role: string) =>
       `Du er invitert til å jobbe med ${site} som ${role.toLowerCase()}.`,
     accept: "Godta invitasjonen",
-    signInToAccept: "Logg inn med Google for å godta invitasjonen.",
+    signInToAccept: "Logg inn for å godta invitasjonen.",
     validUntil: (when: string) => `Lenken virker til ${when}.`,
     expired: "Denne lenken er utløpt. Be om en ny.",
     used: "Denne lenken er allerede brukt.",

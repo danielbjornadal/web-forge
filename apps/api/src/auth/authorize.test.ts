@@ -41,12 +41,13 @@ beforeAll(async () => {
     .insert(users)
     .values(
       ["owner", "editor", "staff", "editorStaff", "outsider"].map((name) => ({
-        googleSub: name,
+        provider: "test",
+        subject: name,
         email: `${name}@example.com`,
       })),
     )
     .returning();
-  const userId = (sub: string) => people.find((u) => u.googleSub === sub)?.id ?? "";
+  const userId = (sub: string) => people.find((u) => u.subject === sub)?.id ?? "";
   ids.owner = userId("owner");
   ids.editor = userId("editor");
   ids.staff = userId("staff");

@@ -100,7 +100,10 @@ const outcomeOf = (promise: Promise<unknown>) => promise.then(() => "ok", codeOf
 
 async function seedPerson(): Promise<string> {
   const email = `person-${++userCount}@example.com`;
-  const [user] = await db.insert(users).values({ googleSub: email, email }).returning();
+  const [user] = await db
+    .insert(users)
+    .values({ provider: "test", subject: email, email })
+    .returning();
   if (!user) throw new Error("No user");
   return user.id;
 }

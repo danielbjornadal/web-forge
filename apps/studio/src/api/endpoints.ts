@@ -1,6 +1,7 @@
 import type { FieldsDescriptor, MediaKind, SiteSettings } from "@forge/schema";
 import { request, upload } from "./client";
 import type {
+  AuthProvider,
   BookingBlock,
   BookingEmployeeView,
   BookingServiceView,
@@ -54,6 +55,7 @@ export const api = {
   me: (options: { allowUnauthorized?: boolean } = {}) =>
     request<Me>("/v1/me", { allowUnauthorized: options.allowUnauthorized }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  authProviders: () => request<{ providers: AuthProvider[] }>("/auth/providers"),
 
   getClaim: (token: string) => request<Claim>(`/v1/claims/${enc(token)}`),
   redeemClaim: (token: string) =>

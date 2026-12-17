@@ -69,7 +69,7 @@ export function testApiConfig(vars: Record<string, string> = {}) {
   });
 }
 
-/** Sign-in settings for tests: sessions without Google, unless a test passes its own. */
+/** Sign-in settings for tests: sessions without providers, unless a test passes its own. */
 export function testAuth(overrides: Partial<AuthSettings> = {}): AuthSettings {
   return {
     sessionSecret: "test-session-secret-0123456789abcdef0123",
@@ -77,7 +77,7 @@ export function testAuth(overrides: Partial<AuthSettings> = {}): AuthSettings {
     devLogin: false,
     secureCookies: true,
     studioOrigin: testStudioOrigin,
-    google: null,
+    providers: [],
     ...overrides,
   };
 }
@@ -90,7 +90,7 @@ export async function seedSession(
 ): Promise<{ userId: string; cookie: string }> {
   const [user] = await db
     .insert(users)
-    .values({ googleSub: `test:${email}`, email })
+    .values({ provider: "test", subject: email, email })
     .returning();
   if (!user) throw new Error("No user");
   const { token } = await createSession(db, user.id, new Date());

@@ -62,7 +62,10 @@ beforeAll(async () => {
   await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, ids.site));
   for (const role of ["owner", "editor", "staff"] as const) {
     const email = `${role}@example.com`;
-    const [user] = await db.insert(users).values({ googleSub: role, email }).returning();
+    const [user] = await db
+      .insert(users)
+      .values({ provider: "test", subject: role, email })
+      .returning();
     if (!user) throw new Error("No user");
     await db.insert(siteMembers).values({ siteId: ids.site, userId: user.id, roles: [role] });
     people[role] = userPrincipal(user.id, email);

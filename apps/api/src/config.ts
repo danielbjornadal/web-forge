@@ -2,8 +2,8 @@ import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
-import { googleEndpoints } from "./auth/google";
-import type { AuthSettings } from "./auth/settings";
+import { googleEndpoints } from "./auth/oidc";
+import type { AuthSettings, ProviderSettings } from "./auth/settings";
 import type { CloudflareSettings } from "./services/cloudflare";
 import type { ManagedDnsSettings } from "./services/cloudflare-dns";
 
@@ -216,6 +216,16 @@ const schema = z
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
     AUTH_CALLBACK_URL: httpUrl().optional(),
+    OIDC_ISSUER: z.url({ protocol: /^https$/ }).optional(),
+    OIDC_CLIENT_ID: z.string().min(1).optional(),
+    OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+    OIDC_NAME: z.string().trim().min(1).max(60).default("Single sign-on"),
+    OIDC_SCOPES: z
+      .string()
+      .trim()
+      .default("openid email profile")
+      .refine((value) => value.split(/\s+/).includes("openid"), "must contain openid"),
+    OIDC_REQUIRE_VERIFIED_EMAIL: env.boolean(true),
     SESSION_SECRET: z.string().min(32, "At least 32 characters"),
     PLATFORM_ADMIN_EMAILS: emailList,
     AUTH_DEV_LOGIN: env.boolean(false),
@@ -245,6 +255,16 @@ const schema = z
         path: [c.GOOGLE_CLIENT_ID === undefined ? "GOOGLE_CLIENT_ID" : "GOOGLE_CLIENT_SECRET"],
         message: "must be set together with the other of GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
       });
+    const oidc = ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"] as const;
+    const oidcMissing = oidc.filter((name) => c[name] === undefined);
+    if (oidcMissing.length > 0 && oidcMissing.length < oidc.length)
+      for (const name of oidcMissing)
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: `must be set together with ${oidc.filter((n) => n !== name).join(" and ")}`,
+        });
+    refuseExampleSecret(ctx, c.NODE_ENV, "OIDC_CLIENT_SECRET", c.OIDC_CLIENT_SECRET);
     if (c.AUTH_DEV_LOGIN && c.NODE_ENV !== "development")
       ctx.addIssue({
         code: "custom",
@@ -281,21 +301,37 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
   const previewBaseUrl = trimSlashes(c.PREVIEW_BASE_URL);
   const mcpPublicUrl = c.MCP_PUBLIC_URL ?? `http://localhost:${c.API_PORT}/mcp`;
   const studioUrl = trimSlashes(c.STUDIO_URL);
+  const providers: ProviderSettings[] = [];
+  if (c.GOOGLE_CLIENT_ID && c.GOOGLE_CLIENT_SECRET)
+    providers.push({
+      id: "google",
+      name: "Google",
+      clientId: c.GOOGLE_CLIENT_ID,
+      clientSecret: c.GOOGLE_CLIENT_SECRET,
+      redirectUri: c.AUTH_CALLBACK_URL ?? `${studioUrl}/auth/google/callback`,
+      scopes: "openid email profile",
+      requireVerifiedEmail: true,
+      endpoints: googleEndpoints,
+      authorizationParams: { prompt: "select_account" },
+    });
+  if (c.OIDC_ISSUER && c.OIDC_CLIENT_ID && c.OIDC_CLIENT_SECRET)
+    providers.push({
+      id: "oidc",
+      name: c.OIDC_NAME,
+      clientId: c.OIDC_CLIENT_ID,
+      clientSecret: c.OIDC_CLIENT_SECRET,
+      redirectUri: `${studioUrl}/auth/oidc/callback`,
+      scopes: c.OIDC_SCOPES.split(/\s+/).join(" "),
+      requireVerifiedEmail: c.OIDC_REQUIRE_VERIFIED_EMAIL,
+      endpoints: { discover: c.OIDC_ISSUER },
+    });
   const auth: AuthSettings = {
     sessionSecret: c.SESSION_SECRET,
     platformAdminEmails: c.PLATFORM_ADMIN_EMAILS,
     devLogin: c.AUTH_DEV_LOGIN,
     secureCookies: c.NODE_ENV === "production",
     studioOrigin: new URL(studioUrl).origin,
-    google:
-      c.GOOGLE_CLIENT_ID && c.GOOGLE_CLIENT_SECRET
-        ? {
-            ...googleEndpoints,
-            clientId: c.GOOGLE_CLIENT_ID,
-            clientSecret: c.GOOGLE_CLIENT_SECRET,
-            redirectUri: c.AUTH_CALLBACK_URL ?? `${studioUrl}/auth/google/callback`,
-          }
-        : null,
+    providers,
   };
   return {
     nodeEnv: c.NODE_ENV,

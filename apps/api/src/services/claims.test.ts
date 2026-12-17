@@ -44,7 +44,7 @@ beforeAll(async () => {
   principal = keyPrincipal(workspaceId, allScopes);
   const [user] = await db
     .insert(users)
-    .values({ googleSub: "owner", email: "owner@example.com" })
+    .values({ provider: "test", subject: "owner", email: "owner@example.com" })
     .returning();
   personId = user?.id ?? "";
   person = userPrincipal(personId, "owner@example.com");
@@ -221,8 +221,8 @@ it.each([
       const [leaver, stayer] = await db
         .insert(users)
         .values([
-          { googleSub: `leaver-${siteId}`, email: `leaver-${siteId}@example.com` },
-          { googleSub: `stayer-${siteId}`, email: `stayer-${siteId}@example.com` },
+          { provider: "test", subject: `leaver-${siteId}`, email: `leaver-${siteId}@example.com` },
+          { provider: "test", subject: `stayer-${siteId}`, email: `stayer-${siteId}@example.com` },
         ])
         .returning();
       if (!leaver || !stayer) throw new Error("No users");

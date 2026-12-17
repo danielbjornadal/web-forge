@@ -25,7 +25,10 @@ const outcomeOf = (promise: Promise<unknown>) =>
   );
 
 async function seedUser(email = `user-${++userCount}@example.com`) {
-  const [user] = await db.insert(users).values({ googleSub: email, email }).returning();
+  const [user] = await db
+    .insert(users)
+    .values({ provider: "test", subject: email, email })
+    .returning();
   if (!user) throw new Error("No user");
   return userPrincipal(user.id, email);
 }

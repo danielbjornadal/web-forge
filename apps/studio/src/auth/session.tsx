@@ -21,8 +21,14 @@ export function safeReturnTo(value: string | null | undefined): string {
   return value;
 }
 
-export function signInUrl(returnTo: string): string {
-  return `/auth/google/start?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
+/** Starts the sign-in with one provider of `GET /auth/providers`. */
+export function signInUrl(providerId: string, returnTo: string): string {
+  return `/auth/${encodeURIComponent(providerId)}/start?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
+}
+
+/** The sign-in page, which offers every provider, returning to `returnTo` afterwards. */
+export function signInPage(returnTo: string): string {
+  return `/sign-in?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
 }
 
 /** Shows its children to a signed-in person; sends everyone else to the sign-in page. */
@@ -33,8 +39,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   if (me.isPending) return <Spinner label={t.common.loading} className="m-8" />;
   if (me.isError) {
     if (isApiError(me.error, "unauthorized")) {
-      const here = location.pathname + location.search;
-      window.location.replace(`/sign-in?returnTo=${encodeURIComponent(here)}`);
+      window.location.replace(signInPage(location.pathname + location.search));
       return null;
     }
     return (

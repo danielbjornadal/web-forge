@@ -1,17 +1,38 @@
 import type { JWTVerifyGetKey } from "jose";
 
-/** The Google OAuth client of the Studio and the endpoints of Google's OpenID provider. */
-export type GoogleSettings = {
-  clientId: string;
-  clientSecret: string;
-  /** The redirect URI registered on the client: `<Studio>/auth/google/callback`. */
-  redirectUri: string;
+/** The sign-in methods of the Studio: Google, and one OpenID provider configured by its issuer. */
+export type ProviderId = "google" | "oidc";
+
+export type OidcEndpoints = {
+  /** The `iss` values an ID token may carry. */
+  issuers: readonly string[];
   authorizationEndpoint: string;
   tokenEndpoint: string;
   jwksUri: string;
-  /** Keys that verify ID tokens; the keys at `jwksUri` when absent. */
+  /** Asked for the address when the ID token carries none. */
+  userinfoEndpoint: string | null;
+};
+
+/** An OAuth client of the Studio at an OpenID provider. */
+export type ProviderSettings = {
+  id: ProviderId;
+  /** Shown on the sign-in button and on failure pages. */
+  name: string;
+  clientId: string;
+  clientSecret: string;
+  /** The redirect URI registered on the client: `<Studio>/auth/<id>/callback`. */
+  redirectUri: string;
+  /** The `scope` of the authorization request; contains `openid`. */
+  scopes: string;
+  /** Refuses an address the provider does not mark `email_verified`. */
+  requireVerifiedEmail: boolean;
+  /** Fixed endpoints, or the issuer whose discovery document names them and the exact `iss`. */
+  endpoints: OidcEndpoints | { discover: string };
+  /** Further parameters of the authorization request, such as Google's `prompt`. */
+  authorizationParams?: Record<string, string>;
+  /** Keys that verify ID tokens; the keys at the endpoints' `jwksUri` when absent. */
   keys?: JWTVerifyGetKey;
-  /** HTTP client of the token endpoint; the global `fetch` when absent. */
+  /** HTTP client of the discovery, token and userinfo endpoints; the global `fetch` when absent. */
   fetch?: typeof fetch;
 };
 
@@ -21,12 +42,12 @@ export type AuthSettings = {
   sessionSecret: string;
   /** Lowercase addresses whose sessions act as platform admins. */
   platformAdminEmails: readonly string[];
-  /** `/auth/dev-login`: sign-in by address alone, for development without a Google client. */
+  /** `/auth/dev-login`: sign-in by address alone, for development without a provider. */
   devLogin: boolean;
   /** Marks cookies `Secure`. */
   secureCookies: boolean;
   /** The only `Origin` a state-changing request with the session cookie may carry. */
   studioOrigin: string;
-  /** Unset, `/auth/google/*` answers `auth_not_configured`. */
-  google: GoogleSettings | null;
+  /** The configured providers, in the order the sign-in page shows them. */
+  providers: readonly ProviderSettings[];
 };

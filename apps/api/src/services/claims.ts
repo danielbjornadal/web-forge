@@ -19,7 +19,7 @@ export type ClaimLinkStatus = "active" | "used" | "revoked" | "expired";
 
 export type ClaimLinkView = {
   id: string;
-  /** Only a Google account with this verified address may redeem the link, when set. */
+  /** Only the account with this address may redeem the link, when set. */
   email: string | null;
   status: ClaimLinkStatus;
   expiresAt: string;

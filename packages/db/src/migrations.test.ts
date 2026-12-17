@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createDb } from "./client";
 import { migrationsFolder } from "./migrate";
-import { sites, workspaces } from "./schema";
+import { sites, users, workspaces } from "./schema";
 import { testDatabaseUrl, truncateAll } from "./testing";
 
 const { db, close } = createDb(testDatabaseUrl(), { max: 2 });
@@ -43,4 +43,23 @@ it("gives every site its own new 8-character preview token", async () => {
   expect(tokens).toEqual(tokens.map(() => expect.stringMatching(/^[a-z2-7]{8}$/)));
   expect(new Set(tokens).size).toBe(tokens.length);
   for (const old of oldTokens) expect(tokens).not.toContain(old.slice(0, 8));
+});
+
+it("moves the development login's users to the provider dev and keeps Google's", async () => {
+  await db.insert(users).values([
+    { provider: "google", subject: "dev:dev@example.com", email: "dev@example.com" },
+    { provider: "google", subject: "1234567890", email: "person@example.com" },
+  ]);
+
+  const [, , backfill] = statements("0016_user_identity_provider.sql");
+  await db.execute(sql.raw(backfill ?? ""));
+
+  const rows = await db
+    .select({ provider: users.provider, subject: users.subject, email: users.email })
+    .from(users)
+    .orderBy(users.email);
+  expect(rows).toEqual([
+    { provider: "dev", subject: "dev@example.com", email: "dev@example.com" },
+    { provider: "google", subject: "1234567890", email: "person@example.com" },
+  ]);
 });

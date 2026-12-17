@@ -4,8 +4,8 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { googleClient, newSignInRequest, SignInError, type SignInRequest } from "../auth/google";
 import { checkStudioRequest, clearSessionCookie, setSessionCookie } from "../auth/middleware";
+import { newSignInRequest, oidcClient, SignInError, type SignInRequest } from "../auth/oidc";
 import {
   AccountConflictError,
   createSession,
@@ -13,17 +13,21 @@ import {
   SESSION_COOKIE,
   upsertUser,
 } from "../auth/sessions";
-import type { AuthSettings } from "../auth/settings";
+import type { AuthSettings, ProviderId } from "../auth/settings";
 import type { AppEnv } from "../env";
 import { AppError } from "../errors";
 import { recordAudit } from "../services/audit";
 import type { ServiceDeps } from "../services/deps";
 
-/** Carries one sign-in attempt from `/auth/google/start` to the callback. */
+/** Carries one sign-in attempt from `/auth/<provider>/start` to the callback. */
 const STATE_COOKIE = "forge_oidc";
 const STATE_TTL_S = 600;
 
+/** Every sign-in route; a provider that is not configured answers `auth_not_configured`. */
+const providerIds: readonly ProviderId[] = ["google", "oidc"];
+
 const pendingSchema = z.object({
+  provider: z.string(),
   state: z.string(),
   nonce: z.string(),
   codeVerifier: z.string(),
@@ -68,8 +72,8 @@ function failurePage(c: Context<AppEnv>, status: ContentfulStatusCode, message: 
 
 function notConfigured(c: Context<AppEnv>) {
   if (c.req.header("accept")?.includes("text/html"))
-    return failurePage(c, 503, "Sign-in with Google is not set up on this server.");
-  throw new AppError("auth_not_configured", "Sign-in with Google is not configured");
+    return failurePage(c, 503, "This way of signing in is not set up on this server.");
+  throw new AppError("auth_not_configured", "This sign-in method is not configured");
 }
 
 function parseJson(text: string): unknown {
@@ -86,9 +90,11 @@ function sameString(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** People sign in to the Studio here: with Google, or by address in development. */
+/** People sign in to the Studio here: with the configured providers, or by address in development. */
 export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
-  const google = auth.google ? googleClient(auth.google) : null;
+  const clients = new Map(
+    auth.providers.map((provider) => [provider.id, { provider, client: oidcClient(provider) }]),
+  );
   const stateCookie = {
     httpOnly: true,
     sameSite: "Lax",
@@ -99,7 +105,7 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
   async function startSession(
     c: Context<AppEnv>,
     user: User,
-    method: "google" | "dev",
+    method: ProviderId | "dev",
     returnTo: string,
   ) {
     const now = deps.clock.now();
@@ -127,73 +133,107 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
 
   const app = new Hono<AppEnv>();
 
-  app.get("/google/start", async (c) => {
-    if (!google) return notConfigured(c);
-    const request = newSignInRequest();
-    const exp = Math.floor(deps.clock.now().getTime() / 1000) + STATE_TTL_S;
-    const pending = { ...request, returnTo: safeReturnTo(c.req.query("returnTo")), exp };
-    await setSignedCookie(
-      c,
-      STATE_COOKIE,
-      Buffer.from(JSON.stringify(pending)).toString("base64url"),
-      auth.sessionSecret,
-      { ...stateCookie, maxAge: STATE_TTL_S },
-    );
+  app.get("/providers", (c) => {
     c.header("cache-control", "no-store");
-    return c.redirect(google.authorizationUrl(request), 302);
+    return c.json({ providers: auth.providers.map(({ id, name }) => ({ id, name })) });
   });
 
-  app.get("/google/callback", async (c) => {
-    if (!google) return notConfigured(c);
-    const log = c.get("logger");
-    const raw = await getSignedCookie(c, auth.sessionSecret, STATE_COOKIE);
-    deleteCookie(c, STATE_COOKIE, stateCookie);
-    let pending: Pending | null = null;
-    if (typeof raw === "string") {
-      const parsed = pendingSchema.safeParse(parseJson(Buffer.from(raw, "base64url").toString()));
-      if (parsed.success && parsed.data.exp * 1000 > deps.clock.now().getTime())
-        pending = parsed.data;
-    }
-    if (!pending)
-      return failurePage(
+  for (const id of providerIds) {
+    app.get(`/${id}/start`, async (c) => {
+      const entry = clients.get(id);
+      if (!entry) return notConfigured(c);
+      const request = newSignInRequest();
+      let location: string;
+      try {
+        location = await entry.client.authorizationUrl(request);
+      } catch (error) {
+        if (!(error instanceof SignInError)) throw error;
+        c.get("logger").warn({ reason: error.reason, detail: error.message }, "Sign-in refused");
+        return failurePage(c, 502, `${entry.provider.name} could not be reached. Try again.`);
+      }
+      const exp = Math.floor(deps.clock.now().getTime() / 1000) + STATE_TTL_S;
+      const pending = {
+        provider: id,
+        ...request,
+        returnTo: safeReturnTo(c.req.query("returnTo")),
+        exp,
+      };
+      await setSignedCookie(
         c,
-        400,
-        "The sign-in took too long or was started in another browser. Try again.",
+        STATE_COOKIE,
+        Buffer.from(JSON.stringify(pending)).toString("base64url"),
+        auth.sessionSecret,
+        { ...stateCookie, maxAge: STATE_TTL_S },
       );
-    if (c.req.query("error")) return failurePage(c, 400, "Google did not sign you in. Try again.");
-    const state = c.req.query("state");
-    const code = c.req.query("code");
-    if (!state || !code || !sameString(state, pending.state)) {
-      log.warn({ reason: "state_mismatch" }, "Sign-in refused");
-      return failurePage(c, 400, "The sign-in could not be verified. Try again.");
-    }
+      c.header("cache-control", "no-store");
+      return c.redirect(location, 302);
+    });
 
-    let identity: Awaited<ReturnType<typeof google.identify>>;
-    try {
-      identity = await google.identify(code, pending, deps.clock.now());
-    } catch (error) {
-      if (!(error instanceof SignInError)) throw error;
-      log.warn({ reason: error.reason, detail: error.message }, "Sign-in refused");
-      if (error.reason === "email_not_verified")
-        return failurePage(c, 403, "Your Google account's e-mail address is not verified.");
-      if (error.reason === "token_exchange_failed")
-        return failurePage(c, 502, "Google could not be reached. Try again.");
-      return failurePage(c, 400, "The sign-in could not be verified. Try again.");
-    }
+    app.get(`/${id}/callback`, async (c) => {
+      const entry = clients.get(id);
+      if (!entry) return notConfigured(c);
+      const { provider, client } = entry;
+      const log = c.get("logger");
+      const raw = await getSignedCookie(c, auth.sessionSecret, STATE_COOKIE);
+      deleteCookie(c, STATE_COOKIE, stateCookie);
+      let pending: Pending | null = null;
+      if (typeof raw === "string") {
+        const parsed = pendingSchema.safeParse(parseJson(Buffer.from(raw, "base64url").toString()));
+        if (
+          parsed.success &&
+          parsed.data.provider === id &&
+          parsed.data.exp * 1000 > deps.clock.now().getTime()
+        )
+          pending = parsed.data;
+      }
+      if (!pending)
+        return failurePage(
+          c,
+          400,
+          "The sign-in took too long or was started in another browser. Try again.",
+        );
+      if (c.req.query("error"))
+        return failurePage(c, 400, `${provider.name} did not sign you in. Try again.`);
+      const state = c.req.query("state");
+      const code = c.req.query("code");
+      if (!state || !code || !sameString(state, pending.state)) {
+        log.warn({ reason: "state_mismatch" }, "Sign-in refused");
+        return failurePage(c, 400, "The sign-in could not be verified. Try again.");
+      }
 
-    try {
-      const user = await upsertUser(deps.db, identity);
-      return await startSession(c, user, "google", pending.returnTo);
-    } catch (error) {
-      if (!(error instanceof AccountConflictError)) throw error;
-      log.warn({ reason: "account_conflict" }, "Sign-in refused");
-      return failurePage(
-        c,
-        403,
-        "This e-mail address belongs to another account. Sign in with the Google account you used before.",
-      );
-    }
-  });
+      let identity: Awaited<ReturnType<typeof client.identify>>;
+      try {
+        identity = await client.identify(code, pending, deps.clock.now());
+      } catch (error) {
+        if (!(error instanceof SignInError)) throw error;
+        log.warn({ reason: error.reason, detail: error.message }, "Sign-in refused");
+        if (error.reason === "email_not_verified")
+          return failurePage(
+            c,
+            403,
+            `Your ${provider.name} account's e-mail address is not verified.`,
+          );
+        if (error.reason === "email_missing")
+          return failurePage(c, 403, `Your ${provider.name} account has no e-mail address.`);
+        if (error.reason === "token_exchange_failed" || error.reason === "provider_unavailable")
+          return failurePage(c, 502, `${provider.name} could not be reached. Try again.`);
+        return failurePage(c, 400, "The sign-in could not be verified. Try again.");
+      }
+
+      try {
+        const user = await upsertUser(deps.db, id, identity);
+        return await startSession(c, user, id, pending.returnTo);
+      } catch (error) {
+        if (!(error instanceof AccountConflictError)) throw error;
+        log.warn({ reason: "account_conflict" }, "Sign-in refused");
+        return failurePage(
+          c,
+          403,
+          "This e-mail address belongs to another account. Sign in the way you signed in before.",
+        );
+      }
+    });
+  }
 
   if (auth.devLogin)
     app.get("/dev-login", async (c) => {
@@ -201,8 +241,8 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
       if (!email.success) return failurePage(c, 400, "Give an e-mail address: ?email=<address>.");
       const name = c.req.query("name")?.trim().slice(0, 200) || email.data.split("@")[0] || null;
       try {
-        const user = await upsertUser(deps.db, {
-          sub: `dev:${email.data}`,
+        const user = await upsertUser(deps.db, "dev", {
+          sub: email.data,
           email: email.data,
           name,
           picture: null,
@@ -210,7 +250,11 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
         return await startSession(c, user, "dev", safeReturnTo(c.req.query("returnTo")));
       } catch (error) {
         if (!(error instanceof AccountConflictError)) throw error;
-        return failurePage(c, 403, "This e-mail address belongs to a Google account.");
+        return failurePage(
+          c,
+          403,
+          "This e-mail address belongs to an account that signs in with a provider.",
+        );
       }
     });
 

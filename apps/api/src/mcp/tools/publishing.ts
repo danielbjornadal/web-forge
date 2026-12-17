@@ -225,7 +225,7 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Create a claim link",
       description:
-        "A single-use link for the business owner to take over the site: they sign in with Google in the Studio and become its owner. Only for a site nobody has claimed yet. It expires after ttlDays, and the site's older unused links stop working. With email, only a Google account with that verified address can use it. Needs the workspace:admin scope.",
+        "A single-use link for the business owner to take over the site: they sign in to the Studio and become its owner. Only for a site nobody has claimed yet. It expires after ttlDays, and the site's older unused links stop working. With email, only the account with that address can use it. Needs the workspace:admin scope.",
       input: z.strictObject({
         siteId,
         email: createClaimLinkInputSchema.shape.email.describe(

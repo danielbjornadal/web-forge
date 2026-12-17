@@ -98,14 +98,16 @@ export const workspaces = pgTable("workspaces", {
 });
 
 /**
- * A person signed in with Google, identified by `google_sub`. Platform admins come from
+ * A person who signs in, identified by the provider they sign in with (`google`, `oidc`, or
+ * `dev` for the development login) and their subject there. Platform admins come from
  * configuration, not from this table.
  */
 export const users = pgTable(
   "users",
   {
     id: id(),
-    googleSub: text("google_sub").notNull().unique(),
+    provider: text("provider").notNull(),
+    subject: text("subject").notNull(),
     /** Unique regardless of case, so a member invited by address matches one user. */
     email: text("email").notNull(),
     name: text("name"),
@@ -113,7 +115,10 @@ export const users = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("users_email_lower_unique").on(sql`lower(${t.email})`)],
+  (t) => [
+    uniqueIndex("users_provider_subject_unique").on(t.provider, t.subject),
+    uniqueIndex("users_email_lower_unique").on(sql`lower(${t.email})`),
+  ],
 );
 
 export const sites = pgTable(

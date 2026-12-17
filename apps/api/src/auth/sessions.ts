@@ -74,7 +74,7 @@ export async function deleteSession(db: DbOrTx, token: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.id, hashSessionToken(token)));
 }
 
-/** The address is the account of another Google identity. */
+/** The address is the account of another identity, at the same or another provider. */
 export class AccountConflictError extends Error {
   constructor() {
     super("The address belongs to another account");
@@ -83,32 +83,35 @@ export class AccountConflictError extends Error {
 }
 
 /**
- * Creates or refreshes the user with the identity's `sub`. Refuses an address that
- * another `sub` already has, so one address never names two accounts.
+ * Creates or refreshes the user with the identity's provider and `sub`. Refuses an address
+ * that another identity already has, so one address never names two accounts.
  */
 export async function upsertUser(
   db: DbOrTx,
+  provider: string,
   identity: { sub: string; email: string; name: string | null; picture: string | null },
 ): Promise<User> {
   const email = identity.email.toLowerCase();
   try {
     return await db.transaction(async (tx) => {
       const [byEmail] = await tx
-        .select({ googleSub: users.googleSub })
+        .select({ provider: users.provider, subject: users.subject })
         .from(users)
         .where(eq(sql`lower(${users.email})`, email))
         .limit(1);
-      if (byEmail && byEmail.googleSub !== identity.sub) throw new AccountConflictError();
+      if (byEmail && (byEmail.provider !== provider || byEmail.subject !== identity.sub))
+        throw new AccountConflictError();
       const [row] = await tx
         .insert(users)
         .values({
-          googleSub: identity.sub,
+          provider,
+          subject: identity.sub,
           email,
           name: identity.name,
           avatarUrl: identity.picture,
         })
         .onConflictDoUpdate({
-          target: users.googleSub,
+          target: [users.provider, users.subject],
           set: { email, name: identity.name, avatarUrl: identity.picture },
         })
         .returning();

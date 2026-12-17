@@ -53,6 +53,9 @@ export type SiteAction =
   | "bookings"
   | "bookings_setup";
 
+/** A way to sign in, from `GET /auth/providers`. */
+export type AuthProvider = { id: string; name: string };
+
 export type Me = {
   user: { id: string; email: string; name: string; avatarUrl: string | null };
   isPlatformAdmin: boolean;

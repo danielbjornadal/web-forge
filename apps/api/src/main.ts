@@ -109,7 +109,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       mcp: config.mcp.publicUrl,
       screenshots: config.screenshot !== null,
       customSections: config.sandbox !== null,
-      googleSignIn: config.auth.google !== null,
+      signIn: config.auth.providers.map((provider) => provider.id),
       customDomains: services.domains.cloudflare !== null,
       managedDns: services.domains.managedDns !== null,
       devLogin: config.auth.devLogin,

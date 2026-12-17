@@ -1,6 +1,6 @@
 # Studio
 
-`@forge/studio` is the editor where site owners sign in with Google and change the site an AI agent built for them: forms for each section beside a live preview of the draft, where a click on something in the preview opens its field. Nothing reaches the live site until the owner presses Publish. The Studio speaks English and Norwegian (bokmål).
+`@forge/studio` is the editor where site owners sign in and change the site an AI agent built for them: forms for each section beside a live preview of the draft, where a click on something in the preview opens its field. Nothing reaches the live site until the owner presses Publish. The Studio speaks English and Norwegian (bokmål).
 
 It is a Vite and React single-page app. In production the API serves the built Studio on its own origin: `/` is the Studio, `/v1` and `/auth` are the API.
 
@@ -18,7 +18,7 @@ The Studio then answers on <http://localhost:5173>. Vite proxies `/v1` and `/aut
 
 ### Development sign-in
 
-A development build (`npm run dev`) shows a development sign-in form under the Google button. It takes an e-mail address and a name and opens the API's `/auth/dev-login?email=…&name=…&returnTo=…`, which signs in that person without Google. The route exists only when the API runs with `AUTH_DEV_LOGIN=true`, which it accepts only with `NODE_ENV=development`. Production builds leave the form out (`import.meta.env.DEV`).
+A development build (`npm run dev`) shows a development sign-in form under the provider buttons. It takes an e-mail address and a name and opens the API's `/auth/dev-login?email=…&name=…&returnTo=…`, which signs in that person without a provider. The route exists only when the API runs with `AUTH_DEV_LOGIN=true`, which it accepts only with `NODE_ENV=development`. Production builds leave the form out (`import.meta.env.DEV`).
 
 ### Configuration
 
@@ -42,7 +42,7 @@ When the API serves the Studio, `STUDIO_URL` on the API and `STUDIO_ORIGIN` on t
 
 | Path                          | Screen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/sign-in`                    | Sign in with Google, and the development sign-in form in development builds                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `/sign-in`                    | A button per provider of `GET /auth/providers` (Google, the deployment's OpenID provider), and the development sign-in form in development builds; the claim and invitation screens send people here to sign in                                                                                                                                                                                                                                                                                         |
 | `/claim#<token>`              | Takes over a site from a claim link                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `/invite#<token>`             | Accepts an invitation to a site                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `/`                           | The signed-in person's sites, with their status and last publish; platform administrators see every site, with their roles where they are a member                                                                                                                                                                                                                                                                                                                                                    |
@@ -116,8 +116,9 @@ Besides them, the Studio calls:
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, roles, status }] }`, or `401` |
 | `GET /v1/sites`                              | `{ sites: [site] }`, newest first: every site, for platform administrators only                                   |
-| `GET /auth/google/start?returnTo=<path>`     | Full-page navigation; the API signs in with Google and redirects back to `returnTo` with a session cookie         |
-| `GET /auth/dev-login?email=&name=&returnTo=` | Development only: the same, without Google                                                                        |
+| `GET /auth/providers`                        | `{ providers: [{ id, name }] }`: the configured ways to sign in                                                   |
+| `GET /auth/<id>/start?returnTo=<path>`       | Full-page navigation; the API signs in with that provider and redirects back to `returnTo` with a session cookie  |
+| `GET /auth/dev-login?email=&name=&returnTo=` | Development only: the same, without a provider                                                                    |
 | `POST /auth/logout`                          | `204`                                                                                                             |
 | `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                  |
 | `POST /v1/claims/:token/redeem`              | `{ siteId }`; errors `claim_expired`, `claim_used`, `claim_email_mismatch`, `not_found`                           |

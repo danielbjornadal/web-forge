@@ -3,7 +3,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { isApiError } from "../api/client";
 import { api } from "../api/endpoints";
-import { safeReturnTo, signInUrl, useMe } from "../auth/session";
+import { safeReturnTo, signInPage, signInUrl, useMe } from "../auth/session";
 import { useI18n } from "../i18n";
 import { formatDateTime } from "../i18n/format";
 import { Button } from "../ui/button";
@@ -48,6 +48,43 @@ function GoogleMark() {
   );
 }
 
+function ProviderButtons({ returnTo }: { returnTo: string }) {
+  const { t } = useI18n();
+  const providers = useQuery({
+    queryKey: ["auth-providers"],
+    queryFn: () => api.authProviders(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  if (providers.isPending) return <Spinner label={t.common.loading} className="mt-8" />;
+  if (providers.isError)
+    return (
+      <Notice tone="danger" className="mt-8">
+        {t.common.loadFailed}
+      </Notice>
+    );
+  if (providers.data.providers.length === 0)
+    return (
+      <Notice tone="warn" className="mt-8">
+        {t.signIn.noProviders}
+      </Notice>
+    );
+  return (
+    <div className="mt-8 space-y-3">
+      {providers.data.providers.map((provider) => (
+        <Button
+          key={provider.id}
+          variant="secondary"
+          className="h-11 w-full"
+          icon={provider.id === "google" ? <GoogleMark /> : undefined}
+          onClick={() => window.location.assign(signInUrl(provider.id, returnTo))}
+        >
+          {provider.id === "google" ? t.signIn.google : t.signIn.with(provider.name)}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function SignInScreen() {
   const { t } = useI18n();
   const [search] = useSearchParams();
@@ -57,14 +94,7 @@ export function SignInScreen() {
       <Wordmark />
       <h1 className="text-2xl font-semibold tracking-tight">{t.signIn.title}</h1>
       <p className="mt-2 text-sm text-ink-soft">{t.signIn.tagline}</p>
-      <Button
-        variant="secondary"
-        className="mt-8 h-11 w-full"
-        icon={<GoogleMark />}
-        onClick={() => window.location.assign(signInUrl(returnTo))}
-      >
-        {t.signIn.google}
-      </Button>
+      <ProviderButtons returnTo={returnTo} />
       {search.get("error") && (
         <Notice tone="danger" className="mt-4">
           {t.signIn.failed}
@@ -87,9 +117,9 @@ function SignInFirst({ returnTo, text }: { returnTo: string; text: string }) {
       <Button
         variant="primary"
         className="w-full"
-        onClick={() => window.location.assign(signInUrl(returnTo))}
+        onClick={() => window.location.assign(signInPage(returnTo))}
       >
-        {t.signIn.google}
+        {t.signIn.signIn}
       </Button>
     </div>
   );

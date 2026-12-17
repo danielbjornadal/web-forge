@@ -113,6 +113,13 @@
       "when": 1797424606495,
       "tag": "0015_customer_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797510347510,
+      "tag": "0016_user_identity_provider",
+      "breakpoints": true
     }
   ]
 }

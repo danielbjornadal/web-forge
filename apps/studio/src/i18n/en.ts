@@ -65,6 +65,9 @@ export const en = {
     tagline:
       "Change texts, pictures and opening hours yourself. Nothing goes live until you press Publish.",
     google: "Continue with Google",
+    with: (provider: string) => `Continue with ${provider}`,
+    signIn: "Sign in",
+    noProviders: "Signing in is not set up on this server.",
     failed: "Signing in did not work. Try again.",
   },
   handover: {
@@ -72,12 +75,12 @@ export const en = {
     claimIntro: (site: string) =>
       `${site} is ready for you. Take it over to edit it and publish it.`,
     claim: "Take over the website",
-    signInToClaim: "Sign in with Google to take over your website.",
+    signInToClaim: "Sign in to take over your website.",
     inviteTitle: "You are invited",
     inviteIntro: (site: string, roles: string) =>
       `You are invited to work on ${site} as ${roles.toLowerCase()}.`,
     accept: "Accept invitation",
-    signInToAccept: "Sign in with Google to accept the invitation.",
+    signInToAccept: "Sign in to accept the invitation.",
     validUntil: (when: string) => `The link works until ${when}.`,
     expired: "This link has expired. Ask for a new one.",
     used: "This link has already been used.",
