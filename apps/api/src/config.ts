@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
-import { env, loadConfig, refuseExampleSecret } from "@forge/config";
+import { env, loadConfig, refuseExampleSecret, setTogether } from "@forge/config";
 import { z } from "zod";
 import { googleEndpoints } from "./auth/oidc";
 import type { AuthSettings, ProviderSettings } from "./auth/settings";
@@ -188,8 +188,8 @@ const schema = z
     DATABASE_URL: env.postgresUrl(),
     S3_ENDPOINT: env.url(),
     S3_REGION: z.string().min(1).default("us-east-1"),
-    S3_ACCESS_KEY_ID: z.string().min(1),
-    S3_SECRET_ACCESS_KEY: z.string().min(1),
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     S3_BUCKET: z.string().min(3),
     S3_FORCE_PATH_STYLE: env.boolean(true),
     PREVIEW_SIGNING_SECRET: z.string().min(32, "At least 32 characters"),
@@ -256,15 +256,15 @@ const schema = z
         path: [c.GOOGLE_CLIENT_ID === undefined ? "GOOGLE_CLIENT_ID" : "GOOGLE_CLIENT_SECRET"],
         message: "must be set together with the other of GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
       });
-    const oidc = ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"] as const;
-    const oidcMissing = oidc.filter((name) => c[name] === undefined);
-    if (oidcMissing.length > 0 && oidcMissing.length < oidc.length)
-      for (const name of oidcMissing)
-        ctx.addIssue({
-          code: "custom",
-          path: [name],
-          message: `must be set together with ${oidc.filter((n) => n !== name).join(" and ")}`,
-        });
+    setTogether(ctx, {
+      OIDC_ISSUER: c.OIDC_ISSUER,
+      OIDC_CLIENT_ID: c.OIDC_CLIENT_ID,
+      OIDC_CLIENT_SECRET: c.OIDC_CLIENT_SECRET,
+    });
+    setTogether(ctx, {
+      S3_ACCESS_KEY_ID: c.S3_ACCESS_KEY_ID,
+      S3_SECRET_ACCESS_KEY: c.S3_SECRET_ACCESS_KEY,
+    });
     refuseExampleSecret(ctx, c.NODE_ENV, "OIDC_CLIENT_SECRET", c.OIDC_CLIENT_SECRET);
     if (c.AUTH_DEV_LOGIN && c.NODE_ENV !== "development")
       ctx.addIssue({
@@ -344,8 +344,10 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     s3: {
       endpoint: c.S3_ENDPOINT,
       region: c.S3_REGION,
-      accessKeyId: c.S3_ACCESS_KEY_ID,
-      secretAccessKey: c.S3_SECRET_ACCESS_KEY,
+      keys:
+        c.S3_ACCESS_KEY_ID && c.S3_SECRET_ACCESS_KEY
+          ? { accessKeyId: c.S3_ACCESS_KEY_ID, secretAccessKey: c.S3_SECRET_ACCESS_KEY }
+          : null,
       forcePathStyle: c.S3_FORCE_PATH_STYLE,
       bucket: c.S3_BUCKET,
     },

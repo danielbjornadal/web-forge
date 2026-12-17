@@ -58,6 +58,22 @@ export function refuseExampleSecret(
     });
 }
 
+/** Reports each unset variable of `values` while another of them is set: all or none. */
+export function setTogether(
+  ctx: z.RefinementCtx,
+  values: Record<string, string | undefined>,
+): void {
+  const names = Object.keys(values);
+  const missing = names.filter((name) => values[name] === undefined);
+  if (missing.length === 0 || missing.length === names.length) return;
+  for (const name of missing)
+    ctx.addIssue({
+      code: "custom",
+      path: [name],
+      message: `must be set together with ${names.filter((n) => n !== name).join(" and ")}`,
+    });
+}
+
 /** Common variable types. */
 export const env = {
   url: () => z.url(),

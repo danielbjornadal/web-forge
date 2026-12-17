@@ -3,8 +3,11 @@ import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 export type S3Settings = {
   endpoint: string;
   region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  /**
+   * Static keys; null leaves the credentials to the AWS SDK's default chain, such as EKS Pod
+   * Identity or an instance role.
+   */
+  keys: { accessKeyId: string; secretAccessKey: string } | null;
   /** RustFS and other self-hosted S3 servers need path-style addressing. */
   forcePathStyle: boolean;
 };
@@ -14,10 +17,7 @@ export function createS3Client(settings: S3Settings): S3Client {
     endpoint: settings.endpoint,
     region: settings.region,
     forcePathStyle: settings.forcePathStyle,
-    credentials: {
-      accessKeyId: settings.accessKeyId,
-      secretAccessKey: settings.secretAccessKey,
-    },
+    ...(settings.keys && { credentials: settings.keys }),
   });
 }
 

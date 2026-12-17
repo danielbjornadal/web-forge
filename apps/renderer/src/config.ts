@@ -1,4 +1,4 @@
-import { env, loadConfig, refuseExampleSecret } from "@forge/config";
+import { env, loadConfig, refuseExampleSecret, setTogether } from "@forge/config";
 import { z } from "zod";
 import { defaultTrustedProxies, parseTrustedProxies } from "./forms/proxies";
 
@@ -22,8 +22,8 @@ const schema = z
     DATABASE_URL: env.postgresUrl(),
     S3_ENDPOINT: env.url(),
     S3_REGION: z.string().min(1).default("us-east-1"),
-    S3_ACCESS_KEY_ID: z.string().min(1),
-    S3_SECRET_ACCESS_KEY: z.string().min(1),
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     S3_BUCKET: z.string().min(3),
     S3_FORCE_PATH_STYLE: env.boolean(true),
     SITES_DOMAIN: hostname().default("localhost"),
@@ -58,6 +58,10 @@ const schema = z
         path: ["RENDERER_SLUG_HOSTS"],
         message: "Slug hostnames are for development; they are refused in production",
       });
+    setTogether(ctx, {
+      S3_ACCESS_KEY_ID: c.S3_ACCESS_KEY_ID,
+      S3_SECRET_ACCESS_KEY: c.S3_SECRET_ACCESS_KEY,
+    });
     refuseExampleSecret(ctx, c.NODE_ENV, "FORMS_SIGNING_SECRET", c.FORMS_SIGNING_SECRET);
     refuseExampleSecret(ctx, c.NODE_ENV, "FORMS_INTERNAL_TOKEN", c.FORMS_INTERNAL_TOKEN);
   });
@@ -75,8 +79,10 @@ export function loadRendererConfig(source?: Record<string, string | undefined>) 
     s3: {
       endpoint: c.S3_ENDPOINT,
       region: c.S3_REGION,
-      accessKeyId: c.S3_ACCESS_KEY_ID,
-      secretAccessKey: c.S3_SECRET_ACCESS_KEY,
+      keys:
+        c.S3_ACCESS_KEY_ID && c.S3_SECRET_ACCESS_KEY
+          ? { accessKeyId: c.S3_ACCESS_KEY_ID, secretAccessKey: c.S3_SECRET_ACCESS_KEY }
+          : null,
       forcePathStyle: c.S3_FORCE_PATH_STYLE,
       bucket: c.S3_BUCKET,
     },
