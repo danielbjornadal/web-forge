@@ -67,6 +67,7 @@ const app = createApp({
   forms: {
     signingSecret: config.forms.signingSecret,
     trustedProxies: config.forms.trustedProxies,
+    clientIpHeader: config.forms.clientIpHeader,
     api: createFormsApi({
       apiUrl: config.apiInternalUrl,
       token: config.forms.internalToken,
@@ -77,6 +78,7 @@ const app = createApp({
   bookings: {
     signingSecret: config.forms.signingSecret,
     trustedProxies: config.forms.trustedProxies,
+    clientIpHeader: config.forms.clientIpHeader,
     api: createBookingApi({
       apiUrl: config.apiInternalUrl,
       token: config.forms.internalToken,

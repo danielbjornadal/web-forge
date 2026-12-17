@@ -12,6 +12,7 @@ export type BookingSettings = {
   /** Checks the `_ts` a booking carries, as for contact forms. */
   signingSecret: string;
   trustedProxies: BlockList;
+  clientIpHeader: string;
 };
 
 /** What the booking script asks for: the section's offer, free times, booking, and a booking's link. */
@@ -144,7 +145,7 @@ export async function bookingRequest(
   const fields: Record<string, string> = {};
   for (const [name, value] of values)
     if (name !== HONEYPOT && name !== TIMESTAMP && name !== TURNSTILE) fields[name] = value;
-  const ip = clientIp(c, settings.trustedProxies);
+  const ip = clientIp(c, settings.trustedProxies, settings.clientIpHeader);
   const turnstileToken = values.get(TURNSTILE);
   const answer = await settings.api.call(siteId, section, {
     method: "POST",

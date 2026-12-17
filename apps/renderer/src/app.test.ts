@@ -245,10 +245,12 @@ const app = createApp({
     },
     turnstileSiteKey: "0x4AAAAAAA-test",
     trustedProxies,
+    clientIpHeader: "cf-connecting-ip",
   },
   bookings: {
     signingSecret: formsSecret,
     trustedProxies,
+    clientIpHeader: "cf-connecting-ip",
     api: {
       call: async (siteId, path, init) => {
         const body = init.method === "POST" ? init.body : undefined;
@@ -563,7 +565,7 @@ const post = (
         host,
         "content-type": json ? "application/json" : "application/x-www-form-urlencoded",
         ...(json && { accept: "application/json" }),
-        "x-real-ip": "203.0.113.7",
+        "cf-connecting-ip": "203.0.113.7",
         ...headers,
       },
       body,
@@ -660,12 +662,20 @@ it.each<{
     check: (r) => expect(r.headers.get("location")).toBe("/?sent=1#home-contact"),
   },
   {
-    name: "a post from a peer outside the trusted proxies, ignoring its X-Real-IP",
+    name: "a post from a peer outside the trusted proxies, ignoring its visitor header",
     body: () => form({ ...message, _ts: renderedAgo(60) }),
     peer: "198.51.100.9",
     status: 303,
     forwarded: true,
     check: () => expect(submissions.at(-1)?.ip).toBe("198.51.100.9"),
+  },
+  {
+    name: "a post naming its visitor in a header other than the configured one, by the proxy",
+    body: () => form({ ...message, _ts: renderedAgo(60) }),
+    headers: { "cf-connecting-ip": "", "x-real-ip": "203.0.113.99" },
+    status: 303,
+    forwarded: true,
+    check: () => expect(submissions.at(-1)?.ip).not.toBe("203.0.113.99"),
   },
   {
     name: "a post in a further language with its language and the page in it",

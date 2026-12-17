@@ -62,6 +62,14 @@ export function refuseExampleSecret(
 export const env = {
   url: () => z.url(),
   postgresUrl: () => z.url({ protocol: /^postgres(ql)?$/ }),
+  /** An HTTP header name, lowercase. */
+  headerName: (fallback: string) =>
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9-]+$/, "Expected a header name such as x-real-ip")
+      .default(fallback),
   port: (fallback: number) => z.coerce.number().int().min(1).max(65_535).default(fallback),
   boolean: (fallback: boolean) =>
     z

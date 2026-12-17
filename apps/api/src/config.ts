@@ -184,6 +184,7 @@ const schema = z
     LOG_LEVEL: env.logLevel(),
     API_HOST: z.string().min(1).default("0.0.0.0"),
     API_PORT: env.port(3100),
+    CLIENT_IP_HEADER: env.headerName("x-real-ip"),
     DATABASE_URL: env.postgresUrl(),
     S3_ENDPOINT: env.url(),
     S3_REGION: z.string().min(1).default("us-east-1"),
@@ -338,6 +339,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     logLevel: c.LOG_LEVEL,
     host: c.API_HOST,
     port: c.API_PORT,
+    clientIpHeader: c.CLIENT_IP_HEADER,
     databaseUrl: c.DATABASE_URL,
     s3: {
       endpoint: c.S3_ENDPOINT,

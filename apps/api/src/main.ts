@@ -70,7 +70,7 @@ const app = createApp({
   },
   services,
   auth: config.auth,
-  limiter: addressLimiter({ burst: 600, windowMs: 60_000 }),
+  limiter: addressLimiter({ burst: 600, windowMs: 60_000, clientIpHeader: config.clientIpHeader }),
   ...(config.studio.distDir ? { studioDistDir: config.studio.distDir } : {}),
   mcp: {
     allowedHosts: config.mcp.allowedHosts,

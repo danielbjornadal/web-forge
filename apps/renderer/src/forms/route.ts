@@ -23,8 +23,10 @@ export type FormSettings = {
   api: FormsApi;
   /** Cloudflare Turnstile site key; set, forms show the widget and the API checks its answer. */
   turnstileSiteKey?: string;
-  /** Peers whose `X-Real-IP` names the visitor: the proxies in front of the renderer. */
+  /** Peers whose `clientIpHeader` names the visitor: the proxies in front of the renderer. */
   trustedProxies: BlockList;
+  /** The header that names the visitor, lowercase: `x-real-ip`, or `cf-connecting-ip` behind Cloudflare. */
+  clientIpHeader: string;
 };
 
 type Ctx = Context<AppEnv>;
@@ -105,14 +107,18 @@ function peerAddress(c: Ctx): string | undefined {
 }
 
 /**
- * The visitor's address: `X-Real-IP` when the connection comes from a trusted proxy,
- * otherwise the connection's peer, so a visitor cannot choose the address they are
+ * The visitor's address: the header `clientIpHeader` when the connection comes from a trusted
+ * proxy, otherwise the connection's peer, so a visitor cannot choose the address they are
  * rate-limited by.
  */
-export function clientIp(c: Ctx, trustedProxies: BlockList): string | undefined {
+export function clientIp(
+  c: Ctx,
+  trustedProxies: BlockList,
+  clientIpHeader: string,
+): string | undefined {
   const peer = peerAddress(c);
   if (!peer || !isTrusted(trustedProxies, peer)) return peer;
-  const real = c.req.header("x-real-ip")?.trim();
+  const real = c.req.header(clientIpHeader)?.trim();
   return real && isIP(real) ? real : peer;
 }
 
@@ -179,7 +185,7 @@ export async function receiveFormPost(
   const fields: Record<string, string> = {};
   for (const [name, value] of values)
     if (name !== HONEYPOT && name !== TIMESTAMP && name !== TURNSTILE) fields[name] = value;
-  const ip = clientIp(c, input.settings.trustedProxies);
+  const ip = clientIp(c, input.settings.trustedProxies, input.settings.clientIpHeader);
   const userAgent = c.req.header("user-agent")?.slice(0, USER_AGENT_LENGTH);
   const turnstileToken = values.get(TURNSTILE);
   const result = await input.settings.api.submit({

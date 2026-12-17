@@ -49,6 +49,7 @@ const schema = z
         for (const message of parsed.problems) ctx.addIssue({ code: "custom", message });
         return z.NEVER;
       }),
+    CLIENT_IP_HEADER: env.headerName("x-real-ip"),
   })
   .superRefine((c, ctx) => {
     if (c.RENDERER_SLUG_HOSTS && c.NODE_ENV === "production")
@@ -92,6 +93,7 @@ export function loadRendererConfig(source?: Record<string, string | undefined>) 
       internalToken: c.FORMS_INTERNAL_TOKEN,
       turnstileSiteKey: c.TURNSTILE_SITE_KEY,
       trustedProxies: c.RENDERER_TRUSTED_PROXIES,
+      clientIpHeader: c.CLIENT_IP_HEADER,
     },
   };
 }
