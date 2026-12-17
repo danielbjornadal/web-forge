@@ -11,7 +11,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { Notice, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
-import { liveSiteUrl } from "./data";
+import { useLiveSiteUrl } from "./data";
 import { IssuesList } from "./issues-list";
 import { languageName } from "./languages-data";
 
@@ -32,6 +32,7 @@ export function PublishDialog({
   beforeOpen?: () => Promise<void>;
 }) {
   const { t, locale } = useI18n();
+  const liveSiteUrl = useLiveSiteUrl();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<DraftResult | null>(null);

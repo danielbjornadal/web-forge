@@ -15,7 +15,7 @@ import { cx } from "../../ui/cx";
 import { Drawer } from "../../ui/dialog";
 import { Icon, Notice, Spinner } from "../../ui/misc";
 import { useRequestedCount } from "./bookings-data";
-import { liveSiteUrl, useSite } from "./data";
+import { useLiveSiteUrl, useSite } from "./data";
 import { useUnreadCount } from "./inbox-data";
 import { allowedGroups, type SiteScreenGroupEntry, startScreen } from "./site-screens";
 
@@ -43,6 +43,7 @@ export function SiteLayout() {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const site = useSite(siteId);
+  const liveSiteUrl = useLiveSiteUrl();
   const unread = useUnreadCount(siteId).data ?? 0;
   const requested =
     useRequestedCount(siteId, site.data?.actions.includes("bookings") === true).data ?? 0;

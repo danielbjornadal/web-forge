@@ -59,6 +59,8 @@ export type AuthProvider = { id: string; name: string };
 export type Me = {
   user: { id: string; email: string; name: string; avatarUrl: string | null };
   isPlatformAdmin: boolean;
+  /** A site's address on the sites domain, with `{hostLabel}` to fill in. */
+  siteUrlTemplate: string;
   sites: { id: string; name: string; slug: string; roles: SiteRole[]; status: SiteStatus }[];
 };
 

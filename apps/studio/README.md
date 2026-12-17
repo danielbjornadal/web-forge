@@ -20,13 +20,9 @@ The Studio then answers on <http://localhost:5173>. Vite proxies `/v1` and `/aut
 
 A development build (`npm run dev`) shows a development sign-in form under the provider buttons. It takes an e-mail address and a name and opens the API's `/auth/dev-login?email=…&name=…&returnTo=…`, which signs in that person without a provider. The route exists only when the API runs with `AUTH_DEV_LOGIN=true`, which it accepts only with `NODE_ENV=development`. Production builds leave the form out (`import.meta.env.DEV`).
 
-### Configuration
+### Site addresses
 
-| Variable                 | Default                                                   | Value                                                                                                                                                                                                        |
-| ------------------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `VITE_SITE_URL_TEMPLATE` | `http://{hostLabel}.localhost:3200` in `.env.development` | Address of a live site for the View site links; `{hostLabel}` is filled in from the site: `<slug>-<preview token>` until it is claimed, its slug after. Without it the Studio shows no link to the live site |
-
-Vite reads it at build time from `apps/studio/.env*` or the environment, so set it before `npm run build`.
+The Studio needs no configuration of its own. The View site links fill `{hostLabel}` of the API's `siteUrlTemplate` (from `GET /v1/me`, derived from the API's `SITES_BASE_URL`) with the site's host label: `<slug>-<preview token>` until it is claimed, its slug after. One build therefore serves every deployment.
 
 ## Build and serving
 
@@ -112,26 +108,26 @@ It uses these [content routes](../../README.md#content-api) under `/v1/sites/:si
 
 Besides them, the Studio calls:
 
-| Request                                      | Answer                                                                                                            |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, roles, status }] }`, or `401` |
-| `GET /v1/sites`                              | `{ sites: [site] }`, newest first: every site, for platform administrators only                                   |
-| `GET /auth/providers`                        | `{ providers: [{ id, name }] }`: the configured ways to sign in                                                   |
-| `GET /auth/<id>/start?returnTo=<path>`       | Full-page navigation; the API signs in with that provider and redirects back to `returnTo` with a session cookie  |
-| `GET /auth/dev-login?email=&name=&returnTo=` | Development only: the same, without a provider                                                                    |
-| `POST /auth/logout`                          | `204`                                                                                                             |
-| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                  |
-| `POST /v1/claims/:token/redeem`              | `{ siteId }`; errors `claim_expired`, `claim_used`, `claim_email_mismatch`, `not_found`                           |
-| `GET /v1/invites/:token`                     | `{ site: { id, name }, roles, expiresAt, emailMatches }`                                                          |
-| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                      |
-| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, roles, isYou }], invites: [{ id, email, roles, expiresAt }] }` (owners only)  |
-| `POST /v1/sites/:siteId/invites`             | Body `{ email, roles }`; answers `{ url, expiresAt }`                                                             |
-| `DELETE /v1/sites/:siteId/invites/:id`       | Withdraws an invitation                                                                                           |
-| `GET /v1/sites/:siteId/claim-links`          | `{ claimLinks: [claimLink] }`, newest first; the People screen shows the active one of a site nobody has claimed  |
-| `POST /v1/sites/:siteId/claim-links`         | Body `{ email?, ttlDays }`; answers `{ url, expiresAt, claimLink }`                                               |
-| `DELETE /v1/sites/:siteId/claim-links`       | Stops the site's unused claim links                                                                               |
-| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ roles }`                                                                                                  |
-| `DELETE /v1/sites/:siteId/members/:userId`   | Removes a member; `409 last_owner` for the last owner                                                             |
+| Request                                      | Answer                                                                                                                             |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, siteUrlTemplate, sites: [{ id, name, slug, roles, status }] }`, or `401` |
+| `GET /v1/sites`                              | `{ sites: [site] }`, newest first: every site, for platform administrators only                                                    |
+| `GET /auth/providers`                        | `{ providers: [{ id, name }] }`: the configured ways to sign in                                                                    |
+| `GET /auth/<id>/start?returnTo=<path>`       | Full-page navigation; the API signs in with that provider and redirects back to `returnTo` with a session cookie                   |
+| `GET /auth/dev-login?email=&name=&returnTo=` | Development only: the same, without a provider                                                                                     |
+| `POST /auth/logout`                          | `204`                                                                                                                              |
+| `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                                   |
+| `POST /v1/claims/:token/redeem`              | `{ siteId }`; errors `claim_expired`, `claim_used`, `claim_email_mismatch`, `not_found`                                            |
+| `GET /v1/invites/:token`                     | `{ site: { id, name }, roles, expiresAt, emailMatches }`                                                                           |
+| `POST /v1/invites/:token/accept`             | `{ siteId }`                                                                                                                       |
+| `GET /v1/sites/:siteId/members`              | `{ members: [{ userId, email, name, roles, isYou }], invites: [{ id, email, roles, expiresAt }] }` (owners only)                   |
+| `POST /v1/sites/:siteId/invites`             | Body `{ email, roles }`; answers `{ url, expiresAt }`                                                                              |
+| `DELETE /v1/sites/:siteId/invites/:id`       | Withdraws an invitation                                                                                                            |
+| `GET /v1/sites/:siteId/claim-links`          | `{ claimLinks: [claimLink] }`, newest first; the People screen shows the active one of a site nobody has claimed                   |
+| `POST /v1/sites/:siteId/claim-links`         | Body `{ email?, ttlDays }`; answers `{ url, expiresAt, claimLink }`                                                                |
+| `DELETE /v1/sites/:siteId/claim-links`       | Stops the site's unused claim links                                                                                                |
+| `PATCH /v1/sites/:siteId/members/:userId`    | Body `{ roles }`                                                                                                                   |
+| `DELETE /v1/sites/:siteId/members/:userId`   | Removes a member; `409 last_owner` for the last owner                                                                              |
 
 ## Structure
 

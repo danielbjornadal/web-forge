@@ -73,13 +73,12 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
 
 # The API bundle (tsup), the migration command and the forge CLI, and the Studio.
 FROM deps AS build-api
-ARG VITE_SITE_URL_TEMPLATE=
 COPY tsconfig.base.json ./
 COPY docker/bundle.mjs docker/
 COPY packages packages
 COPY apps/api apps/api
 COPY apps/studio apps/studio
-RUN VITE_SITE_URL_TEMPLATE="${VITE_SITE_URL_TEMPLATE}" npm run build --workspace @forge/studio \
+RUN npm run build --workspace @forge/studio \
  && npm run build --workspace @forge/api \
  && node docker/bundle.mjs packages/db/scripts/migrate.ts apps/api/dist/migrate.js \
  && node docker/bundle.mjs apps/api/src/cli/forge.ts apps/api/dist/forge.js

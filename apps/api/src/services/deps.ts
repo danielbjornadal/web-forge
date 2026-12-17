@@ -59,6 +59,8 @@ export type BookingSettings = {
 export type SiteAddressSettings = {
   /** The sites domain, the host of `SITES_BASE_URL`: a claimed site answers on `<slug>.<domain>`. */
   domain: string;
+  /** A site's address on the sites domain, `{hostLabel}` filled in from the site: `https://{hostLabel}.<domain>`. */
+  urlTemplate: string;
   /** Slugs no site may have besides the built-in ones: `SITES_RESERVED_SLUGS` and the labels of the forge's own hostnames under the sites domain. */
   reservedSlugs: readonly string[];
 };

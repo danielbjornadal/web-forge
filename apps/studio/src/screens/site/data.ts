@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api } from "../../api/endpoints";
 import type { SiteDetails, SiteView } from "../../api/types";
+import { useMe } from "../../auth/session";
 
 export function useSite(siteId: string) {
   return useQuery({ queryKey: ["site", siteId], queryFn: () => api.getSite(siteId) });
@@ -91,9 +92,11 @@ export function sectionTypeInfo(
   };
 }
 
-/** The address of a live site, from `VITE_SITE_URL_TEMPLATE`; none when it is not set. */
-export function liveSiteUrl(site: Pick<SiteView, "hostLabel">): string | null {
-  const template = import.meta.env.VITE_SITE_URL_TEMPLATE;
-  if (!template) return null;
-  return template.replace("{hostLabel}", site.hostLabel);
+/**
+ * The address of a live site on the sites domain, from the API's `siteUrlTemplate`; none
+ * until the signed-in person is loaded.
+ */
+export function useLiveSiteUrl(): (site: Pick<SiteView, "hostLabel">) => string | null {
+  const template = useMe().data?.siteUrlTemplate;
+  return (site) => (template ? template.replace("{hostLabel}", site.hostLabel) : null);
 }

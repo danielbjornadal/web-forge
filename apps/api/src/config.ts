@@ -302,6 +302,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
   const previewBaseUrl = trimSlashes(c.PREVIEW_BASE_URL);
   const mcpPublicUrl = c.MCP_PUBLIC_URL ?? `http://localhost:${c.API_PORT}/mcp`;
   const studioUrl = trimSlashes(c.STUDIO_URL);
+  const sitesUrl = new URL(c.SITES_BASE_URL);
   const providers: ProviderSettings[] = [];
   if (c.GOOGLE_CLIENT_ID && c.GOOGLE_CLIENT_SECRET)
     providers.push({
@@ -363,6 +364,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
     sitesBaseUrl: trimSlashes(c.SITES_BASE_URL),
     sites: {
       domain: new URL(c.SITES_BASE_URL).hostname,
+      urlTemplate: `${sitesUrl.protocol}//{hostLabel}.${sitesUrl.host}`,
       reservedSlugs: [
         ...new Set([
           ...c.SITES_RESERVED_SLUGS,

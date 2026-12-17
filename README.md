@@ -413,7 +413,7 @@ Platform admins are the people whose sign-in address is in `PLATFORM_ADMIN_EMAIL
 
 | Route                                        | Answers                                                                                                          |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, sites: [{ id, name, slug, roles, status }] }`          |
+| `GET /v1/me`                                 | `{ user: { id, email, name, avatarUrl }, isPlatformAdmin, siteUrlTemplate, sites: [{ id, name, slug, roles, status }] }`; `siteUrlTemplate` is a site's address on the sites domain, `<scheme>://{hostLabel}.<host of SITES_BASE_URL>` |
 | `GET /v1/claims/:token`                      | `{ site: { id, name }, expiresAt, emailRequired, emailMatches }`                                                 |
 | `POST /v1/claims/:token/redeem`              | `{ siteId }`                                                                                                     |
 | `GET /v1/invites/:token`                     | `{ site: { id, name }, roles, expiresAt, emailMatches }`                                                         |
@@ -653,7 +653,7 @@ docker build --target sandbox -t web-forge:sandbox-local .
 docker build --target screenshot -t web-forge:screenshot-local .
 ```
 
-The build context holds only the manifests, the lockfile, the workspace sources and `docker/bundle.mjs`; tests, `dist`, `node_modules` and `.env` files stay out (`.dockerignore`). The API is bundled with `tsup`, the renderer and the screenshot service with `docker/bundle.mjs`, each with the `@forge/*` packages it imports, and every image holds only its service's production dependencies. The sandbox runs from source with the tsx loader, since it compiles custom sections against the kit's sources. The `api` target builds the Studio too: its View site links take their address from the build argument `VITE_SITE_URL_TEMPLATE` (see [the Studio's README](apps/studio/README.md#configuration)), and without it the Studio shows none. `images.yml` passes the repository variable `SITE_URL_TEMPLATE` (for example `https://{hostLabel}.<sites domain>`), so the link appears once that variable is set.
+The build context holds only the manifests, the lockfile, the workspace sources and `docker/bundle.mjs`; tests, `dist`, `node_modules` and `.env` files stay out (`.dockerignore`). The API is bundled with `tsup`, the renderer and the screenshot service with `docker/bundle.mjs`, each with the `@forge/*` packages it imports, and every image holds only its service's production dependencies. The sandbox runs from source with the tsx loader, since it compiles custom sections against the kit's sources. The `api` target builds the Studio too, which takes everything that differs between deployments from the API at run time (see [the Studio's README](apps/studio/README.md#site-addresses)), so one image serves every deployment.
 
 ### Running the images
 

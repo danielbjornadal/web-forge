@@ -80,13 +80,14 @@ export async function grantMembership(
   return existing.roles;
 }
 
-/** The signed-in person and the sites they are a member of. */
+/** The signed-in person, the sites they are a member of, and the address template of sites. */
 export async function getMe(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "sites">,
   principal: Principal,
 ): Promise<{
   user: { id: string; email: string; name: string; avatarUrl: string | null };
   isPlatformAdmin: boolean;
+  siteUrlTemplate: string;
   sites: {
     id: string;
     name: string;
@@ -118,6 +119,7 @@ export async function getMe(
       avatarUrl: user.avatarUrl,
     },
     isPlatformAdmin: person.isPlatformAdmin,
+    siteUrlTemplate: deps.sites.urlTemplate,
     sites: memberships,
   };
 }

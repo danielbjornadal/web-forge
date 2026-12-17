@@ -7,7 +7,7 @@ import { UserMenu } from "../auth/user-menu";
 import { useI18n } from "../i18n";
 import { formatDateTime } from "../i18n/format";
 import { Badge, type BadgeTone, Card, EmptyState, Icon, PageHeader } from "../ui/misc";
-import { liveSiteUrl } from "./site/data";
+import { useLiveSiteUrl } from "./site/data";
 import { type SiteListEntry, useSiteList } from "./sites-data";
 
 const statusTone: Record<SiteStatus, BadgeTone> = {
@@ -18,6 +18,7 @@ const statusTone: Record<SiteStatus, BadgeTone> = {
 
 function SiteCard({ site }: { site: SiteListEntry }) {
   const { t, locale } = useI18n();
+  const liveSiteUrl = useLiveSiteUrl();
   const details = useQuery({ queryKey: ["site", site.id], queryFn: () => api.getSite(site.id) });
   const snapshots = useQuery({
     queryKey: ["snapshots", site.id],

@@ -218,7 +218,11 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     logger: pino({ level: "silent" }),
     clock: { now: () => new Date() },
     templates: knownTemplates,
-    sites: { domain: "sites.test", reservedSlugs: [] },
+    sites: {
+      domain: "sites.test",
+      urlTemplate: "https://{hostLabel}.sites.test",
+      reservedSlugs: [],
+    },
     preview: { signingSecret: testSigningSecret, baseUrl: "http://preview.localhost:3200" },
     studio: { url: testStudioOrigin },
     media: {

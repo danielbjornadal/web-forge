@@ -11,7 +11,7 @@ import { Dialog } from "../../ui/dialog";
 import { describedBy, FieldShell, Input, useFieldId } from "../../ui/field";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
-import { liveSiteUrl, useSite } from "./data";
+import { useLiveSiteUrl, useSite } from "./data";
 import { addDomainError, failureKey, useDomains } from "./domains-data";
 import { SiteScreen } from "./site-layout";
 
@@ -245,6 +245,7 @@ export function DomainsScreen() {
   const canManage = site.data?.actions.includes("manage_members") === true;
   const isPlatformAdmin = useMe().data?.isPlatformAdmin === true;
   const [removing, setRemoving] = useState<DomainView | null>(null);
+  const liveSiteUrl = useLiveSiteUrl();
   const address = site.data ? liveSiteUrl(site.data) : null;
 
   const change = async (action: () => Promise<unknown>) => {
