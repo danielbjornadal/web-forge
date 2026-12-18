@@ -1,0 +1,1 @@
+ALTER TABLE "sites" ADD COLUMN "thumbnail_at" timestamp with time zone;

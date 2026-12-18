@@ -250,6 +250,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       linkSecret: "test-booking-link-secret",
       rateLimits: { perIp: 5, perSite: 100 },
     },
+    screenshot: null,
     ...overrides,
   };
 }

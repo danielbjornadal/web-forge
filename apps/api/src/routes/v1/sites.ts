@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../../env";
@@ -9,11 +10,14 @@ import {
   archiveSite,
   type CreateSiteInput,
   createSite,
+  deleteSite,
   getSite,
   listSites,
+  restoreSite,
   type UpdateSettingsInput,
   updateSiteSettings,
 } from "../../services/sites";
+import { openSiteThumbnail } from "../../services/thumbnails";
 import { readJson } from "./http";
 
 const rollbackSchema = z.strictObject({ snapshotId: z.string() });
@@ -41,9 +45,27 @@ export function siteRoutes(deps: ServiceDeps) {
       );
       return c.json({ site });
     })
+    .delete("/sites/:siteId", async (c) => {
+      await deleteSite(deps, c.get("principal"), c.req.param("siteId"));
+      return c.body(null, 204);
+    })
     .post("/sites/:siteId/archive", async (c) =>
       c.json({ site: await archiveSite(deps, c.get("principal"), c.req.param("siteId")) }),
     )
+    .post("/sites/:siteId/restore", async (c) =>
+      c.json({ site: await restoreSite(deps, c.get("principal"), c.req.param("siteId")) }),
+    )
+    .get("/sites/:siteId/thumbnail", async (c) => {
+      const image = await openSiteThumbnail(deps, c.get("principal"), c.req.param("siteId"));
+      const headers: Record<string, string> = {
+        "content-type": "image/webp",
+        "x-content-type-options": "nosniff",
+        "cache-control": "private, max-age=31536000, immutable",
+      };
+      if (image.contentLength !== undefined)
+        headers["content-length"] = String(image.contentLength);
+      return new Response(Readable.toWeb(image.body) as ReadableStream, { status: 200, headers });
+    })
     .get("/sites/:siteId/draft", async (c) =>
       c.json(await getDraft(deps, c.get("principal"), c.req.param("siteId"))),
     )

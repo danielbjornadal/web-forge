@@ -54,6 +54,7 @@ const services: ServiceDeps = {
   },
   mailer,
   bookings: config.bookings,
+  screenshot: config.screenshot,
   limits: actionLimiter(),
 };
 const captcha = config.forms.turnstileSecretKey

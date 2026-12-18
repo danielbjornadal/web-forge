@@ -107,6 +107,29 @@ export const nb: Messages = {
     lastPublished: (when: string) => `Sist publisert ${when}`,
     neverPublished: "Ikke publisert ennå",
     status: { draft: "Ikke tatt over", claimed: "Aktivt", archived: "Arkivert" },
+    search: "Søk etter navn eller adresse",
+    filter: "Status",
+    all: "Alle",
+    noMatch: "Ingen nettsteder passer til søket. Prøv en del av navnet eller adressen.",
+    noneArchived:
+      "Ingen arkiverte nettsteder. Et nettsted du arkiverer, blir liggende her til det gjenopprettes.",
+    noneWithStatus: "Ingen nettsteder har denne statusen.",
+    actions: (name: string) => `Flere valg for ${name}`,
+    archive: "Arkiver nettstedet",
+    restore: "Gjenopprett nettstedet",
+    delete: "Slett for godt",
+    archiveTitle: (name: string) => `Arkivere ${name}?`,
+    archiveText:
+      "Nettstedet går offline, og de egne domenene kobles fra. Innholdet beholdes, og nettstedet kan gjenopprettes senere.",
+    deleteTitle: (name: string) => `Slette ${name} for godt?`,
+    deleteText:
+      "Dette fjerner sidene, mediefilene, meldingene, bestillingene, kundene og medlemmene. Det kan ikke angres.",
+    deleteConfirmLabel: "Skriv navnet på nettstedet for å bekrefte",
+    archived: (name: string) => `${name} er arkivert.`,
+    restored: (name: string) => `${name} er gjenopprettet.`,
+    deleted: (name: string) => `${name} er slettet.`,
+    domainsNotReleased:
+      "Et domene for nettstedet kunne ikke fjernes hos Cloudflare. Prøv igjen om litt.",
   },
   site: {
     archived: "Dette nettstedet er arkivert. Du kan se, men ikke endre noe.",
@@ -694,7 +717,8 @@ export const nb: Messages = {
       ownership_not_verified:
         "Eierskapsposten ble ikke funnet innen 72 timer, så domenet ble frigitt. Fjern det og legg det til på nytt.",
       timed_out: "Domenet ble ikke klart innen 14 dager. Sjekk postene, og sjekk på nytt.",
-      site_archived: "Nettstedet er arkivert, så domenet ble koblet fra.",
+      site_archived:
+        "Domenet ble koblet fra da nettstedet ble arkivert. Når nettstedet er gjenopprettet, fjerner du domenet og legger det til på nytt.",
       unknown: "Domenet virker ikke. Sjekk postene, og sjekk på nytt.",
     },
     cloudflareSays: "Detaljer fra Cloudflare:",

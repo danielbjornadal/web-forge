@@ -1,5 +1,6 @@
 import type { Database } from "@forge/db";
 import type { Logger } from "../logger";
+import type { ScreenshotSettings } from "../mcp/screenshot";
 import type { CustomHostnames } from "./cloudflare";
 import type { ManagedDns } from "./cloudflare-dns";
 import type { CustomSectionRuntime } from "./custom-render";
@@ -88,6 +89,8 @@ export type ServiceDeps = {
   /** E-mail to the business, its employees and its customers. */
   mailer: Mailer;
   bookings: BookingSettings;
+  /** The screenshot service, for the sites' thumbnails; null without `SCREENSHOT_TOKEN`. */
+  screenshot: ScreenshotSettings | null;
   /** DNS and HTTP used by imports by URL; tests replace them. */
   fetchTransport?: UrlFetchTransport;
   /** How often each principal may do the costly actions; absent, as often as it likes (the CLI, tests). */

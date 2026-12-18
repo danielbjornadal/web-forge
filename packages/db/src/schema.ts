@@ -139,6 +139,8 @@ export const sites = pgTable(
     publishedSnapshotId: uuid("published_snapshot_id"),
     /** Incremented on every draft change; writers send the revision they read (optimistic locking). */
     draftRevision: integer("draft_revision").notNull().default(0),
+    /** When the screenshot of the home page in storage, `sites/<id>/thumbnail.webp`, was taken. */
+    thumbnailAt: timestamp("thumbnail_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

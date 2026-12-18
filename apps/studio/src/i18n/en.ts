@@ -104,6 +104,28 @@ export const en = {
     lastPublished: (when: string) => `Last published ${when}`,
     neverPublished: "Not published yet",
     status: { draft: "Not taken over", claimed: "Active", archived: "Archived" },
+    search: "Search by name or address",
+    filter: "Status",
+    all: "All",
+    noMatch: "No websites match your search. Try part of the name or the address.",
+    noneArchived: "No archived websites. A website you archive stays here until it is restored.",
+    noneWithStatus: "No websites have this status.",
+    actions: (name: string) => `More actions for ${name}`,
+    archive: "Archive site",
+    restore: "Restore site",
+    delete: "Delete permanently",
+    archiveTitle: (name: string) => `Archive ${name}?`,
+    archiveText:
+      "The website goes offline and its custom domains are disconnected. Its content is kept, and it can be restored later.",
+    deleteTitle: (name: string) => `Delete ${name} permanently?`,
+    deleteText:
+      "This removes its pages, media files, messages, bookings, customers and members. It cannot be undone.",
+    deleteConfirmLabel: "Type the website's name to confirm",
+    archived: (name: string) => `Archived ${name}.`,
+    restored: (name: string) => `Restored ${name}.`,
+    deleted: (name: string) => `Deleted ${name}.`,
+    domainsNotReleased:
+      "A domain of the website could not be removed at Cloudflare. Try again in a moment.",
   },
   site: {
     archived: "This site is archived. You can look, but not change anything.",
@@ -687,7 +709,8 @@ export const en = {
       ownership_not_verified:
         "The ownership record was not found within 72 hours, so the domain was released. Remove it and add it again.",
       timed_out: "The domain was not ready within 14 days. Check the records, then check again.",
-      site_archived: "The site is archived, so the domain was disconnected.",
+      site_archived:
+        "The domain was disconnected when the site was archived. Once the site is restored, remove the domain and add it again.",
       unknown: "The domain does not work. Check the records, then check again.",
     },
     cloudflareSays: "Details from Cloudflare:",

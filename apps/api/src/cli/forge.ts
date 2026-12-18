@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { loadConfig, loadConfigOrExit } from "@forge/config";
 import { createDb, loadDbConfig } from "@forge/db";
+import { createS3Client } from "@forge/storage";
 import { pino } from "pino";
 import { ZodError, z } from "zod";
 import {
@@ -11,7 +12,7 @@ import {
   revokeApiKey,
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
-import { bookingLinkSecret, loadDomainConfig } from "../config";
+import { bookingLinkSecret, loadApiConfig, loadDomainConfig } from "../config";
 import { AppError } from "../errors";
 import { purgeCustomers, sendBookingReminders } from "../services/bookings/jobs";
 import { createClaimLink } from "../services/claims";
@@ -21,6 +22,8 @@ import { systemClock } from "../services/deps";
 import { dnsTxtResolver, refreshDomainsExclusively } from "../services/domains";
 import { smtpMailer } from "../services/forms/mailer";
 import { purgeFormSubmissions } from "../services/forms/retention";
+import { s3MediaStorage } from "../services/media/storage";
+import { captureMissingThumbnails } from "../services/thumbnails";
 
 const usage = `Usage: npm run forge -w @forge/api -- <command>
 
@@ -34,6 +37,7 @@ Commands:
   purge-customers
   send-booking-reminders
   refresh-domains
+  capture-thumbnails
 
 Scopes: ${scopes.join(", ")}`;
 
@@ -216,6 +220,25 @@ async function main(argv: string[]): Promise<void> {
           return;
         }
         console.log(JSON.stringify(summary, null, 2));
+        return;
+      }
+      case "capture-thumbnails": {
+        const config = loadConfigOrExit(() => loadApiConfig());
+        if (!config.screenshot) throw new UsageError("Set SCREENSHOT_TOKEN first");
+        const s3 = createS3Client(config.s3);
+        try {
+          const result = await captureMissingThumbnails({
+            db,
+            storage: s3MediaStorage(s3, config.s3.bucket),
+            logger: pino({ level: "warn" }, pino.destination(2)),
+            clock: systemClock,
+            preview: config.preview,
+            screenshot: config.screenshot,
+          });
+          console.log(JSON.stringify(result, null, 2));
+        } finally {
+          s3.destroy();
+        }
         return;
       }
       default:

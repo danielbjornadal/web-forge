@@ -1,6 +1,6 @@
 # Screenshot service
 
-`@forge/screenshot` is an internal service that captures desktop and mobile images of draft preview pages, so the API's MCP tool can show an agent what a draft looks like. It takes one page per request, loads it in a shared Chromium headless shell and answers with the image. It is not meant to be reachable from the internet: only the API calls it, with a shared bearer token.
+`@forge/screenshot` is an internal service that captures desktop and mobile images of draft preview pages, so the API's MCP tool can show an agent what a draft looks like and the Studio's site list can show each site's home page. It takes one page per request, loads it in a shared Chromium headless shell and answers with the image. It is not meant to be reachable from the internet: only the API calls it, with a shared bearer token.
 
 ## Run it in development
 

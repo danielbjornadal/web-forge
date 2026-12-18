@@ -3,19 +3,26 @@ import {
   desc,
   domains,
   eq,
+  inArray,
+  isNotNull,
   like,
+  media,
   newPreviewToken,
   or,
   pages,
   previewHostLabel,
   type Site,
+  type SQL,
   siteMembers,
   sites,
+  snapshots,
+  sql,
   workspaces,
 } from "@forge/db";
 import {
   defaultThemeTokens,
   type Issue,
+  type MediaVariant,
   pageSchema,
   type SiteLocale,
   type SiteSettings,
@@ -25,7 +32,7 @@ import {
   themeTokensSchema,
 } from "@forge/schema";
 import { z } from "zod";
-import { authorizeSite, requireScope, siteActionsOf } from "../auth/authorize";
+import { authorizeSite, requirePerson, requireScope, siteActionsOf } from "../auth/authorize";
 import type { Principal, SiteAction } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
@@ -52,6 +59,8 @@ export type SiteView = {
    */
   hostLabel: string;
   claimedAt: string | null;
+  /** When the screenshot of the home page was taken; null when there is none. */
+  thumbnailAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -69,6 +78,7 @@ export function siteView(row: Site): SiteView {
     publishedSnapshotId: row.publishedSnapshotId,
     hostLabel: row.status === "claimed" ? row.slug : previewHostLabel(row),
     claimedAt: row.claimedAt?.toISOString() ?? null,
+    thumbnailAt: row.thumbnailAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -295,31 +305,77 @@ export async function getSite(
   return { ...siteView(site), actions: await siteActionsOf(deps.db, principal, site) };
 }
 
+/** A site in a list, with what tells it apart at a glance. */
+export type SiteListEntry = SiteView & {
+  /** When the published snapshot was published; null for a site that is not published. */
+  publishedAt: string | null;
+  /** The hostname of the site's active primary domain. */
+  primaryDomain: string | null;
+  /** The favicon's media item and its smallest WebP copy; `variant` is null for a file without copies, such as an SVG. */
+  favicon: { mediaId: string; variant: string | null } | null;
+};
+
+/** The file name of the smallest WebP copy, as the media content route takes it. */
+function smallestWebp(variants: MediaVariant[]): string | null {
+  const [smallest] = variants.filter((v) => v.format === "webp").sort((a, b) => a.width - b.width);
+  return smallest?.storageKey.split("/").pop() ?? null;
+}
+
 /** The sites the principal may read: a key's workspace (or its one site), a person's memberships. */
 export async function listSites(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
-): Promise<SiteView[]> {
+): Promise<SiteListEntry[]> {
+  let where: SQL | undefined;
   if (principal.kind === "api_key") {
     requireScope(principal, "sites:read");
-    const where =
+    where =
       principal.siteId === null
         ? eq(sites.workspaceId, principal.workspaceId)
         : and(eq(sites.workspaceId, principal.workspaceId), eq(sites.id, principal.siteId));
-    const rows = await deps.db.select().from(sites).where(where).orderBy(desc(sites.createdAt));
-    return rows.map(siteView);
-  }
-  if (principal.isPlatformAdmin) {
-    const rows = await deps.db.select().from(sites).orderBy(desc(sites.createdAt));
-    return rows.map(siteView);
+  } else if (!principal.isPlatformAdmin) {
+    where = inArray(
+      sites.id,
+      deps.db
+        .select({ siteId: siteMembers.siteId })
+        .from(siteMembers)
+        .where(eq(siteMembers.userId, principal.userId)),
+    );
   }
   const rows = await deps.db
-    .select({ site: sites })
+    .select({
+      site: sites,
+      publishedAt: snapshots.createdAt,
+      primaryDomain: domains.hostname,
+      faviconId: media.id,
+      faviconVariants: media.variants,
+    })
     .from(sites)
-    .innerJoin(siteMembers, eq(siteMembers.siteId, sites.id))
-    .where(eq(siteMembers.userId, principal.userId))
+    .leftJoin(
+      snapshots,
+      and(eq(snapshots.siteId, sites.id), eq(snapshots.id, sites.publishedSnapshotId)),
+    )
+    .leftJoin(
+      domains,
+      and(eq(domains.siteId, sites.id), eq(domains.isPrimary, true), eq(domains.status, "active")),
+    )
+    .leftJoin(
+      media,
+      and(
+        eq(media.siteId, sites.id),
+        eq(sql`${media.id}::text`, sql`${sites.settings}->'favicon'->>'mediaId'`),
+      ),
+    )
+    .where(where)
     .orderBy(desc(sites.createdAt));
-  return rows.map((r) => siteView(r.site));
+  return rows.map((r) => ({
+    ...siteView(r.site),
+    publishedAt: r.publishedAt?.toISOString() ?? null,
+    primaryDomain: r.primaryDomain,
+    favicon: r.faviconId
+      ? { mediaId: r.faviconId, variant: smallestWebp(r.faviconVariants ?? []) }
+      : null,
+  }));
 }
 
 export const updateSettingsInputSchema = z.strictObject({
@@ -401,4 +457,93 @@ export async function archiveSite(
     deps.logger.warn({ err, siteId: site.id }, "Releasing an archived site's domains failed"),
   );
   return archived;
+}
+
+/**
+ * Restores an archived site: `claimed` when it was claimed, `draft` before. Its domains stay
+ * disconnected; they are removed and added again.
+ */
+export async function restoreSite(
+  deps: Pick<ServiceDeps, "db">,
+  principal: Principal,
+  siteId: string,
+): Promise<SiteView> {
+  const site = await authorizeSite(deps.db, principal, siteId, "manage_members", {
+    allowArchived: true,
+  });
+  if (site.status !== "archived")
+    throw new AppError("conflict", "The site is not archived", { reason: "site_not_archived" });
+  return deps.db.transaction(async (tx) => {
+    const status = site.claimedAt ? "claimed" : "draft";
+    const [row] = await tx
+      .update(sites)
+      .set({ status })
+      .where(and(eq(sites.id, site.id), eq(sites.status, "archived")))
+      .returning();
+    if (!row)
+      throw new AppError("conflict", "The site is not archived", { reason: "site_not_archived" });
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: row.workspaceId,
+      siteId: row.id,
+      action: "site.restore",
+      details: { status },
+    });
+    return siteView(row);
+  });
+}
+
+/**
+ * Deletes an archived site for good: the site with everything that belongs to it, then its
+ * files, so a site is never left without them. Only a platform admin signed in to the Studio
+ * may. A domain still at Cloudflare is released first, and refuses the deletion with
+ * `domains_not_released` while that fails. A failure to remove the files is logged with the
+ * folder that holds them. The audit log keeps its entries.
+ */
+export async function deleteSite(
+  deps: Pick<ServiceDeps, "db" | "domains" | "logger" | "storage">,
+  principal: Principal,
+  siteId: string,
+): Promise<void> {
+  const site = await authorizeSite(deps.db, principal, siteId, "read");
+  const person = requirePerson(principal);
+  if (!person.isPlatformAdmin)
+    throw new AppError("forbidden", "Only a platform admin can delete a site", {
+      reason: "platform_admin_only",
+    });
+  if (site.status !== "archived")
+    throw new AppError("conflict", "Archive the site before deleting it", {
+      reason: "site_not_archived",
+    });
+  await releaseSiteDomains(deps, principal, site.id);
+  const held = await deps.db
+    .select({ hostname: domains.hostname })
+    .from(domains)
+    .where(and(eq(domains.siteId, site.id), isNotNull(domains.cloudflareId)));
+  if (held.length > 0)
+    throw new AppError("conflict", "Some of the site's domains are still at Cloudflare", {
+      reason: "domains_not_released",
+      hostnames: held.map((d) => d.hostname),
+    });
+  await deps.db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(sites)
+      .where(and(eq(sites.id, site.id), eq(sites.status, "archived")))
+      .returning({ id: sites.id });
+    if (removed.length === 0)
+      throw new AppError("conflict", "The site is not archived", { reason: "site_not_archived" });
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "site.delete",
+      details: { slug: site.slug, name: site.name },
+    });
+  });
+  const prefix = `sites/${site.id}/`;
+  await deps.storage
+    .delete(await deps.storage.list(prefix))
+    .catch((err: unknown) =>
+      deps.logger.error({ err, siteId: site.id, prefix }, "Removing a deleted site's files failed"),
+    );
 }

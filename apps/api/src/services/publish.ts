@@ -7,6 +7,7 @@ import { recordAudit } from "./audit";
 import { isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
 import { readDraft } from "./draft";
+import { refreshSiteThumbnail, type ThumbnailDeps } from "./thumbnails";
 
 /**
  * The most JSON a published snapshot holds. The renderer keeps published documents in a
@@ -43,10 +44,11 @@ function snapshotSummary(
  * `invalid_document` and its issues. When the draft changes while it renders, it is read
  * and rendered once more; when it changes again, the publish is refused with
  * `draft_changed`. Publishes of one site store their snapshots one at a time, as each
- * holds the site row's lock from its revision check until it commits.
+ * holds the site row's lock from its revision check until it commits. The site's thumbnail
+ * is captured afterwards, without waiting for it.
  */
 export async function publishSite(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "limits">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "limits"> & ThumbnailDeps,
   principal: Principal,
   siteId: string,
 ): Promise<SnapshotSummary> {
@@ -70,7 +72,10 @@ export async function publishSite(
         ],
       });
     const snapshot = await storeSnapshot(deps, principal, siteId, draft);
-    if (snapshot) return snapshot;
+    if (snapshot) {
+      void refreshSiteThumbnail(deps, siteId);
+      return snapshot;
+    }
   }
   throw new AppError(
     "draft_changed",

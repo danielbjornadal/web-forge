@@ -116,7 +116,8 @@ const failureWords: Record<string, string> = {
   ownership_not_verified:
     "The ownership record was not found within 72 hours, so the hostname was released.",
   timed_out: "The domain was not ready within 14 days.",
-  site_archived: "The site is archived, so the domain was disconnected.",
+  site_archived:
+    "The domain was disconnected when the site was archived. Once the site is restored, remove the domain and add it again.",
 };
 
 const failureText = (reason: string | undefined) =>

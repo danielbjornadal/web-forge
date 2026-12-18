@@ -77,12 +77,23 @@ export type SiteView = {
   /** The first label of the site's hostname under the sites domain: the slug once claimed, `<slug>-<preview token>` before. */
   hostLabel: string;
   claimedAt: string | null;
+  /** When the screenshot of the home page was taken; null when there is none. */
+  thumbnailAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
 /** A site as `GET /v1/sites/:siteId` answers it: with what the signed-in person may do. */
 export type SiteDetails = SiteView & { actions: SiteAction[] };
+
+/** A site as `GET /v1/sites` answers it: with what tells it apart at a glance. */
+export type SiteListItem = SiteView & {
+  publishedAt: string | null;
+  /** The hostname of the site's active primary domain. */
+  primaryDomain: string | null;
+  /** The favicon's media item and its smallest WebP copy; `variant` is null for a file without copies. */
+  favicon: { mediaId: string; variant: string | null } | null;
+};
 
 export type PageView = {
   id: string;

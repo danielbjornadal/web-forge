@@ -37,6 +37,7 @@ import type {
   PageView,
   PreviewLink,
   SiteDetails,
+  SiteListItem,
   SiteRole,
   SiteView,
   SnapshotSummary,
@@ -64,8 +65,21 @@ export const api = {
   acceptInvite: (token: string) =>
     request<{ siteId: string }>(`/v1/invites/${enc(token)}/accept`, { method: "POST", body: {} }),
 
-  listSites: () => request<{ sites: SiteView[] }>("/v1/sites").then((r) => r.sites),
+  listSites: () => request<{ sites: SiteListItem[] }>("/v1/sites").then((r) => r.sites),
   getSite: (siteId: string) => request<{ site: SiteDetails }>(site(siteId)).then((r) => r.site),
+  archiveSite: (siteId: string) =>
+    request<{ site: SiteView }>(`${site(siteId)}/archive`, { method: "POST", body: {} }).then(
+      (r) => r.site,
+    ),
+  restoreSite: (siteId: string) =>
+    request<{ site: SiteView }>(`${site(siteId)}/restore`, { method: "POST", body: {} }).then(
+      (r) => r.site,
+    ),
+  deleteSite: (siteId: string) =>
+    request<void>(site(siteId), { method: "DELETE", timeoutMs: 120_000 }),
+  /** The screenshot of the home page; `thumbnailAt` in the address keeps a cached copy current. */
+  siteThumbnailPath: (siteId: string, thumbnailAt: string) =>
+    `${site(siteId)}/thumbnail?v=${enc(thumbnailAt)}`,
   updateSettings: (siteId: string, draftRevision: number, settings: Record<string, unknown>) =>
     request<{ site: SiteView }>(`${site(siteId)}/settings`, {
       method: "PATCH",

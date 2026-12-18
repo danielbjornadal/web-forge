@@ -18,6 +18,7 @@ import {
   createSiteInputSchema,
   getSite,
   listSites,
+  restoreSite,
   type SiteView,
   updateSiteSettings,
 } from "../../services/sites";
@@ -251,6 +252,27 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     async ({ siteId: id }) => {
       const site = await archiveSite(deps, principal, id);
       return { summary: `Archived ${site.name}.`, data: { site: siteSummary(site) } };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_restore_site",
+    {
+      title: "Restore an archived site",
+      description:
+        "Restores an archived site: it is served and can be changed again, as claimed when it was claimed. Domains the archive disconnected stay failed; remove them and add them again. Needs the workspace:admin scope.",
+      input: z.strictObject({ siteId }),
+      output: siteOutput,
+      annotations: annotations.update,
+    },
+    async ({ siteId: id }) => {
+      const site = await restoreSite(deps, principal, id);
+      return {
+        summary: `Restored ${site.name}; status ${site.status}.`,
+        data: { site: siteSummary(site) },
+      };
     },
   );
 }
