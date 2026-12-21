@@ -7,6 +7,8 @@ import { AppError } from "../errors";
 import {
   cancelBookingByLink,
   createPublicBooking,
+  draftBookingInfo,
+  draftSlots,
   type ManageInput,
   manageBooking,
   type PublicBookingDeps,
@@ -96,14 +98,25 @@ export function internalRoutes(options: InternalOptions) {
         }),
       ),
     )
+    .get("/sites/:siteId/draft/bookings", async (c) =>
+      c.json(await draftBookingInfo(options.bookings, c.req.param())),
+    )
+    .get("/sites/:siteId/draft/bookings/slots", async (c) =>
+      c.json(
+        await draftSlots(options.bookings, {
+          ...(c.req.query() as { serviceId: string; from: string; to: string }),
+          ...c.req.param(),
+        }),
+      ),
+    )
     .get("/sites/:siteId/snapshots/:snapshotId/bookings/:sectionId", async (c) =>
       c.json(await publicBookingInfo(options.bookings, c.req.param())),
     )
     .get("/sites/:siteId/snapshots/:snapshotId/bookings/:sectionId/slots", async (c) =>
       c.json(
         await publicSlots(options.bookings, {
-          ...c.req.param(),
           ...(c.req.query() as { serviceId: string; from: string; to: string }),
+          ...c.req.param(),
         }),
       ),
     )

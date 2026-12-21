@@ -421,7 +421,7 @@ export const sectionTypes = {
   booking: defineSectionType({
     label: "Booking",
     description:
-      "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. Until booking is switched on there, the section shows the business's phone and e-mail.",
+      "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. Until booking is switched on there, the section says that online booking is not open.",
     variants: [
       { id: "split", label: "Split", description: "The introduction beside the booking." },
       { id: "centered", label: "Centered", description: "Everything centred in one column." },

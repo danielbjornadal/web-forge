@@ -76,30 +76,33 @@ function Field({
 }
 
 /**
- * The booking. The page holds a form for the visitor's details and how to book without
- * it; the booking script asks the site for the services and free times, builds the
- * choices around the form and sends it. Its texts travel in `data-texts`.
+ * The booking. The page holds a form for the visitor's details; the booking script asks
+ * the site for the services and free times, builds the choices around the form and sends
+ * it. In a preview it shows the draft's offer and the whole form, and sends nothing. Its
+ * texts travel in `data-texts`.
  */
 function Booking({ sectionId, props }: { sectionId: string; props: SectionProps["booking"] }) {
   const context = useRenderContext();
   const { booking: messages } = useMessages();
   const business = context.site.business;
-  const fallback = (
+  const preview = context.mode === "preview";
+  const closed = (
     <div className="space-y-4">
       <p>{messages.closed}</p>
-      <ContactDetails address={[]} phone={business?.phone} email={business?.email} />
+      {(business?.phone || business?.email) && (
+        <ContactDetails address={[]} phone={business.phone} email={business.email} />
+      )}
     </div>
   );
-  if (context.mode !== "published" || !context.booking)
-    return (
-      <div className="space-y-4">
-        <p className="rounded-box border border-dashed border-text/30 p-4 text-muted">
-          {messages.preview}
-        </p>
-        {fallback}
-      </div>
+  if (!context.booking)
+    return preview ? (
+      <p className="rounded-box border border-dashed border-text/30 p-4 text-muted">
+        {messages.preview}
+      </p>
+    ) : (
+      closed
     );
-  const turnstileSiteKey = context.form?.turnstileSiteKey;
+  const turnstileSiteKey = preview ? undefined : context.form?.turnstileSiteKey;
   const texts = {
     ...messages,
     confirmed: props.successMessage || messages.confirmed,
@@ -113,8 +116,15 @@ function Booking({ sectionId, props }: { sectionId: string; props: SectionProps[
       data-endpoint={context.booking.action(sectionId)}
       data-locale={context.locale}
       data-texts={JSON.stringify(texts)}
+      data-preview={preview ? "" : undefined}
     >
-      <div data-booking-closed>{fallback}</div>
+      <p data-booking-loading hidden className="text-muted">
+        {messages.loading}
+      </p>
+      <noscript>{closed}</noscript>
+      <div data-booking-closed hidden>
+        {closed}
+      </div>
       <div data-booking-app hidden className="space-y-6">
         <div data-booking-steps className="space-y-6" />
         <form data-booking-form hidden className="space-y-4">

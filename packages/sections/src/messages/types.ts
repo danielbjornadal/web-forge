@@ -41,9 +41,12 @@ export type Messages = {
     failed: string;
   };
   booking: {
-    /** Shown without script, and while booking is off: how to book instead. */
+    /** Shown without script, and while the site takes no bookings. */
     closed: string;
+    /** Shown in a preview where the section cannot ask for free times. */
     preview: string;
+    /** Told when the form is sent in a preview, which books nothing. */
+    previewNotSent: string;
     chooseService: string;
     chooseEmployee: string;
     anyone: string;

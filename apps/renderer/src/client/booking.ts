@@ -1,9 +1,10 @@
 /*
- * The booking sections of a published page. Without this script the section tells how to
- * book by phone or e-mail; with it, the visitor chooses a service, an employee or anyone
- * free, a day and a free time, fills in the form the page holds and books. A page opened
- * from the link in a booking e-mail (`#booking=<token>`) shows that booking, with a button
- * to cancel it while that is allowed.
+ * The booking sections of a page. The visitor chooses a service, an employee or anyone
+ * free, a day and a free time, fills in the form the page holds and books; while the site
+ * takes no bookings, the section says so. A page opened from the link in a booking e-mail
+ * (`#booking=<token>`) shows that booking, with a button to cancel it while that is
+ * allowed. In a draft preview (`data-preview`) the form shows from the start and sends
+ * nothing.
  */
 
 import type { Messages } from "@forge/sections";
@@ -77,12 +78,15 @@ function setUp(root: HTMLElement) {
   const texts = JSON.parse(root.dataset.texts ?? "{}") as Messages["booking"];
   const locale = root.dataset.locale || "nb-NO";
   const norwegian = locale === "nb-NO" || locale === "nn-NO";
+  const preview = root.dataset.preview !== undefined;
+  const loading = root.querySelector<HTMLElement>("[data-booking-loading]");
   const closed = root.querySelector<HTMLElement>("[data-booking-closed]");
   const app = root.querySelector<HTMLElement>("[data-booking-app]");
   const steps = root.querySelector<HTMLElement>("[data-booking-steps]");
   const form = root.querySelector<HTMLFormElement>("form[data-booking-form]");
   const status = root.querySelector<HTMLElement>("[data-booking-status]");
-  if (!closed || !app || !steps || !form || !status) return;
+  if (!loading || !closed || !app || !steps || !form || !status) return;
+  loading.hidden = false;
   const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
 
   const dayFormat = new Intl.DateTimeFormat(locale, {
@@ -105,8 +109,13 @@ function setUp(root: HTMLElement) {
   };
 
   const show = () => {
+    loading.hidden = true;
     closed.hidden = true;
     app.hidden = false;
+  };
+  const showClosed = () => {
+    loading.hidden = true;
+    closed.hidden = false;
   };
   const say = (text: string) => {
     status.textContent = text;
@@ -309,8 +318,8 @@ function setUp(root: HTMLElement) {
       );
       times.append(
         el("p", "font-semibold", service.arrivalWindow ? texts.chooseWindow : texts.chooseTime),
-        nav,
       );
+      if (!earlier.disabled || !later.disabled) times.append(nav);
       if (!state.days) times.append(el("p", "text-muted", texts.loading));
       else if (state.days.every((d) => d.slots.length === 0))
         times.append(el("p", "text-muted", texts.noTimes));
@@ -357,12 +366,16 @@ function setUp(root: HTMLElement) {
       }
     }
     steps.replaceChildren(...parts);
-    form.hidden = !state.slot;
+    form.hidden = !state.slot && !preview;
   };
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const { service, slot } = state;
+    if (preview) {
+      say(texts.previewNotSent);
+      return;
+    }
     if (!service || !slot || submit?.disabled) return;
     const body = new URLSearchParams();
     for (const [name, value] of new FormData(form))
@@ -411,6 +424,7 @@ function setUp(root: HTMLElement) {
     const answer = response?.ok ? ((await response.json()) as Info) : null;
     if (!answer?.open || answer.services.length === 0) {
       if (previousId) say(texts.failed);
+      else showClosed();
       return;
     }
     info = answer;

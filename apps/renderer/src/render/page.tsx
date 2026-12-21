@@ -16,7 +16,7 @@ export type AssetUrls = {
   stylesheet: string;
   script: string;
   previewScript: string;
-  /** Included on published pages with a booking section. */
+  /** Included on pages with a booking section where its requests are answered. */
   bookingScript: string;
   fonts: readonly FontFile[];
 };
@@ -38,7 +38,7 @@ export type PageRenderInput = {
   form?: NonNullable<RenderContextValue["form"]>;
   /** The page in each of the site's languages; empty or absent for a site in one language. */
   languages?: readonly PageLanguage[];
-  /** Where booking sections send their requests; absent where visitors cannot book. */
+  /** Where booking sections send their requests; absent where they cannot ask for free times. */
   booking?: NonNullable<RenderContextValue["booking"]>;
 };
 
@@ -194,7 +194,7 @@ export function renderPage(input: PageRenderInput): string {
     ...(customCss ? [`<style>${cssForStyle(customCss)}</style>`] : []),
     `<script src="${escapeHtml(input.assets.script)}" defer></script>`,
     ...(preview ? [`<script src="${escapeHtml(input.assets.previewScript)}" defer></script>`] : []),
-    ...(!preview && input.booking && pageHasBooking(page)
+    ...(input.booking && pageHasBooking(page)
       ? [`<script src="${escapeHtml(input.assets.bookingScript)}" defer></script>`]
       : []),
     ...turnstile,

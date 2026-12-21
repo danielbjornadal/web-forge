@@ -34,29 +34,30 @@ const texts = {
   nb: {
     customerSubject: {
       requested: (site: string) => `Vi har fått bestillingen din – ${site}`,
-      confirmed: (site: string) => `Timen din er bekreftet – ${site}`,
+      confirmed: (site: string) => `Bestillingen din er bekreftet – ${site}`,
       declined: (site: string) => `Vi kan dessverre ikke ta imot bestillingen – ${site}`,
-      cancelled: (site: string) => `Timen din er avlyst – ${site}`,
-      moved: (site: string) => `Timen din er flyttet – ${site}`,
-      reminder: (site: string) => `Påminnelse om timen din – ${site}`,
+      cancelled: (site: string) => `Bestillingen din er avlyst – ${site}`,
+      moved: (site: string) => `Bestillingen din er flyttet – ${site}`,
+      reminder: (site: string) => `Påminnelse om bestillingen din – ${site}`,
     },
     customerIntro: {
-      requested: "Takk for bestillingen. Vi sender en ny e-post når timen er bekreftet.",
-      confirmed: "Timen din er bekreftet.",
-      declined: "Vi kan dessverre ikke ta imot denne bestillingen. Ta kontakt for en annen tid.",
-      cancelled: "Timen din er avlyst.",
-      moved: "Timen din er flyttet til et nytt tidspunkt.",
-      reminder: "Dette er en påminnelse om timen din.",
+      requested: "Takk for bestillingen. Vi sender en ny e-post når den er bekreftet.",
+      confirmed: "Bestillingen din er bekreftet.",
+      declined:
+        "Vi kan dessverre ikke ta imot denne bestillingen. Velg gjerne en annen tid på nettsiden.",
+      cancelled: "Bestillingen din er avlyst.",
+      moved: "Bestillingen din er flyttet til et nytt tidspunkt.",
+      reminder: "Dette er en påminnelse om bestillingen din.",
     },
     staffSubject: {
-      new: (service: string, when: string) => `Ny time: ${service} ${when}`,
+      new: (service: string, when: string) => `Ny bestilling: ${service} ${when}`,
       cancelled: (service: string, when: string) => `Avlyst: ${service} ${when}`,
       moved: (service: string, when: string) => `Flyttet: ${service} til ${when}`,
     },
     staffIntro: {
-      new: (customer: string) => `${customer} har fått en time.`,
-      cancelled: (customer: string) => `Timen til ${customer} er avlyst.`,
-      moved: (customer: string) => `Timen til ${customer} er flyttet.`,
+      new: (customer: string) => `Ny bestilling fra ${customer}.`,
+      cancelled: (customer: string) => `Bestillingen til ${customer} er avlyst.`,
+      moved: (customer: string) => `Bestillingen til ${customer} er flyttet.`,
     },
     labels: {
       service: "Tjeneste",
@@ -65,7 +66,7 @@ const texts = {
       arrival: "Ankomst",
       customer: "Kunde",
     },
-    manage: "Se eller avbestill timen:",
+    manage: "Se eller avbestill bestillingen:",
     contact: "Spørsmål? Kontakt oss:",
     at: " kl. ",
   },
@@ -81,7 +82,8 @@ const texts = {
     customerIntro: {
       requested: "Thank you for your booking. We will e-mail you again once it is confirmed.",
       confirmed: "Your booking is confirmed.",
-      declined: "Unfortunately we cannot take this booking. Get in touch for another time.",
+      declined:
+        "Unfortunately we cannot take this booking. You are welcome to choose another time on our website.",
       cancelled: "Your booking is cancelled.",
       moved: "Your booking has moved to a new time.",
       reminder: "This is a reminder of your booking.",

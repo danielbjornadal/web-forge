@@ -136,7 +136,7 @@ Logs carry the site and section ids of a dropped or refused post and its reason,
 
 ## Booking
 
-A booking section's page holds a form for the visitor's details, and the text and contact details that tell how to book without it. On published pages with a booking section the renderer loads `booking.<hash>.js`, which asks the section's endpoint what it offers and, when the site takes bookings, builds the choice of service, employee, day and free time around the form. The endpoints are on the site's own host, like contact form posts, and answer `403` on `PREVIEW_HOST`, where a booking section shows a note in its place:
+A booking section's page holds a form for the visitor's details, and a text for when the site takes no bookings, shown also without script. On pages with a booking section the renderer loads `booking.<hash>.js`, which says it is finding free times, asks the section's endpoint what it offers and, when the site takes bookings, builds the choice of service, employee, day and free time around the form. The endpoints are on the site's own host, like contact form posts:
 
 | Request                                           | Forwarded to the API under `${API_INTERNAL_URL}/internal/sites/<siteId>/` | Answers                                                                            |
 | ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -144,6 +144,8 @@ A booking section's page holds a form for the visitor's details, and the text an
 | `GET …/slots?serviceId=&employeeId=&from=&to=`    | `GET snapshots/<snapshotId>/bookings/<sectionId>/slots`                   | `{ days: [{ date, slots: [{ startsAt, employeeIds }] }] }`, cached 5 s             |
 | `POST /_forge/booking/<sectionId>`                | `POST snapshots/<snapshotId>/bookings/<sectionId>`                        | `{ ok: true, status, startsAt, endsAt, arrivalWindow, serviceName, employeeName }` |
 | `POST …/manage`, `POST …/cancel` with `{ token }` | `POST bookings/manage`, `POST bookings/cancel`                            | The booking the token names, with `arrivalWindow` and `canCancel`                  |
+
+On `PREVIEW_HOST` the script reads the draft instead: `GET /_preview/<token>/_forge/booking/<sectionId>` and its `/slots` go to `GET draft/bookings` and `GET draft/bookings/slots`, uncached, when the draft holds the section. They answer before the site is claimed and while booking is off, so a preview shows the services, free times and the whole form. Sending the form in a preview only says that nothing was sent, and a `POST` to a booking endpoint on `PREVIEW_HOST` answers `403`.
 
 Each service gives `arrivalWindow` and `confirmation`. For an appointment the script shows the start time. For an arrival window it shows a range, using `durationMinutes` for the choices and the booking's `endsAt` on the customer's link. Slots list employees with a place left, not their capacity or other bookings. With `confirmation: "manual"` the form sends a request (`requested`), which holds a place pending approval.
 

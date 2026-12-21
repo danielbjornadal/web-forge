@@ -41,8 +41,9 @@ export const de: Messages = {
       "Die Nachricht wurde nicht gesendet. Bitte versuchen Sie es erneut oder kontaktieren Sie uns per Telefon oder E-Mail.",
   },
   booking: {
-    closed: "Rufen Sie uns an oder schreiben Sie uns, um einen Termin zu buchen.",
+    closed: "Die Online-Buchung ist gerade nicht geöffnet.",
     preview: "Hier wählen Besucher Leistung, Mitarbeiter und freien Termin.",
+    previewNotSent: "Vorschau: Die Buchung wird nicht gesendet.",
     chooseService: "Leistung wählen",
     chooseEmployee: "Bei",
     anyone: "Erster freier Termin",
@@ -66,15 +67,13 @@ export const de: Messages = {
     sendingRequest: "Anfrage wird gesendet …",
     confirmed: "Ihr Termin ist gebucht. Sie erhalten eine Bestätigung per E-Mail.",
     requested: "Vielen Dank! Wir schreiben Ihnen, sobald der Termin bestätigt ist.",
-    failed:
-      "Die Buchung hat nicht geklappt. Bitte versuchen Sie es erneut, oder rufen Sie uns an oder schreiben Sie uns.",
+    failed: "Die Buchung hat nicht geklappt. Bitte versuchen Sie es gleich noch einmal.",
     slotTaken: "Dieser Termin wurde gerade vergeben. Bitte wählen Sie einen anderen.",
     change: "Ändern",
     manageTitle: "Ihr Termin",
     cancel: "Termin absagen",
     cancelled: "Der Termin ist abgesagt.",
-    cannotCancel:
-      "Für eine Absage online ist es zu spät. Bitte rufen Sie uns an oder schreiben Sie uns.",
+    cannotCancel: "Für eine Absage online ist es zu spät.",
     linkInvalid: "Dieser Link funktioniert nicht mehr.",
     statusConfirmed: "Bestätigt",
     statusRequested: "Wartet auf Bestätigung",

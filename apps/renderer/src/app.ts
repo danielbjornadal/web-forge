@@ -10,7 +10,12 @@ import { type Template, templateById, templates } from "@forge/sections";
 import { type Context, Hono } from "hono";
 import { requestId } from "hono/request-id";
 import type { SiteAssets } from "./assets";
-import { type BookingAction, type BookingSettings, bookingRequest } from "./booking/route";
+import {
+  type BookingAction,
+  type BookingSettings,
+  bookingRequest,
+  previewBookingRequest,
+} from "./booking/route";
 import { crossOriginPost, type FormSettings, receiveFormPost } from "./forms/route";
 import { signFormToken } from "./forms/token";
 import { contentSecurityPolicy, htmlHeaders } from "./headers";
@@ -35,6 +40,7 @@ const formPath = /^(?:\/([a-z]{2}))?\/_forge\/forms\/([A-Za-z0-9_-]{1,64})$/;
 const previewFormPath = /^\/_preview\/[^/]+(?:\/[a-z]{2})?\/_forge\/forms\/[^/]+$/;
 const bookingPath = /^\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(?:\/(slots|manage|cancel))?$/;
 const previewBookingPath = /^\/_preview\/[^/]+\/_forge\/booking\//;
+const draftBookingPath = /^\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(\/slots)?$/;
 
 export type AppEnv = { Variables: { requestId: string; logger: Logger } };
 
@@ -264,6 +270,17 @@ export function createApp(deps: AppDeps) {
     if (!result.ok)
       return errorResponse(result.reason === "invalid_token" ? 404 : 503, previewHeaders);
 
+    const bookingRead = draftBookingPath.exec(rest);
+    if (bookingRead?.[1])
+      return deps.bookings
+        ? previewBookingRequest(c, {
+            siteId: result.siteId,
+            document: result.document,
+            sectionId: bookingRead[1],
+            action: bookingRead[2] ? "slots" : "info",
+            settings: deps.bookings,
+          })
+        : c.json({ ok: false, code: "closed" }, 404, { "Cache-Control": "no-store" });
     const media = mediaPath.exec(rest);
     if (media?.[1] && media[2])
       return serveMedia(deps.media, result.document, decodeSegment(media[1]), media[2], {
@@ -297,6 +314,12 @@ export function createApp(deps: AppDeps) {
       issues: result.issues,
       headers: previewHeaders,
       form: formContext(result.siteId),
+      ...(deps.bookings && {
+        booking: {
+          action: (sectionId: string) =>
+            `/_preview/${token}/_forge/booking/${encodeURIComponent(sectionId)}`,
+        },
+      }),
     });
   }
 

@@ -18,6 +18,8 @@ import { bookingLinkToken } from "./links";
 import {
   cancelBookingByLink,
   createPublicBooking,
+  draftBookingInfo,
+  draftSlots,
   manageBooking,
   type PublicBookingDeps,
   publicBookingInfo,
@@ -310,4 +312,21 @@ it("offers only services some active employee does", async () => {
     { id: ids.quick, arrivalWindow: false, confirmation: "automatic" },
     { id: ids.manual, arrivalWindow: true, confirmation: "manual" },
   ]);
+});
+
+it("shows a draft what visitors will be offered while booking is switched off", async () => {
+  await db
+    .update(bookingSettings)
+    .set({ enabled: false })
+    .where(eq(bookingSettings.siteId, ref.siteId));
+  expect(await publicBookingInfo(deps, ref)).toEqual({ open: false });
+  expect((await draftBookingInfo(deps, ref)).open).toBe(true);
+  const day = "2030-01-07";
+  const { days } = await draftSlots(deps, {
+    siteId: ref.siteId,
+    serviceId: ids.quick,
+    from: day,
+    to: day,
+  });
+  expect(days[0]?.slots.length).toBeGreaterThan(0);
 });

@@ -138,7 +138,15 @@ export async function publicBookingInfo(
   const ref = sectionRefSchema.parse(rawRef);
   const found = await section(deps.db, ref);
   if (!found.open) return { open: false };
-  const setup = await loadSetup(deps.db, found.site.id);
+  return offer(deps.db, found.site, found.settings);
+}
+
+async function offer(
+  db: ServiceDeps["db"],
+  site: Site,
+  settings: BookingSettingsView,
+): Promise<PublicBookingInfo> {
+  const setup = await loadSetup(db, site.id);
   const services = setup.services.filter((s) => s.active);
   const employees = setup.employees
     .filter((e) => e.active)
@@ -162,7 +170,7 @@ export async function publicBookingInfo(
         price: s.price,
       })),
     employees: employees.filter((e) => e.serviceIds.length > 0),
-    horizonDays: found.settings.horizonDays,
+    horizonDays: settings.horizonDays,
   };
 }
 
@@ -172,19 +180,46 @@ const websiteRules = (settings: BookingSettingsView) => ({
   horizonDays: settings.horizonDays,
 });
 
+const slotQuery = {
+  serviceId: z.string().max(64),
+  employeeId: z.string().max(64).optional(),
+  from: z.iso.date(),
+  to: z.iso.date(),
+};
+
+const withinSlotRange = (q: { from: string; to: string }) =>
+  q.from <= q.to && daysBetween(q.from, q.to) < MAX_SLOT_DAYS;
+const slotRangeIssue = {
+  message: `From must not be after to, and at most ${MAX_SLOT_DAYS} days apart`,
+  path: ["to"],
+};
+
 export const publicSlotsInputSchema = sectionRefSchema
-  .extend({
-    serviceId: z.string().max(64),
-    employeeId: z.string().max(64).optional(),
-    from: z.iso.date(),
-    to: z.iso.date(),
-  })
-  .refine((q) => q.from <= q.to && daysBetween(q.from, q.to) < MAX_SLOT_DAYS, {
-    message: `From must not be after to, and at most ${MAX_SLOT_DAYS} days apart`,
-    path: ["to"],
-  });
+  .extend(slotQuery)
+  .refine(withinSlotRange, slotRangeIssue);
 
 export type PublicSlotsInput = z.input<typeof publicSlotsInputSchema>;
+
+async function freeSlots(
+  deps: Pick<ServiceDeps, "db" | "clock">,
+  site: Site,
+  settings: BookingSettingsView,
+  q: { serviceId: string; employeeId?: string | undefined; from: string; to: string },
+): Promise<{ days: DaySlots[] }> {
+  const service = await findService(deps.db, site.id, q.serviceId, true);
+  const employees = await employeesFor(deps.db, site.id, service.id, q.employeeId);
+  const days = await slotsFor(
+    deps.db,
+    site,
+    settings,
+    service,
+    employees,
+    { from: q.from, to: q.to },
+    websiteRules(settings),
+    deps.clock.now(),
+  );
+  return { days };
+}
 
 /** The free times visitors can book, with the site's notice and horizon. */
 export async function publicSlots(
@@ -193,19 +228,46 @@ export async function publicSlots(
 ): Promise<{ days: DaySlots[] }> {
   const q = publicSlotsInputSchema.parse(input);
   const found = await openSection(deps.db, q);
-  const service = await findService(deps.db, found.site.id, q.serviceId, true);
-  const employees = await employeesFor(deps.db, found.site.id, service.id, q.employeeId);
-  const days = await slotsFor(
-    deps.db,
-    found.site,
-    found.settings,
-    service,
-    employees,
-    { from: q.from, to: q.to },
-    websiteRules(found.settings),
-    deps.clock.now(),
-  );
-  return { days };
+  return freeSlots(deps, found.site, found.settings, q);
+}
+
+const draftRefSchema = z.object({ siteId: z.string().max(64) });
+
+export const draftSlotsInputSchema = draftRefSchema
+  .extend(slotQuery)
+  .refine(withinSlotRange, slotRangeIssue);
+
+export type DraftSlotsInput = z.input<typeof draftSlotsInputSchema>;
+
+/**
+ * The site of a draft preview, whose booking sections show what visitors will be offered
+ * before the site is claimed and booking is switched on. The renderer has checked the
+ * preview token and that the draft holds the section; a draft never books.
+ */
+async function draftSite(db: ServiceDeps["db"], siteId: string) {
+  if (!isUuid(siteId)) throw notFound();
+  const [site] = await db.select().from(sites).where(eq(sites.id, siteId)).limit(1);
+  if (!site || site.status === "archived") throw notFound();
+  return { site, settings: await readBookingSettings(db, site.id) };
+}
+
+/** What a draft's booking sections offer, whether or not the site takes bookings yet. */
+export async function draftBookingInfo(
+  deps: Pick<ServiceDeps, "db">,
+  rawRef: { siteId: string },
+): Promise<PublicBookingInfo> {
+  const { site, settings } = await draftSite(deps.db, draftRefSchema.parse(rawRef).siteId);
+  return offer(deps.db, site, settings);
+}
+
+/** The free times of a draft's booking sections, as visitors will see them. */
+export async function draftSlots(
+  deps: Pick<ServiceDeps, "db" | "clock">,
+  input: DraftSlotsInput,
+): Promise<{ days: DaySlots[] }> {
+  const q = draftSlotsInputSchema.parse(input);
+  const { site, settings } = await draftSite(deps.db, q.siteId);
+  return freeSlots(deps, site, settings, q);
 }
 
 export const publicBookingInputSchema = sectionRefSchema.extend({

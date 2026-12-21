@@ -838,6 +838,21 @@ it.each<{
     forwarded: true,
     check: (r) => expect(r.headers.get("cache-control")).toBe("public, max-age=15"),
   },
+  {
+    name: "a preview's free times from the draft, uncached",
+    method: "GET",
+    host: "preview.test",
+    path: `/_preview/${previewToken}/_forge/booking/home-booking/slots?serviceId=s&from=2026-12-24&to=2026-12-24&siteId=other`,
+    status: 200,
+    forwarded: true,
+    check: (r) => {
+      expect(r.headers.get("cache-control")).toBe("no-store");
+      expect(bookingCalls.at(-1)).toMatchObject({
+        siteId: "draft",
+        path: "draft/bookings/slots?serviceId=s&from=2026-12-24&to=2026-12-24",
+      });
+    },
+  },
 ])("answers $name", async (row) => {
   const { host = "bakeri.no", path = "/_forge/booking/home-booking", method = "POST" } = row;
   const before = bookingCalls.length;
@@ -850,9 +865,14 @@ it.each<{
   await row.check?.(response, "");
 });
 
-it("loads the booking script on published pages with a booking section only", async () => {
+it("loads the booking script on pages with a booking section, in previews against the draft", async () => {
   const published = await request("bakeri.no", "/").then((r) => r.text());
   expect(published).toContain('src="/_forge/assets/booking.a.js"');
   expect(published).toContain('data-endpoint="/_forge/booking/home-booking"');
-  expect(await previewPage("")).not.toContain("booking.a.js");
+  const preview = await previewPage("");
+  expect(preview).toContain('src="/_forge/assets/booking.a.js"');
+  expect(preview).toContain(
+    `data-endpoint="/_preview/${previewToken}/_forge/booking/home-booking"`,
+  );
+  expect(await previewPage("om-oss")).not.toContain("booking.a.js");
 });

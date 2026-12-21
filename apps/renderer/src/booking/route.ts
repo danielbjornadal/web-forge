@@ -69,6 +69,36 @@ function relay(
   );
 }
 
+/** The free-time query the script sends, limited to the names the API reads. */
+function slotQuery(c: Ctx): URLSearchParams {
+  const query = new URLSearchParams();
+  for (const name of ["serviceId", "employeeId", "from", "to"]) {
+    const value = c.req.query(name);
+    if (value) query.set(name, value.slice(0, MAX_QUERY_LENGTH));
+  }
+  return query;
+}
+
+/**
+ * A booking section's reads in a draft preview: what it offers and its free times, as
+ * visitors will see them once the site takes bookings. A preview never books.
+ */
+export async function previewBookingRequest(
+  c: Ctx,
+  input: {
+    siteId: string;
+    document: SiteDocument;
+    sectionId: string;
+    action: "info" | "slots";
+    settings: BookingSettings;
+  },
+): Promise<Response> {
+  if (!findBookingSection(input.document, input.sectionId))
+    return c.json({ ok: false, code: "closed" }, 404, noStore);
+  const path = input.action === "info" ? "draft/bookings" : `draft/bookings/slots?${slotQuery(c)}`;
+  return relay(c, await input.settings.api.call(input.siteId, path, { method: "GET" }), 200);
+}
+
 /**
  * A request of a booking section's script on a published site, forwarded to the content
  * API. Posting a booking is checked like a contact form: a filled honeypot or a post sooner
@@ -97,21 +127,15 @@ export async function bookingRequest(
     return relay(c, await settings.api.call(siteId, section, { method: "GET" }), 200, {
       "Cache-Control": "public, max-age=15",
     });
-  if (input.action === "slots") {
-    const query = new URLSearchParams();
-    for (const name of ["serviceId", "employeeId", "from", "to"]) {
-      const value = c.req.query(name);
-      if (value) query.set(name, value.slice(0, MAX_QUERY_LENGTH));
-    }
+  if (input.action === "slots")
     return relay(
       c,
-      await settings.api.call(siteId, `${section}/slots?${query}`, { method: "GET" }),
+      await settings.api.call(siteId, `${section}/slots?${slotQuery(c)}`, { method: "GET" }),
       200,
       {
         "Cache-Control": "public, max-age=5",
       },
     );
-  }
 
   const body = await readBody(c.req.raw);
   if (!body.ok) return c.json({ ok: false, code: "invalid" }, body.status, noStore);
