@@ -1,8 +1,6 @@
 import type { Database } from "@forge/db";
 import type { Logger } from "../logger";
 import type { ScreenshotSettings } from "../mcp/screenshot";
-import type { CustomHostnames } from "./cloudflare";
-import type { ManagedDns } from "./cloudflare-dns";
 import type { CustomSectionRuntime } from "./custom-render";
 import type { DataFetcher } from "./data/fetcher";
 import type { Mailer } from "./forms/mailer";
@@ -36,12 +34,10 @@ export type MediaSettings = {
 };
 
 export type DomainSettings = {
-  /** No domain may be one of these or under one: the hostnames of the Studio, the previews and MCP, the CNAME target and `DOMAINS_RESERVED`. */
+  /** No domain may be one of these or under one: the hostnames of the Studio, the previews and MCP, `DOMAINS_DNS_TARGET` and `DOMAINS_RESERVED`. */
   reservedDomains: readonly string[];
-  /** Cloudflare for SaaS, for customers' hostnames; null when it is not configured. */
-  cloudflare: CustomHostnames | null;
-  /** DNS records in the forge's own Cloudflare zones; null when it is not configured. With neither, domains can be listed but not added. */
-  managedDns: ManagedDns | null;
+  /** The hostname a custom domain's routing `CNAME` points at; null leaves the routing record out of the records to create. */
+  dnsTarget: string | null;
   /** The TXT records of a hostname, as `resolveTxt` of `node:dns` answers them; tests replace it. */
   resolveTxt: (hostname: string) => Promise<string[][]>;
 };

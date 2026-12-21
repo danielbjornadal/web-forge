@@ -4,8 +4,6 @@ import { env, loadConfig, refuseExampleSecret, setTogether } from "@forge/config
 import { z } from "zod";
 import { googleEndpoints } from "./auth/oidc";
 import type { AuthSettings, ProviderSettings } from "./auth/settings";
-import type { CloudflareSettings } from "./services/cloudflare";
-import type { ManagedDnsSettings } from "./services/cloudflare-dns";
 
 const MB = 1024 * 1024;
 
@@ -72,69 +70,14 @@ const hostnameField = (example: string) =>
     .regex(hostnamePattern, `Expected a hostname such as ${example}`)
     .optional();
 
-/** The variables of Cloudflare for SaaS and of managed DNS, read by the API and the `forge` CLI. */
-const cloudflareFields = {
-  NODE_ENV: env.nodeEnv(),
-  CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
-  CLOUDFLARE_ZONE_ID: z
-    .string()
-    .regex(/^[0-9a-f]{32}$/, "Expected the zone's 32-character id")
-    .optional(),
-  CLOUDFLARE_CNAME_TARGET: hostnameField("customers.sites.example.com"),
-  CLOUDFLARE_DNS_API_TOKEN: z.string().min(1).optional(),
-  CLOUDFLARE_DNS_TARGET: hostnameField("<tunnel id>.cfargotunnel.com"),
-  CLOUDFLARE_API_BASE: httpUrl().default("https://api.cloudflare.com/client/v4"),
-};
+const domainsDnsTarget = hostnameField("<tunnel id>.cfargotunnel.com");
 
-/** Each group is set in full or not at all. */
-const cloudflareGroups = [
-  ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID", "CLOUDFLARE_CNAME_TARGET"],
-  ["CLOUDFLARE_DNS_API_TOKEN", "CLOUDFLARE_DNS_TARGET"],
-] as const;
-
-type CloudflareValues = z.output<z.ZodObject<typeof cloudflareFields>>;
-
-function checkCloudflare(c: CloudflareValues, ctx: z.RefinementCtx) {
-  for (const names of cloudflareGroups) {
-    const missing = names.filter((name) => c[name] === undefined);
-    if (missing.length > 0 && missing.length < names.length)
-      for (const name of missing)
-        ctx.addIssue({
-          code: "custom",
-          path: [name],
-          message: `must be set together with ${names.filter((n) => n !== name).join(" and ")}`,
-        });
-  }
-  refuseExampleSecret(ctx, c.NODE_ENV, "CLOUDFLARE_API_TOKEN", c.CLOUDFLARE_API_TOKEN);
-  refuseExampleSecret(ctx, c.NODE_ENV, "CLOUDFLARE_DNS_API_TOKEN", c.CLOUDFLARE_DNS_API_TOKEN);
-}
-
-function cloudflareSettings(c: CloudflareValues): CloudflareSettings | null {
-  if (!c.CLOUDFLARE_API_TOKEN || !c.CLOUDFLARE_ZONE_ID || !c.CLOUDFLARE_CNAME_TARGET) return null;
-  return {
-    apiToken: c.CLOUDFLARE_API_TOKEN,
-    zoneId: c.CLOUDFLARE_ZONE_ID,
-    cnameTarget: c.CLOUDFLARE_CNAME_TARGET,
-    apiBase: trimSlashes(c.CLOUDFLARE_API_BASE),
-  };
-}
-
-function managedDnsSettings(c: CloudflareValues): ManagedDnsSettings | null {
-  if (!c.CLOUDFLARE_DNS_API_TOKEN || !c.CLOUDFLARE_DNS_TARGET) return null;
-  return {
-    apiToken: c.CLOUDFLARE_DNS_API_TOKEN,
-    target: c.CLOUDFLARE_DNS_TARGET,
-    apiBase: trimSlashes(c.CLOUDFLARE_API_BASE),
-  };
-}
-
-/** The Cloudflare settings of custom domains alone, for the `forge` CLI; each null when unset. */
-export function loadDomainConfig(source?: Record<string, string | undefined>): {
-  cloudflare: CloudflareSettings | null;
-  managedDns: ManagedDnsSettings | null;
-} {
-  const c = loadConfig(z.object(cloudflareFields).superRefine(checkCloudflare), source);
-  return { cloudflare: cloudflareSettings(c), managedDns: managedDnsSettings(c) };
+/** The routing target of custom domains alone, for the `forge` CLI; null when unset. */
+export function loadDomainDnsTarget(source?: Record<string, string | undefined>): string | null {
+  return (
+    loadConfig(z.object({ DOMAINS_DNS_TARGET: domainsDnsTarget }), source).DOMAINS_DNS_TARGET ??
+    null
+  );
 }
 
 const domainList = z
@@ -246,10 +189,10 @@ const schema = z
       .regex(mailbox, "Expected an address such as Web Forge <no-reply@example.com>"),
     TURNSTILE_SECRET_KEY: z.string().min(1).max(200).optional(),
     DOMAINS_RESERVED: domainList,
-    ...cloudflareFields,
+    DOMAINS_DNS_TARGET: domainsDnsTarget,
+    NODE_ENV: env.nodeEnv(),
   })
   .superRefine((c, ctx) => {
-    checkCloudflare(c, ctx);
     if ((c.GOOGLE_CLIENT_ID === undefined) !== (c.GOOGLE_CLIENT_SECRET === undefined))
       ctx.addIssue({
         code: "custom",
@@ -372,7 +315,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
             new URL(studioUrl).hostname,
             new URL(previewBaseUrl).hostname,
             new URL(mcpPublicUrl).hostname,
-            c.CLOUDFLARE_CNAME_TARGET,
+            c.DOMAINS_DNS_TARGET,
           ]),
         ]),
       ],
@@ -383,12 +326,11 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
           new URL(studioUrl).hostname,
           new URL(previewBaseUrl).hostname,
           new URL(mcpPublicUrl).hostname,
-          ...(c.CLOUDFLARE_CNAME_TARGET ? [c.CLOUDFLARE_CNAME_TARGET] : []),
+          ...(c.DOMAINS_DNS_TARGET ? [c.DOMAINS_DNS_TARGET] : []),
           ...c.DOMAINS_RESERVED,
         ]),
       ],
-      cloudflare: cloudflareSettings(c),
-      managedDns: managedDnsSettings(c),
+      dnsTarget: c.DOMAINS_DNS_TARGET ?? null,
     },
     mcp: {
       publicUrl: mcpPublicUrl,

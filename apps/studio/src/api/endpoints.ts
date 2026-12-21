@@ -316,8 +316,7 @@ export const api = {
   removeMember: (siteId: string, userId: string) =>
     request<void>(`${site(siteId)}/members/${enc(userId)}`, { method: "DELETE" }),
 
-  listDomains: (siteId: string) =>
-    request<{ domains: DomainView[]; configured: boolean }>(`${site(siteId)}/domains`),
+  listDomains: (siteId: string) => request<{ domains: DomainView[] }>(`${site(siteId)}/domains`),
   addDomain: (siteId: string, hostname: string) =>
     request<{ domain: DomainView }>(`${site(siteId)}/domains`, {
       method: "POST",

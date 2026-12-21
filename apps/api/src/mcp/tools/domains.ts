@@ -43,19 +43,19 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext) {
     {
       title: "List a site's domains",
       description:
-        "The site's own domains, each as the Studio's domain card shows it: kind, status (pending, active, failed), when it was last checked, which one is primary, the DNS records to create with each one's purpose and whether it is required, and next: { action, steps }, what to do about the domain now. A `custom` domain is the owner's hostname at their own DNS provider; a `zone` domain lies in Web Forge's own Cloudflare zones, whose DNS Web Forge manages, so it has no records to create; an `external` domain is the sites domain or a name under it, which Web Forge only stores while its DNS is set up outside Web Forge. configured: false means this installation cannot add custom domains.",
+        "The site's own domains, each as the Studio's domain card shows it: kind, status (pending, active, failed), when it was last checked, which one is primary, the DNS records to create with each one's purpose and whether it is required, and next: { action, steps }, what to do about the domain now. A `custom` domain is a hostname whose DNS is managed outside Web Forge, active once its ownership record is found; an `external` domain is the sites domain or a name under it, which Web Forge only stores while its DNS is set up outside Web Forge.",
       input: z.strictObject({ siteId }),
       output: z.looseObject({ domains: z.array(z.looseObject({ hostname: z.string() })) }),
       annotations: annotations.read,
     },
     async ({ siteId: id }) => {
-      const { domains, configured } = await listDomains(deps, principal, id);
+      const { domains } = await listDomains(deps, principal, id);
       const own = domains.filter((d) => d.kind !== "preview");
       const primary = own.find((d) => d.isPrimary);
-      const head = `${own.length} domains${primary ? `, primary ${primary.hostname}` : ""}${configured ? "" : "; custom domains are not set up on this server"}.`;
+      const head = `${own.length} domains${primary ? `, primary ${primary.hostname}` : ""}.`;
       return {
         summary: [head, ...own.map(domainSummary)].join("\n\n"),
-        data: { domains: own.map(domainGuide), configured },
+        data: { domains: own.map(domainGuide) },
       };
     },
   );
@@ -66,7 +66,7 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext) {
     "forge_add_domain",
     {
       title: "Add a domain",
-      description: `Puts the site on a hostname of the business's own, such as www.bakeri.no, before or after the owner has claimed the site. The answer is the pending domain with the DNS records to create where the hostname's DNS is managed (a CNAME that sends visitors to the site and a TXT record that proves ownership) and next.steps; follow them, then call forge_check_domain. Prefer the www. address: a CNAME record at a bare domain (bakeri.no) works only with DNS providers that offer CNAME flattening or ALIAS records, and the owner can forward the bare domain to the www. address there. ${managing}`,
+      description: `Puts the site on a hostname of the business's own, such as www.bakeri.no, before or after the owner has claimed the site. The answer is the domain with the DNS records to create where the hostname's DNS is managed (a CNAME that sends visitors to the site, when this installation names its target, and a TXT record that proves ownership) and next.steps. Web Forge never writes DNS itself: create the records with your own DNS tool (such as the DNS provider's MCP server), or give the owner each record exactly as written, then call forge_check_domain. Prefer the www. address: a CNAME record at a bare domain (bakeri.no) works only with DNS providers that offer CNAME flattening or ALIAS records. ${managing}`,
       input: z.strictObject({
         siteId,
         hostname: addDomainInputSchema.shape.hostname.describe(
@@ -85,7 +85,7 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext) {
     "forge_check_domain",
     {
       title: "Check a domain now",
-      description: `Checks the domain at Cloudflare and its ownership record in DNS at once, as the Studio's Check now does: a pending domain is validated again, and so is a failed one Cloudflare still holds, with a new 14-day window. A domain whose next.action is add_again does not come back this way. Answers the domain with its status and next.steps. Web Forge also checks pending domains by itself, so call it after creating or fixing records, not in a loop. ${managing}`,
+      description: `Looks up the domain's ownership record in DNS now, as the Studio's Check now does: a pending domain becomes active once the record is found; a failed one stays failed, and one released as ownership_not_verified is removed and added again. Answers the domain with its status and next.steps. Web Forge also checks pending domains every minute by itself, so call it after creating or fixing records, not in a loop. ${managing}`,
       input: z.strictObject({ siteId, domainId }),
       output: domainOutput,
       annotations: annotations.update,
@@ -122,7 +122,7 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext) {
     "forge_remove_domain",
     {
       title: "Remove a domain",
-      description: `Removes the domain: the site stops answering on its hostname at once. A domain of Web Forge's own zones only a platform admin removes. ${managing}`,
+      description: `Removes the domain: the site stops answering on its hostname at once. ${managing}`,
       input: z.strictObject({ siteId, domainId }),
       output: z.looseObject({ removed: z.string() }),
       annotations: annotations.remove,

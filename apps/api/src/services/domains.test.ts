@@ -4,7 +4,6 @@ import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   apiTestDatabaseUrl,
-  fakeCloudflare,
   keyPrincipal,
   seedSite,
   seedWorkspace,
@@ -14,12 +13,9 @@ import {
 } from "../../test/support";
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
-import type { DnsRecord, ManagedDns, ManagedZone } from "./cloudflare-dns";
 import type { ServiceDeps } from "./deps";
 import {
   addDomain,
-  cloudflareState,
-  listDomains,
   refreshDomain,
   refreshDomains,
   removeDomain,
@@ -32,40 +28,6 @@ let workspaceId: string;
 let siteCount = 0;
 let userCount = 0;
 
-const cloudflare = fakeCloudflare();
-
-/** The records of the forge's own zone `managed.test` in memory. */
-function fakeManagedDns() {
-  const zone: ManagedZone = { id: "zone-managed", name: "managed.test" };
-  const records = new Map<string, DnsRecord>();
-  const client = {
-    target: "tunnel.cfargotunnel.test",
-    async findZone(hostname: string) {
-      return hostname === zone.name || hostname.endsWith(`.${zone.name}`) ? zone : null;
-    },
-    async records(_zoneId: string, hostname: string) {
-      return [...records.values()].filter((r) => r.name === hostname);
-    },
-    async createRecord(_zoneId: string, hostname: string): Promise<DnsRecord> {
-      return client.put({ type: "CNAME", name: hostname, content: client.target, proxied: true });
-    },
-    async getRecord(_zoneId: string, id: string) {
-      return records.get(id) ?? null;
-    },
-    async removeRecord(_zoneId: string, id: string) {
-      records.delete(id);
-    },
-    put(record: Omit<DnsRecord, "id">): DnsRecord {
-      const created = { ...record, id: crypto.randomUUID() };
-      records.set(created.id, created);
-      return created;
-    },
-    at: (hostname: string) => [...records.values()].filter((r) => r.name === hostname),
-  } satisfies ManagedDns & Record<string, unknown>;
-  return client;
-}
-
-const managedDns = fakeManagedDns();
 /** TXT records by name, as the fake resolver answers them. */
 const txt = new Map<string, string[][]>();
 
@@ -76,19 +38,18 @@ const { reservedDomains } = testApiConfig({
   DOMAINS_RESERVED: "reserved.test",
 }).domains;
 
-const deps = (overrides: Partial<ServiceDeps> = {}) =>
+const deps = (overrides: Partial<ServiceDeps["domains"]> = {}) =>
   testServices(db, {
     domains: {
       reservedDomains,
-      cloudflare,
-      managedDns,
+      dnsTarget: "edge.webforge.test",
       resolveTxt: async (name) => {
         const records = txt.get(name);
         if (!records) throw Object.assign(new Error("No data"), { code: "ENODATA" });
         return records;
       },
+      ...overrides,
     },
-    ...overrides,
   });
 
 const codeOf = (error: unknown) =>
@@ -191,7 +152,7 @@ it.each<
     string,
     (s: Awaited<ReturnType<typeof seedClaimedSite>>) => Promise<Principal>,
     string,
-    { claimed?: boolean; configured?: boolean }?,
+    { claimed?: boolean }?,
   ]
 >([
   ["an owner", async (s) => s.owner, "ok"],
@@ -215,27 +176,31 @@ it.each<
     { claimed: false },
   ],
   ["a platform admin, unclaimed site", admin, "ok", { claimed: false }],
-  [
-    "an owner, without Cloudflare",
-    async (s) => s.owner,
-    "domains_not_configured",
-    { configured: false },
-  ],
 ])("adding a domain as %s: %s", async (_name, who, expected, options = {}) => {
   const site = await seedClaimedSite(options.claimed ?? true);
-  const services =
-    options.configured === false
-      ? deps({
-          domains: {
-            reservedDomains: [],
-            cloudflare: null,
-            managedDns: null,
-            resolveTxt: async () => [],
-          },
-        })
-      : deps();
   const hostname = `www.site-${site.siteId.slice(0, 8)}.no`;
-  expect(await outcomeOf(addDomain(services, await who(site), site.siteId, { hostname }))).toBe(
+  expect(await outcomeOf(addDomain(deps(), await who(site), site.siteId, { hostname }))).toBe(
+    expected,
+  );
+});
+
+it.each<[string, string | null, string[][]]>([
+  [
+    "with a DNS target",
+    "edge.webforge.test",
+    [
+      ["CNAME", "www.bakeri.no", "edge.webforge.test"],
+      ["TXT", "_forge-verify.www.bakeri.no", "forge-verify=<token>"],
+    ],
+  ],
+  ["without a DNS target", null, [["TXT", "_forge-verify.www.bakeri.no", "forge-verify=<token>"]]],
+])("a new custom domain %s lists its records to create", async (_name, dnsTarget, expected) => {
+  const { siteId, owner } = await seedClaimedSite();
+  const hostname = "www.bakeri.no";
+  await db.delete(domains).where(eq(domains.hostname, hostname));
+  const added = await addDomain(deps({ dnsTarget }), owner, siteId, { hostname });
+  expect(added.status).toBe("pending");
+  expect(added.records.map((r) => [r.type, r.name, r.value.replace(/=.*/, "=<token>")])).toEqual(
     expected,
   );
 });
@@ -250,13 +215,12 @@ it.each<[string, (value: string) => string[][] | undefined, string]>([
     (value) => [[value.slice(0, 10), value.slice(10)]],
     "active",
   ],
-])("a hostname Cloudflare reports active with %s is %s", async (_name, records, expected) => {
+])("a custom domain checked with %s is %s", async (_name, records, expected) => {
   const { siteId, owner } = await seedClaimedSite();
-  const hostname = `www.hijack-${siteId.slice(0, 8)}.no`;
+  const hostname = `www.eier-${siteId.slice(0, 8)}.no`;
   const added = await addDomain(deps(), owner, siteId, { hostname });
   const published = records(ownershipValue(added));
   if (published) txt.set(`_forge-verify.${hostname}`, published);
-  cloudflare.set(hostname, "active", "active");
   const refreshed = await refreshDomain(deps(), owner, siteId, added.id);
   expect(refreshed.status).toBe(expected);
   expect((await findSiteByHostname(db, hostname))?.site.id ?? null).toBe(
@@ -264,185 +228,44 @@ it.each<[string, (value: string) => string[][] | undefined, string]>([
   );
 });
 
-it("refuses a hostname Cloudflare already has and keeps no row for it", async () => {
-  const first = await seedClaimedSite();
-  await addDomain(deps(), first.owner, first.siteId, { hostname: "www.on-zone.no" });
-  await db.delete(domains).where(eq(domains.hostname, "www.on-zone.no"));
-  const { siteId, owner } = await seedClaimedSite();
-  expect(await outcomeOf(addDomain(deps(), owner, siteId, { hostname: "www.on-zone.no" }))).toBe(
-    "conflict:hostname_on_zone",
-  );
-  expect(await db.select().from(domains).where(eq(domains.hostname, "www.on-zone.no"))).toEqual([]);
-});
-
-it("lets one of two concurrent adds of a hostname reach Cloudflare", async () => {
-  const [a, b] = [await seedClaimedSite(), await seedClaimedSite()];
-  const hostname = "www.samtidig.no";
-  const creates = cloudflare.creates;
-  const release = cloudflare.hold();
-  const first = addDomain(deps(), a.owner, a.siteId, { hostname });
-  while (cloudflare.creates === creates) await new Promise((resolve) => setTimeout(resolve, 5));
-  const second = await outcomeOf(addDomain(deps(), b.owner, b.siteId, { hostname }));
-  release();
-  expect([await outcomeOf(first), second]).toEqual(["ok", "conflict:hostname_taken"]);
-  expect(cloudflare.creates - creates).toBe(1);
-});
-
-it.each<[string, (value: string) => string[][] | undefined, string]>([
-  ["the ownership record", (value) => [[value]], "pending"],
-  ["no ownership record", () => undefined, "pending"],
-])("a hostname Cloudflare reports pending with %s stays %s", async (_name, records, expected) => {
-  const { siteId, owner } = await seedClaimedSite();
-  const hostname = `www.pending-${siteId.slice(0, 8)}.no`;
-  const added = await addDomain(deps(), owner, siteId, { hostname });
-  const published = records(ownershipValue(added));
-  if (published) txt.set(`_forge-verify.${hostname}`, published);
-  expect((await refreshDomain(deps(), owner, siteId, added.id)).status).toBe(expected);
-});
-
-it.each<[string, string, string, string, string?]>([
-  ["pending, certificate initializing", "pending", "initializing", "pending"],
-  ["active, certificate pending", "active", "pending_validation", "pending"],
-  ["active, certificate active", "active", "active", "active"],
-  ["redeploying, certificate active", "active_redeploying", "active", "active"],
-  ["moved", "moved", "active", "failed", "moved"],
-  ["blocked", "blocked", "initializing", "failed", "blocked"],
-  [
-    "pending, certificate validation timed out",
-    "pending",
-    "validation_timed_out",
-    "failed",
-    "certificate_validation_timed_out",
-  ],
-])(
-  "a custom hostname %s, ownership proven, is %s",
-  (_name, status, sslStatus, expected, reason) => {
-    const state = cloudflareState(
-      { id: "cf", hostname: "www.bakeri.no", status, ssl: { status: sslStatus } },
-      "customers.sites.test",
-      { token: "t", verified: true },
-    );
-    expect(state.status).toBe(expected);
-    expect(state.verification.failureReason).toBe(reason);
-  },
-);
-
-it("lists the records to create while a hostname is pending", () => {
-  const state = cloudflareState(
-    {
-      id: "cf",
-      hostname: "www.bakeri.no",
-      status: "pending",
-      ssl: {
-        status: "pending_validation",
-        validation_records: [{ txt_name: "_acme-challenge.www.bakeri.no", txt_value: "c" }],
-      },
-    },
-    "customers.sites.test",
-    { token: "tok", verified: false },
-  );
-  expect(state.verification.records.map((r) => [r.type, r.name, r.value])).toEqual([
-    ["CNAME", "www.bakeri.no", "customers.sites.test"],
-    ["TXT", "_forge-verify.www.bakeri.no", "forge-verify=tok"],
-    ["TXT", "_acme-challenge.www.bakeri.no", "c"],
-  ]);
-});
-
 const DAY = 86_400_000;
-const MINUTE = 60_000;
 
 type PollRow = {
   from: "pending" | "active";
   pendingDays: number;
-  checkedMinutesAgo: number;
-  cloudflare: string;
   owned: boolean;
-  /** The ownership record was found at an earlier check. */
-  verifiedBefore?: boolean;
-  /** The site was archived without its domains being released. */
+  /** The site was archived without its domains being marked. */
   archived?: boolean;
 };
 
 it.each<[string, PollRow, string, string?]>([
   [
-    "a new domain Cloudflare activated, owned",
-    { from: "pending", pendingDays: 0, checkedMinutesAgo: 1, cloudflare: "active", owned: true },
+    "a new domain with its ownership record",
+    { from: "pending", pendingDays: 0, owned: true },
     "active",
   ],
+  ["a new domain without it", { from: "pending", pendingDays: 0, owned: false }, "pending"],
   [
-    "a new domain Cloudflare activated, not owned",
-    { from: "pending", pendingDays: 0, checkedMinutesAgo: 1, cloudflare: "active", owned: false },
-    "pending",
-  ],
-  [
-    "a domain pending for 15 days",
-    {
-      from: "pending",
-      pendingDays: 15,
-      checkedMinutesAgo: 120,
-      cloudflare: "pending",
-      owned: true,
-    },
-    "failed",
-    "timed_out",
-  ],
-  [
-    "a domain pending for 4 days whose ownership record was never found",
-    { from: "pending", pendingDays: 4, checkedMinutesAgo: 1, cloudflare: "pending", owned: false },
+    "a domain pending for 4 days without its ownership record",
+    { from: "pending", pendingDays: 4, owned: false },
     "failed",
     "ownership_not_verified",
   ],
   [
-    "a domain pending for 4 days whose ownership record was found before",
-    {
-      from: "pending",
-      pendingDays: 4,
-      checkedMinutesAgo: 1,
-      cloudflare: "pending",
-      owned: false,
-      verifiedBefore: true,
-    },
-    "pending",
+    "an active domain whose ownership record is gone",
+    { from: "active", pendingDays: 0, owned: false },
+    "active",
   ],
   [
-    "an owned domain Cloudflare activated, of a site archived without releasing it",
-    {
-      from: "pending",
-      pendingDays: 0,
-      checkedMinutesAgo: 1,
-      cloudflare: "active",
-      owned: true,
-      archived: true,
-    },
+    "an owned domain of a site archived without marking it",
+    { from: "pending", pendingDays: 0, owned: true, archived: true },
     "failed",
     "site_archived",
-  ],
-  [
-    "a domain pending for 8 days, checked 10 minutes ago",
-    { from: "pending", pendingDays: 8, checkedMinutesAgo: 10, cloudflare: "active", owned: true },
-    "pending",
-  ],
-  [
-    "an active domain checked a day ago whose ownership record is gone",
-    { from: "active", pendingDays: 0, checkedMinutesAgo: 1441, cloudflare: "active", owned: false },
-    "active",
-  ],
-  [
-    "an active domain checked a day ago that Cloudflare reports moved",
-    { from: "active", pendingDays: 0, checkedMinutesAgo: 1441, cloudflare: "moved", owned: true },
-    "failed",
-    "moved",
-  ],
-  [
-    "an active domain checked an hour ago that Cloudflare reports moved",
-    { from: "active", pendingDays: 0, checkedMinutesAgo: 60, cloudflare: "moved", owned: true },
-    "active",
   ],
 ])("polling %s leaves it %s", async (_name, poll, expected, reason) => {
   const { siteId, owner } = await seedClaimedSite();
   const hostname = `poll-${siteId.slice(0, 8)}.no`;
   const added = await addDomain(deps(), owner, siteId, { hostname });
-  const now = Date.now();
   const row = await rowOf(added.id);
   await db
     .update(domains)
@@ -450,74 +273,43 @@ it.each<[string, PollRow, string, string?]>([
       status: poll.from,
       verification: {
         ...(row?.verification ?? {}),
-        pendingSince: new Date(now - poll.pendingDays * DAY).toISOString(),
-        checkedAt: new Date(now - poll.checkedMinutesAgo * MINUTE).toISOString(),
-        ...(poll.verifiedBefore && { ownershipVerifiedAt: new Date(now - DAY).toISOString() }),
+        pendingSince: new Date(Date.now() - poll.pendingDays * DAY).toISOString(),
       },
     })
     .where(eq(domains.id, added.id));
   if (poll.archived) await db.update(sites).set({ status: "archived" }).where(eq(sites.id, siteId));
   if (poll.owned) txt.set(`_forge-verify.${hostname}`, [[ownershipValue(added)]]);
-  cloudflare.set(
-    hostname,
-    poll.cloudflare,
-    poll.cloudflare === "active" ? "active" : "pending_validation",
-  );
   await refreshDomains(deps());
   const after = await rowOf(added.id);
   expect(after?.status).toBe(expected);
   if (reason) expect(after?.verification).toMatchObject({ failureReason: reason });
 });
 
-it.each<[string, { failAtTimeout: boolean; pollAgain?: boolean; failOnAdd?: boolean }, string]>([
-  ["Cloudflare deletes its custom hostname at the timeout", { failAtTimeout: false }, "ok"],
-  [
-    "the deletion fails at the timeout and succeeds on the next poll",
-    { failAtTimeout: true, pollAgain: true, failOnAdd: true },
-    "ok",
-  ],
-  ["the deletion fails at the timeout and succeeds on the add", { failAtTimeout: true }, "ok"],
-  [
-    "the deletion fails at the timeout and on the add",
-    { failAtTimeout: true, failOnAdd: true },
-    "cloudflare_failed:error",
-  ],
-])(
-  "an unverified domain's hostname, when %s, can be added by another site: %s",
-  async (name, release, expected) => {
-    const squatter = await seedClaimedSite();
-    const hostname = `www.eier-${squatter.siteId.slice(0, 8)}.no`;
-    const squatted = await addDomain(deps(), squatter.owner, squatter.siteId, { hostname });
-    const row = await rowOf(squatted.id);
-    await db
-      .update(domains)
-      .set({
-        verification: {
-          ...(row?.verification ?? {}),
-          pendingSince: new Date(Date.now() - 4 * DAY).toISOString(),
-        },
-      })
-      .where(eq(domains.id, squatted.id));
-    const realOwner = await seedClaimedSite();
-    try {
-      cloudflare.failRemoves = release.failAtTimeout;
-      await refreshDomains(deps());
-      cloudflare.failRemoves = false;
-      if (release.pollAgain) await refreshDomains(deps());
-      cloudflare.failRemoves = release.failOnAdd === true;
-      const outcome = await outcomeOf(
-        addDomain(deps(), realOwner.owner, realOwner.siteId, { hostname }),
-      );
-      expect(outcome, name).toBe(expected);
-    } finally {
-      cloudflare.failRemoves = false;
-    }
-    const rows = await db.select().from(domains).where(eq(domains.hostname, hostname));
-    expect(rows.map((r) => r.siteId)).toEqual([
-      expected === "ok" ? realOwner.siteId : squatter.siteId,
-    ]);
-  },
-);
+it("an unverified domain stays released when checked again, and another site can take its hostname", async () => {
+  const squatter = await seedClaimedSite();
+  const hostname = `www.frigitt-${squatter.siteId.slice(0, 8)}.no`;
+  const squatted = await addDomain(deps(), squatter.owner, squatter.siteId, { hostname });
+  const row = await rowOf(squatted.id);
+  await db
+    .update(domains)
+    .set({
+      verification: {
+        ...(row?.verification ?? {}),
+        pendingSince: new Date(Date.now() - 4 * DAY).toISOString(),
+      },
+    })
+    .where(eq(domains.id, squatted.id));
+  await refreshDomains(deps());
+  txt.set(`_forge-verify.${hostname}`, [[ownershipValue(squatted)]]);
+  const checked = await refreshDomain(deps(), squatter.owner, squatter.siteId, squatted.id);
+  expect(checked).toMatchObject({ status: "failed", failureReason: "ownership_not_verified" });
+
+  const realOwner = await seedClaimedSite();
+  const taken = await addDomain(deps(), realOwner.owner, realOwner.siteId, { hostname });
+  const rows = await db.select().from(domains).where(eq(domains.hostname, hostname));
+  expect(rows.map((r) => r.id)).toEqual([taken.id]);
+  expect(ownershipValue(taken)).not.toBe(ownershipValue(squatted));
+});
 
 it("keeps one primary domain per site, of active domains only", async () => {
   const { siteId, owner } = await seedClaimedSite();
@@ -539,77 +331,27 @@ it("keeps one primary domain per site, of active domains only", async () => {
   expect(await primaries()).toEqual([]);
 });
 
-it("archiving a site releases its custom hostnames, and its owner can still remove the domains", async () => {
+it("archiving a site disconnects its domains, and its owner can still remove them", async () => {
   const { siteId, owner } = await seedClaimedSite();
   const hostname = "www.arkiv.no";
   const added = await addDomain(deps(), owner, siteId, { hostname });
   txt.set(`_forge-verify.${hostname}`, [[ownershipValue(added)]]);
-  cloudflare.set(hostname, "active", "active");
   await refreshDomain(deps(), owner, siteId, added.id);
   await setPrimaryDomain(deps(), owner, siteId, added.id);
 
   await archiveSite(deps(), owner, siteId);
-  const archived = await rowOf(added.id);
-  expect(cloudflare.has(hostname)).toBe(false);
-  expect(archived).toMatchObject({
+  expect(await rowOf(added.id)).toMatchObject({
     status: "failed",
     isPrimary: false,
-    cloudflareId: null,
     verification: expect.objectContaining({ failureReason: "site_archived" }),
   });
+  expect(await findSiteByHostname(db, hostname)).toBeNull();
   await removeDomain(deps(), owner, siteId, added.id);
   expect(await rowOf(added.id)).toBeUndefined();
 });
 
-const pointedAtOrigin = (name: string) =>
-  managedDns.put({ type: "CNAME", name, content: managedDns.target, proxied: true });
-
-it.each<[string, "admin" | "owner", string, string, ((hostname: string) => unknown)?]>([
-  ["a name without a record", "admin", "active", "www"],
-  ["the apex, whose record points at the origin", "admin", "active", "", pointedAtOrigin],
-  [
-    "a name whose record leads elsewhere",
-    "admin",
-    "conflict:dns_record_exists",
-    "shop",
-    (name) => managedDns.put({ type: "A", name, content: "192.0.2.1", proxied: true }),
-  ],
-  ["a name", "owner", "forbidden:managed_zone_admin_only", "blog"],
-  [
-    "a name two labels below the zone",
-    "admin",
-    "invalid_hostname:not_covered_by_certificate",
-    "a.b",
-  ],
-])(
-  "adding %s of the forge's own zone as %s answers %s",
-  async (_name, who, expected, label, setup) => {
-    const site = await seedClaimedSite();
-    const hostname = label ? `${label}.managed.test` : "managed.test";
-    setup?.(hostname);
-    const principal = who === "admin" ? await admin() : site.owner;
-    const outcome = await addDomain(deps(), principal, site.siteId, { hostname }).then(
-      (domain) => domain.status,
-      codeOf,
-    );
-    expect(outcome).toBe(expected);
-    const rows = await db.select().from(domains).where(eq(domains.hostname, hostname));
-    expect(rows.map((r) => r.kind)).toEqual(expected === "active" ? ["zone"] : []);
-    expect((await findSiteByHostname(db, hostname))?.site.id ?? null).toBe(
-      expected === "active" ? site.siteId : null,
-    );
-    if (expected === "active") expect(managedDns.at(hostname)).toHaveLength(1);
-  },
-);
-
-it.each<[string, string, string, { configured?: boolean; setup?: () => Promise<unknown> }?]>([
+it.each<[string, string, string, { setup?: () => Promise<unknown> }?]>([
   ["a name under the sites domain", "www.sites.test", "external:active"],
-  [
-    "a name under the sites domain without Cloudflare",
-    "shop.sites.test",
-    "external:active",
-    { configured: false },
-  ],
   ["the sites domain itself", "sites.test", "external:active"],
   ["the preview host", "preview.sites.test", "invalid_hostname:reserved"],
   [
@@ -623,19 +365,7 @@ it.each<[string, string, string, { configured?: boolean; setup?: () => Promise<u
   async (_name, hostname, expected, options = {}) => {
     const site = await seedClaimedSite();
     await options.setup?.();
-    const services =
-      options.configured === false
-        ? deps({
-            domains: {
-              reservedDomains,
-              cloudflare: null,
-              managedDns: null,
-              resolveTxt: async () => [],
-            },
-          })
-        : deps();
-    const principal = await admin();
-    const outcome = await addDomain(services, principal, site.siteId, { hostname }).then(
+    const outcome = await addDomain(deps(), await admin(), site.siteId, { hostname }).then(
       (domain) => `${domain.kind}:${domain.status}`,
       codeOf,
     );
@@ -643,58 +373,5 @@ it.each<[string, string, string, { configured?: boolean; setup?: () => Promise<u
     expect((await findSiteByHostname(db, hostname))?.site.id ?? null).toBe(
       expected === "external:active" ? site.siteId : null,
     );
-    expect([cloudflare.has(hostname), managedDns.at(hostname)]).toEqual([false, []]);
-    if (options.configured === false)
-      expect((await listDomains(services, principal, site.siteId)).configured).toBe(true);
   },
 );
-
-it.each<[string, boolean]>([
-  ["an owner", false],
-  ["a platform admin", true],
-])("with managed DNS alone, %s can add domains: %s", async (who, expected) => {
-  const site = await seedClaimedSite();
-  const services = deps({
-    domains: { reservedDomains, cloudflare: null, managedDns, resolveTxt: async () => [] },
-  });
-  const principal = who === "an owner" ? site.owner : await admin();
-  expect((await listDomains(services, principal, site.siteId)).configured).toBe(expected);
-});
-
-it("only a platform admin removes a managed domain, which deletes the record the forge created and keeps an adopted one", async () => {
-  const { siteId, owner } = await seedClaimedSite();
-  const platformAdmin = await admin();
-  pointedAtOrigin("kept.managed.test");
-  const adopted = await addDomain(deps(), platformAdmin, siteId, { hostname: "kept.managed.test" });
-  const created = await addDomain(deps(), platformAdmin, siteId, { hostname: "made.managed.test" });
-  expect(await outcomeOf(removeDomain(deps(), owner, siteId, created.id))).toBe(
-    "forbidden:managed_zone_admin_only",
-  );
-  await removeDomain(deps(), platformAdmin, siteId, adopted.id);
-  await removeDomain(deps(), platformAdmin, siteId, created.id);
-  expect([managedDns.at("kept.managed.test"), managedDns.at("made.managed.test")]).toEqual([
-    [expect.objectContaining({ content: managedDns.target })],
-    [],
-  ]);
-});
-
-it.each<[string, string, (record: DnsRecord) => unknown]>([
-  ["is gone", "deleted", (record) => managedDns.removeRecord("zone-managed", record.id)],
-  [
-    "leads elsewhere",
-    "moved",
-    (record) => Object.assign(record, { type: "A", content: "192.0.2.1" }),
-  ],
-])("polling a managed domain whose record %s fails it as %s", async (_name, reason, change) => {
-  const { siteId } = await seedClaimedSite();
-  const hostname = `poll-${reason}.managed.test`;
-  const added = await addDomain(deps(), await admin(), siteId, { hostname });
-  const [record] = managedDns.at(hostname);
-  if (!record) throw new Error("No record");
-  await change(record);
-  await refreshDomains(deps(), { force: true });
-  expect(await rowOf(added.id)).toMatchObject({
-    status: "failed",
-    verification: expect.objectContaining({ failureReason: reason }),
-  });
-});

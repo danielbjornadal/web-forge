@@ -6,7 +6,6 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
-  fakeCloudflare,
   fakeSandbox,
   seedWorkspace,
   testAuth,
@@ -150,15 +149,13 @@ it("answers a custom section that does not compile with the sandbox's diagnostic
 });
 
 it("adds a domain and guides it from DNS records to primary", async () => {
-  const cloudflare = fakeCloudflare();
   const txt = new Map<string, string[][]>();
   const client = await connect(
     secret,
     testServices(db, {
       domains: {
         reservedDomains: [],
-        cloudflare,
-        managedDns: null,
+        dnsTarget: "edge.webforge.test",
         resolveTxt: async (name) => txt.get(name) ?? [],
       },
     }),
@@ -180,7 +177,7 @@ it("adds a domain and guides it from DNS records to primary", async () => {
   expect(added.domain).toMatchObject({
     status: "pending",
     records: [
-      { type: "CNAME", name: "www.ranaent.no", value: "customers.sites.test", required: true },
+      { type: "CNAME", name: "www.ranaent.no", value: "edge.webforge.test", required: true },
       { type: "TXT", name: "_forge-verify.www.ranaent.no", required: true },
     ],
     next: { action: "create_dns_records" },
@@ -188,7 +185,6 @@ it("adds a domain and guides it from DNS records to primary", async () => {
 
   const ownership = added.domain.records.find((r) => r.type === "TXT");
   txt.set(ownership?.name ?? "", [[ownership?.value ?? ""]]);
-  cloudflare.set("www.ranaent.no", "active", "active");
   const checked = await call<Answer>(client, "forge_check_domain", {
     siteId: created.site.id,
     domainId: added.domain.id,

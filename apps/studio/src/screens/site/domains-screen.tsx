@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../../api/endpoints";
 import type { DomainRecord, DomainStatus, DomainView } from "../../api/types";
-import { useMe } from "../../auth/session";
 import { useI18n } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
@@ -154,21 +153,8 @@ function DomainCard({
       {domain.kind === "custom" && domain.status === "pending" && !domain.ownershipVerified && (
         <Notice tone="warn">{t.domains.ownershipMissing}</Notice>
       )}
-      {domain.kind === "zone" && domain.status === "active" && (
-        <p className="text-xs text-ink-soft">{t.domains.managed}</p>
-      )}
       {domain.kind === "external" && domain.status === "active" && (
         <p className="text-xs text-ink-soft">{t.domains.external}</p>
-      )}
-      {domain.errors && domain.errors.length > 0 && (
-        <div className="text-xs text-ink-soft">
-          <p>{t.domains.cloudflareSays}</p>
-          <ul className="list-disc pl-5">
-            {domain.errors.map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </div>
       )}
       {domain.status !== "active" && domain.records.length > 0 && (
         <RecordsTable records={domain.records} />
@@ -243,7 +229,6 @@ export function DomainsScreen() {
   const site = useSite(siteId);
   const domains = useDomains(siteId);
   const canManage = site.data?.actions.includes("manage_members") === true;
-  const isPlatformAdmin = useMe().data?.isPlatformAdmin === true;
   const [removing, setRemoving] = useState<DomainView | null>(null);
   const liveSiteUrl = useLiveSiteUrl();
   const address = site.data ? liveSiteUrl(site.data) : null;
@@ -295,9 +280,7 @@ export function DomainsScreen() {
           <Notice tone="danger">{t.common.loadFailed}</Notice>
         ) : (
           <>
-            {!domains.data.configured ? (
-              <Notice>{t.domains.notConfigured}</Notice>
-            ) : canManage ? (
+            {canManage ? (
               <Card className="space-y-4">
                 <AddDomainForm siteId={siteId} />
                 <div className="text-sm">
@@ -324,7 +307,7 @@ export function DomainsScreen() {
                     key={domain.id}
                     domain={domain}
                     canManage={canManage}
-                    canRemove={canManage && (domain.kind !== "zone" || isPlatformAdmin)}
+                    canRemove={canManage}
                     onChanged={change}
                     onRemove={() => setRemoving(domain)}
                   />

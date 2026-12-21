@@ -213,14 +213,14 @@ export type DomainRecord = {
   type: "CNAME" | "TXT";
   name: string;
   value: string;
-  purpose: "routing" | "ownership" | "certificate";
+  purpose: "routing" | "ownership";
 };
 
 /** One of a site's own hostnames. */
 export type DomainView = {
   id: string;
   hostname: string;
-  kind: "preview" | "custom" | "zone" | "external";
+  kind: "preview" | "custom" | "external";
   status: DomainStatus;
   isPrimary: boolean;
   records: DomainRecord[];
@@ -228,7 +228,6 @@ export type DomainView = {
   createdAt: string;
   checkedAt?: string;
   failureReason?: string;
-  errors?: string[];
 };
 
 /** Why a data source could not be read; `reason` is machine-readable (`not_json`, `timeout` …). */

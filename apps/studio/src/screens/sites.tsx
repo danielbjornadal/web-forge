@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { isApiError } from "../api/client";
 import { api } from "../api/endpoints";
 import type { SiteStatus } from "../api/types";
 import { useMe } from "../auth/session";
@@ -288,15 +287,8 @@ export function SitesScreen() {
         delete: t.sites.deleted,
       };
       toast.show({ tone: "success", message: done[action](site.name) });
-    } catch (error) {
-      const reason = isApiError(error)
-        ? (error.details as { reason?: string } | undefined)?.reason
-        : undefined;
-      toast.show({
-        tone: "error",
-        message:
-          reason === "domains_not_released" ? t.sites.domainsNotReleased : t.common.somethingWrong,
-      });
+    } catch {
+      toast.show({ tone: "error", message: t.common.somethingWrong });
     } finally {
       setBusy(false);
     }

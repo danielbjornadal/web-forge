@@ -127,6 +127,13 @@
       "when": 1797597363698,
       "tag": "0017_site_thumbnail",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797855412059,
+      "tag": "0018_domains_without_cloudflare",
+      "breakpoints": true
     }
   ]
 }

@@ -128,8 +128,6 @@ export const nb: Messages = {
     archived: (name: string) => `${name} er arkivert.`,
     restored: (name: string) => `${name} er gjenopprettet.`,
     deleted: (name: string) => `${name} er slettet.`,
-    domainsNotReleased:
-      "Et domene for nettstedet kunne ikke fjernes hos Cloudflare. Prøv igjen om litt.",
   },
   site: {
     archived: "Dette nettstedet er arkivert. Du kan se, men ikke endre noe.",
@@ -677,8 +675,6 @@ export const nb: Messages = {
     siteAddress: "Nettstedets adresse",
     siteAddressHelp:
       "Nettstedet kan alltid nås her. Når det er overtatt og har et hoveddomene, sendes besøkende her videre til det domenet.",
-    notConfigured:
-      "Egne domener er ikke tilgjengelige på denne serveren ennå. Nettstedet kan fortsatt nås på adressen over.",
     add: "Legg til domene",
     hostname: "Domene",
     hostnameHelp: "Bruk www-adressen, for eksempel www.bakeri.no.",
@@ -695,33 +691,23 @@ export const nb: Messages = {
     primaryHelp: "Besøkende på nettstedets andre adresser sendes til hoveddomenet.",
     checked: (when: string) => `Sjekket ${when}`,
     records: "Poster som skal opprettes",
-    recordsIntro:
-      "Opprett disse postene hos DNS-leverandøren din. Både CNAME-posten og TXT-posten for eierskap trengs.",
+    recordsIntro: "Opprett disse postene der domenets DNS styres. Alle postene trengs.",
     columns: { type: "Type", name: "Navn", value: "Verdi", purpose: "Formål" },
     purposes: {
       routing: "Sender besøkende til nettstedet",
       ownership: "Viser at domenet er ditt",
-      certificate: "Valgfri: lar sertifikatet utstedes på forhånd",
     },
     copyName: (name: string) => `Kopier navnet ${name}`,
     copyValue: (name: string) => `Kopier verdien for ${name}`,
     ownershipMissing: "Eierskapsposten er ikke funnet ennå.",
-    managed: "Web Forge styrer DNS for dette domenet, så det er ingenting å sette opp.",
     external: "Web Forge lagrer bare dette domenet. DNS for det settes opp utenfor Web Forge.",
     failures: {
-      moved: "Domenet peker ikke lenger til nettstedet. Sjekk CNAME-posten, og sjekk på nytt.",
-      blocked:
-        "Cloudflare godtar ikke dette domenet. Ta kontakt med oss hvis du mener det er feil.",
-      deleted: "Domenet ble fjernet fra Cloudflare. Fjern det her og legg det til på nytt.",
-      certificate: "Sikkerhetssertifikatet kunne ikke utstedes. Sjekk postene, og sjekk på nytt.",
       ownership_not_verified:
         "Eierskapsposten ble ikke funnet innen 72 timer, så domenet ble frigitt. Fjern det og legg det til på nytt.",
-      timed_out: "Domenet ble ikke klart innen 14 dager. Sjekk postene, og sjekk på nytt.",
       site_archived:
         "Domenet ble koblet fra da nettstedet ble arkivert. Når nettstedet er gjenopprettet, fjerner du domenet og legger det til på nytt.",
       unknown: "Domenet virker ikke. Sjekk postene, og sjekk på nytt.",
     },
-    cloudflareSays: "Detaljer fra Cloudflare:",
     checkNow: "Sjekk nå",
     makePrimary: "Gjør til hoveddomene",
     removePrimary: "Fjern som hoveddomene",
@@ -736,20 +722,9 @@ export const nb: Messages = {
       single_label: "Skriv hele domenet, for eksempel www.eksempel.no.",
       wildcard: "Domener med * støttes ikke. Legg til hver adresse for seg.",
       reserved: "Denne adressen tilhører Web Forge selv og kan ikke brukes.",
-      refused_by_cloudflare: "Cloudflare godtar ikke dette domenet. Sjekk hvordan det er skrevet.",
       hostname_taken: "Et annet nettsted bruker allerede dette domenet.",
-      hostname_on_zone:
-        "Dette domenet er fortsatt registrert hos oss fra før. Ta kontakt med oss for å få det fjernet.",
       domain_limit: "Et nettsted kan ha høyst 10 domener. Fjern ett først.",
       site_not_claimed: "Domener kan legges til når eieren har overtatt nettstedet.",
-      not_configured: "Egne domener er ikke tilgjengelige på denne serveren ennå.",
-      cloudflare_failed: "Fikk ikke kontakt med Cloudflare. Prøv igjen om litt.",
-      dns_record_exists:
-        "Domenet har allerede en DNS-post som peker et annet sted. Fjern den i Cloudflare først.",
-      managed_zone_admin_only:
-        "Web Forge styrer DNS for dette domenet. Be en Web Forge-administrator om å legge det til.",
-      not_covered_by_certificate:
-        "Bruk selve domenet eller ett nivå under det, for eksempel www.eksempel.no.",
       unknown: "Domenet kunne ikke legges til. Prøv igjen om litt.",
     },
   },

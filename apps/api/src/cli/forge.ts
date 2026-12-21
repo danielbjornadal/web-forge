@@ -12,12 +12,10 @@ import {
   revokeApiKey,
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
-import { bookingLinkSecret, loadApiConfig, loadDomainConfig } from "../config";
+import { bookingLinkSecret, loadApiConfig, loadDomainDnsTarget } from "../config";
 import { AppError } from "../errors";
 import { purgeCustomers, sendBookingReminders } from "../services/bookings/jobs";
 import { createClaimLink } from "../services/claims";
-import { cloudflareCustomHostnames } from "../services/cloudflare";
-import { cloudflareManagedDns } from "../services/cloudflare-dns";
 import { systemClock } from "../services/deps";
 import { dnsTxtResolver, refreshDomainsExclusively } from "../services/domains";
 import { smtpMailer } from "../services/forms/mailer";
@@ -195,11 +193,7 @@ async function main(argv: string[]): Promise<void> {
         return;
       }
       case "refresh-domains": {
-        const { cloudflare, managedDns } = loadConfigOrExit(() => loadDomainConfig());
-        if (!cloudflare && !managedDns)
-          throw new UsageError(
-            "Set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID and CLOUDFLARE_CNAME_TARGET, or CLOUDFLARE_DNS_API_TOKEN and CLOUDFLARE_DNS_TARGET, first",
-          );
+        const dnsTarget = loadConfigOrExit(() => loadDomainDnsTarget());
         const summary = await refreshDomainsExclusively(
           {
             db,
@@ -207,12 +201,11 @@ async function main(argv: string[]): Promise<void> {
             logger: pino({ level: "warn" }, pino.destination(2)),
             domains: {
               reservedDomains: [],
-              cloudflare: cloudflare ? cloudflareCustomHostnames(cloudflare) : null,
-              managedDns: managedDns ? cloudflareManagedDns(managedDns) : null,
+              dnsTarget,
               resolveTxt: dnsTxtResolver(),
             },
           },
-          { force: true, actor },
+          { actor },
         );
         if (!summary) {
           console.error("Another process is checking the domains right now; try again shortly.");

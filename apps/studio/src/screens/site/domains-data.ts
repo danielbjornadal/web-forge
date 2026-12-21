@@ -16,16 +16,9 @@ export type AddDomainError =
   | "single_label"
   | "wildcard"
   | "reserved"
-  | "refused_by_cloudflare"
   | "hostname_taken"
-  | "hostname_on_zone"
   | "domain_limit"
   | "site_not_claimed"
-  | "not_configured"
-  | "cloudflare_failed"
-  | "dns_record_exists"
-  | "managed_zone_admin_only"
-  | "not_covered_by_certificate"
   | "unknown";
 
 const hostnameReasons = new Set<AddDomainError>([
@@ -34,16 +27,8 @@ const hostnameReasons = new Set<AddDomainError>([
   "single_label",
   "wildcard",
   "reserved",
-  "refused_by_cloudflare",
-  "not_covered_by_certificate",
 ]);
-const conflictReasons = new Set<AddDomainError>([
-  "hostname_taken",
-  "hostname_on_zone",
-  "domain_limit",
-  "dns_record_exists",
-]);
-const forbiddenReasons = new Set<AddDomainError>(["site_not_claimed", "managed_zone_admin_only"]);
+const conflictReasons = new Set<AddDomainError>(["hostname_taken", "domain_limit"]);
 
 /** The refusal an API error of `POST /domains` stands for. */
 export function addDomainError(error: unknown): AddDomainError {
@@ -57,39 +42,15 @@ export function addDomainError(error: unknown): AddDomainError {
     case "conflict":
       return conflictReasons.has(reason) ? reason : "hostname_taken";
     case "forbidden":
-      return forbiddenReasons.has(reason) ? reason : "unknown";
-    case "domains_not_configured":
-      return "not_configured";
-    case "cloudflare_failed":
-      return "cloudflare_failed";
+      return reason === "site_not_claimed" ? reason : "unknown";
     default:
       return "unknown";
   }
 }
 
-/** The key of a failed domain's reason in plain words; every certificate failure is one. */
+/** The key of a failed domain's reason in plain words. */
 export function failureKey(
   reason: string | undefined,
-):
-  | "moved"
-  | "blocked"
-  | "deleted"
-  | "certificate"
-  | "ownership_not_verified"
-  | "timed_out"
-  | "site_archived"
-  | "unknown" {
-  if (!reason) return "unknown";
-  if (reason.startsWith("certificate_")) return "certificate";
-  switch (reason) {
-    case "moved":
-    case "blocked":
-    case "deleted":
-    case "ownership_not_verified":
-    case "timed_out":
-    case "site_archived":
-      return reason;
-    default:
-      return "unknown";
-  }
+): "ownership_not_verified" | "site_archived" | "unknown" {
+  return reason === "ownership_not_verified" || reason === "site_archived" ? reason : "unknown";
 }

@@ -56,7 +56,7 @@ const domain = (values: Partial<DomainView>): DomainView => ({
   status: "pending",
   isPrimary: false,
   records: [
-    { type: "CNAME", name: "www.bakeri.no", value: "customers.sites.test", purpose: "routing" },
+    { type: "CNAME", name: "www.bakeri.no", value: "edge.webforge.test", purpose: "routing" },
     {
       type: "TXT",
       name: "_forge-verify.www.bakeri.no",
@@ -71,26 +71,16 @@ const domain = (values: Partial<DomainView>): DomainView => ({
 
 it.each<[Partial<DomainView>, DomainNextAction, boolean]>([
   [{}, "create_dns_records", true],
-  [{ ownershipVerified: true }, "wait_for_certificate", true],
   [{ status: "active", ownershipVerified: true }, "make_primary", true],
   [{ status: "active", isPrimary: true }, "none", true],
-  [{ kind: "zone", status: "active", records: [] }, "make_primary", false],
-  [{ status: "failed", failureReason: "moved" }, "fix_records", true],
-  [
-    { status: "failed", failureReason: "certificate_pending_validation_timed_out" },
-    "fix_records",
-    true,
-  ],
-  [{ status: "failed", failureReason: "timed_out" }, "fix_records", true],
+  [{ kind: "external", status: "active", records: [] }, "make_primary", false],
   [{ status: "failed", failureReason: "ownership_not_verified" }, "add_again", false],
-  [{ status: "failed", failureReason: "deleted" }, "add_again", false],
-  [{ status: "failed", failureReason: "blocked" }, "contact_operator", false],
+  [{ status: "failed", failureReason: "site_archived" }, "none", false],
   [
-    { kind: "zone", status: "failed", failureReason: "moved", records: [] },
-    "contact_operator",
+    { kind: "external", status: "failed", failureReason: "site_archived", records: [] },
+    "none",
     false,
   ],
-  [{ status: "failed", failureReason: "site_archived" }, "none", false],
 ])("guides a domain %o to %s, listing records: %s", (values, action, listsRecords) => {
   const guide = domainGuide(domain(values));
   expect(guide.next.action).toBe(action);

@@ -16,8 +16,6 @@ import type { Principal, Scope } from "../src/auth/principal";
 import { createSession, SESSION_COOKIE } from "../src/auth/sessions";
 import type { AuthSettings } from "../src/auth/settings";
 import { loadApiConfig } from "../src/config";
-import { AppError } from "../src/errors";
-import type { CustomHostname, CustomHostnames } from "../src/services/cloudflare";
 import { createRenderCache } from "../src/services/custom-render";
 import { createDataFetcher } from "../src/services/data/fetcher";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
@@ -145,60 +143,6 @@ export function testDataFetcher(
   });
 }
 
-/** Cloudflare's custom hostnames in memory; `set` changes what Cloudflare reports. */
-export function fakeCloudflare() {
-  const byId = new Map<string, CustomHostname>();
-  let gate: Promise<void> | null = null;
-  const client = {
-    cnameTarget: "customers.sites.test",
-    creates: 0,
-    async create(hostname: string) {
-      client.creates++;
-      await gate;
-      if ([...byId.values()].some((h) => h.hostname === hostname))
-        throw new AppError("conflict", "On the zone", { reason: "hostname_on_zone" });
-      const created: CustomHostname = {
-        id: crypto.randomUUID(),
-        hostname,
-        status: "pending",
-        ssl: { status: "initializing" },
-      };
-      byId.set(created.id, created);
-      return created;
-    },
-    async get(id: string) {
-      return byId.get(id) ?? null;
-    },
-    async revalidate(id: string) {
-      return byId.get(id) ?? null;
-    },
-    /** While true, every deletion fails as Cloudflare being unreachable. */
-    failRemoves: false,
-    async remove(id: string) {
-      if (client.failRemoves)
-        throw new AppError("cloudflare_failed", "Unreachable", { reason: "network" });
-      byId.delete(id);
-    },
-    has: (hostname: string) => [...byId.values()].some((h) => h.hostname === hostname),
-    set(hostname: string, status: string, sslStatus: string) {
-      for (const h of byId.values())
-        if (h.hostname === hostname) Object.assign(h, { status, ssl: { status: sslStatus } });
-    },
-    /** Holds every `create` until the returned function is called. */
-    hold(): () => void {
-      let release = () => {};
-      gate = new Promise((resolve) => {
-        release = () => {
-          gate = null;
-          resolve();
-        };
-      });
-      return release;
-    },
-  } satisfies CustomHostnames & Record<string, unknown>;
-  return client;
-}
-
 /** A mailer that keeps what it sends in `sent`. */
 export function testMailer() {
   const sent: MailMessage[] = [];
@@ -239,8 +183,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
     data: createDataFetcher(testDataSettings, { logger: pino({ level: "silent" }) }),
     domains: {
       reservedDomains: ["studio.webforge.test"],
-      cloudflare: null,
-      managedDns: null,
+      dnsTarget: "edge.webforge.test",
       resolveTxt: async () => [],
     },
     mailer: testMailer().mailer,

@@ -124,8 +124,6 @@ export const en = {
     archived: (name: string) => `Archived ${name}.`,
     restored: (name: string) => `Restored ${name}.`,
     deleted: (name: string) => `Deleted ${name}.`,
-    domainsNotReleased:
-      "A domain of the website could not be removed at Cloudflare. Try again in a moment.",
   },
   site: {
     archived: "This site is archived. You can look, but not change anything.",
@@ -669,8 +667,6 @@ export const en = {
     siteAddress: "The site's address",
     siteAddressHelp:
       "The site is always reachable here. Once it is claimed and has a primary domain, visitors here are sent on to that domain.",
-    notConfigured:
-      "Own domains are not available on this server yet. The site stays reachable on its address above.",
     add: "Add domain",
     hostname: "Domain",
     hostnameHelp: "Use the www. address, such as www.bakeri.no.",
@@ -687,33 +683,23 @@ export const en = {
     primaryHelp: "Visitors on the site's other addresses are sent to the primary domain.",
     checked: (when: string) => `Checked ${when}`,
     records: "Records to create",
-    recordsIntro:
-      "Create these records with your DNS provider. The CNAME and the TXT record for ownership are both needed.",
+    recordsIntro: "Create these records where the domain's DNS is managed. Every record is needed.",
     columns: { type: "Type", name: "Name", value: "Value", purpose: "Purpose" },
     purposes: {
       routing: "Sends visitors to the site",
       ownership: "Proves the domain is yours",
-      certificate: "Optional: lets the certificate be issued early",
     },
     copyName: (name: string) => `Copy the name ${name}`,
     copyValue: (name: string) => `Copy the value for ${name}`,
     ownershipMissing: "The ownership record has not been found yet.",
-    managed: "Web Forge manages this domain's DNS, so there is nothing to set up.",
     external: "Web Forge only stores this domain. Its DNS is set up outside Web Forge.",
     failures: {
-      moved: "The domain no longer points to the site. Check the CNAME record, then check again.",
-      blocked: "Cloudflare does not accept this domain. Contact us if you think this is wrong.",
-      deleted: "The domain was removed from Cloudflare. Remove it here and add it again.",
-      certificate:
-        "The security certificate could not be issued. Check the records, then check again.",
       ownership_not_verified:
         "The ownership record was not found within 72 hours, so the domain was released. Remove it and add it again.",
-      timed_out: "The domain was not ready within 14 days. Check the records, then check again.",
       site_archived:
         "The domain was disconnected when the site was archived. Once the site is restored, remove the domain and add it again.",
       unknown: "The domain does not work. Check the records, then check again.",
     },
-    cloudflareSays: "Details from Cloudflare:",
     checkNow: "Check now",
     makePrimary: "Make primary",
     removePrimary: "Remove as primary",
@@ -728,20 +714,9 @@ export const en = {
       single_label: "Write the whole domain, such as www.example.no.",
       wildcard: "Domains with * are not supported. Add each address on its own.",
       reserved: "This address belongs to Web Forge itself and cannot be used.",
-      refused_by_cloudflare: "Cloudflare does not accept this domain. Check how it is written.",
       hostname_taken: "Another site already uses this domain.",
-      hostname_on_zone:
-        "This domain is still registered with us from earlier. Contact us to have it cleared.",
       domain_limit: "A site can have at most 10 domains. Remove one first.",
       site_not_claimed: "Domains can be added once the site has been taken over by its owner.",
-      not_configured: "Own domains are not available on this server yet.",
-      cloudflare_failed: "Cloudflare could not be reached. Try again in a moment.",
-      dns_record_exists:
-        "The domain already has a DNS record that leads elsewhere. Remove it in Cloudflare first.",
-      managed_zone_admin_only:
-        "Web Forge manages this domain's DNS. Ask a Web Forge administrator to add it.",
-      not_covered_by_certificate:
-        "Use the domain itself or one level below it, such as www.example.no.",
       unknown: "The domain could not be added. Try again in a moment.",
     },
   },

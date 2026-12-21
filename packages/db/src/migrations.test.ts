@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createDb } from "./client";
 import { migrationsFolder } from "./migrate";
-import { sites, users, workspaces } from "./schema";
+import { domains, sites, users, workspaces } from "./schema";
 import { testDatabaseUrl, truncateAll } from "./testing";
 
 const { db, close } = createDb(testDatabaseUrl(), { max: 2 });
@@ -61,5 +61,45 @@ it("moves the development login's users to the provider dev and keeps Google's",
   expect(rows).toEqual([
     { provider: "dev", subject: "dev@example.com", email: "dev@example.com" },
     { provider: "google", subject: "1234567890", email: "person@example.com" },
+  ]);
+});
+
+it("turns zone domains into custom ones and drops the certificate records", async () => {
+  const [workspace] = await db
+    .insert(workspaces)
+    .values({ slug: "domain-kinds", name: "Domain kinds" })
+    .returning({ id: workspaces.id });
+  if (!workspace) throw new Error("No workspace");
+  const [site] = await db
+    .insert(sites)
+    .values({
+      workspaceId: workspace.id,
+      slug: "domain-kinds",
+      name: "Domain kinds",
+      settings: {} as SiteDocument["site"],
+      previewToken: "domainks",
+    })
+    .returning({ id: sites.id });
+  if (!site) throw new Error("No site");
+  const [dropCheck, kinds, records, , addCheck] = statements("0018_domains_without_cloudflare.sql");
+  const routing = { type: "CNAME", name: "www.a.no", value: "t.example.com", purpose: "routing" };
+  const certificate = { type: "TXT", name: "_acme.www.a.no", value: "x", purpose: "certificate" };
+  await db.execute(sql.raw(dropCheck ?? ""));
+  await db.execute(sql`
+    insert into domains (site_id, hostname, kind, status, verification) values
+      (${site.id}, 'zone.a.no', 'zone', 'active', ${JSON.stringify({ records: [] })}::jsonb),
+      (${site.id}, 'www.a.no', 'custom', 'pending', ${JSON.stringify({ records: [routing, certificate], token: "t" })}::jsonb)`);
+
+  await db.execute(sql.raw(kinds ?? ""));
+  await db.execute(sql.raw(records ?? ""));
+  await db.execute(sql.raw(addCheck ?? ""));
+
+  const rows = await db
+    .select({ hostname: domains.hostname, kind: domains.kind, verification: domains.verification })
+    .from(domains)
+    .orderBy(domains.hostname);
+  expect(rows).toEqual([
+    { hostname: "www.a.no", kind: "custom", verification: { records: [routing], token: "t" } },
+    { hostname: "zone.a.no", kind: "custom", verification: { records: [] } },
   ]);
 });

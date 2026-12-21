@@ -14,7 +14,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
-  fakeCloudflare,
   keyPrincipal,
   seedSite,
   seedWorkspace,
@@ -210,12 +209,6 @@ describe("deleting a site", () => {
     { who: "an owner", archived: true, outcome: "forbidden:platform_admin_only" },
     { who: "a key with every scope", archived: true, outcome: "forbidden:people_only" },
     { who: "a platform admin", archived: false, outcome: "conflict:site_not_archived" },
-    {
-      who: "a platform admin",
-      archived: true,
-      cloudflareDown: true,
-      outcome: "conflict:domains_not_released",
-    },
   ] as const;
 
   it.each(cases)("by $who, archived $archived: $outcome", async (testCase) => {
@@ -244,33 +237,13 @@ describe("deleting a site", () => {
       contentType: "image/webp",
       contentLength: 1,
     });
-    const cloudflare = fakeCloudflare();
-    if ("cloudflareDown" in testCase) {
-      const hostname = await cloudflare.create(`${slug}.no`);
-      await db.insert(domains).values({
-        siteId,
-        hostname: `${slug}.no`,
-        kind: "custom",
-        status: "active",
-        cloudflareId: hostname.id,
-      });
-      cloudflare.failRemoves = true;
-    }
     const by: Record<(typeof cases)[number]["who"], Principal> = {
       "a platform admin": userPrincipal(crypto.randomUUID(), "admin@example.com", true),
       "an owner": userPrincipal(owner.id, owner.email),
       "a key with every scope": keyPrincipal(workspaceId, allScopes),
     };
 
-    const result = await deleteSite(
-      {
-        ...deps,
-        storage,
-        domains: { ...deps.domains, cloudflare },
-      },
-      by[testCase.who],
-      siteId,
-    ).then(
+    const result = await deleteSite({ ...deps, storage }, by[testCase.who], siteId).then(
       () => "deleted",
       (error: unknown) =>
         error instanceof AppError

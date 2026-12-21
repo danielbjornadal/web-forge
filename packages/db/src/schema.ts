@@ -65,12 +65,11 @@ export const memberRoles = ["owner", "editor", "staff"] as const;
 export const actorKinds = ["user", "api_key", "system"] as const;
 export const customSectionStatuses = ["pending", "ready", "failed"] as const;
 /**
- * `custom`: a customer's hostname through Cloudflare for SaaS; `zone`: a hostname in a
- * Cloudflare zone of the forge's own account, whose DNS record the forge writes;
- * `external`: the sites domain or a name under it, whose DNS the operator sets up outside
- * the forge.
+ * `custom`: a hostname whose DNS is managed outside the forge, proven the site's by an
+ * ownership TXT record; `external`: the sites domain or a name under it, whose DNS the
+ * operator sets up outside the forge.
  */
-export const domainKinds = ["preview", "custom", "zone", "external"] as const;
+export const domainKinds = ["preview", "custom", "external"] as const;
 export const domainStatuses = ["pending", "active", "failed"] as const;
 export const submissionStatuses = ["new", "read", "spam"] as const;
 /** `pending` until the e-mail to the site is tried; `skipped` when the site has no address to send to. */
@@ -402,7 +401,6 @@ export const domains = pgTable(
     hostname: text("hostname").notNull().unique(),
     kind: text("kind", { enum: domainKinds }).notNull(),
     status: text("status", { enum: domainStatuses }).notNull().default("pending"),
-    cloudflareId: text("cloudflare_id"),
     verification: jsonb("verification").$type<Record<string, unknown>>(),
     isPrimary: boolean("is_primary").notNull().default(false),
     createdAt: createdAt(),

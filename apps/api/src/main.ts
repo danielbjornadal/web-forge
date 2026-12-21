@@ -7,8 +7,6 @@ import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
 import { addressLimiter } from "./middleware/rate-limit";
 import { scheduleBookingJobs } from "./services/bookings/jobs";
-import { cloudflareCustomHostnames } from "./services/cloudflare";
-import { cloudflareManagedDns } from "./services/cloudflare-dns";
 import { createRenderCache } from "./services/custom-render";
 import { createDataFetcher } from "./services/data/fetcher";
 import { knownTemplates, type ServiceDeps, systemClock } from "./services/deps";
@@ -46,10 +44,7 @@ const services: ServiceDeps = {
   data: createDataFetcher(config.data, { logger }),
   domains: {
     reservedDomains: config.domains.reservedDomains,
-    cloudflare: config.domains.cloudflare
-      ? cloudflareCustomHostnames(config.domains.cloudflare)
-      : null,
-    managedDns: config.domains.managedDns ? cloudflareManagedDns(config.domains.managedDns) : null,
+    dnsTarget: config.domains.dnsTarget,
     resolveTxt: dnsTxtResolver(),
   },
   mailer,
@@ -60,8 +55,7 @@ const services: ServiceDeps = {
 const captcha = config.forms.turnstileSecretKey
   ? turnstileVerifier({ secretKey: config.forms.turnstileSecretKey, logger })
   : null;
-const stopDomainPoller =
-  services.domains.cloudflare || services.domains.managedDns ? startDomainPoller(services) : null;
+const stopDomainPoller = startDomainPoller(services);
 
 const app = createApp({
   logger,
@@ -111,8 +105,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       screenshots: config.screenshot !== null,
       customSections: config.sandbox !== null,
       signIn: config.auth.providers.map((provider) => provider.id),
-      customDomains: services.domains.cloudflare !== null,
-      managedDns: services.domains.managedDns !== null,
+      domainsDnsTarget: services.domains.dnsTarget,
       devLogin: config.auth.devLogin,
       studio: config.studio.distDir,
       turnstile: config.forms.turnstileSecretKey !== null,
@@ -130,7 +123,7 @@ async function stop() {
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
-  await stopDomainPoller?.();
+  await stopDomainPoller();
   mailer.close();
   await database.close();
   s3.destroy();

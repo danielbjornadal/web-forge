@@ -81,24 +81,13 @@ export function mediaSummary(media: MediaView) {
 }
 
 /** What an agent does next about a domain; `steps` say how, in order. */
-export type DomainNextAction =
-  | "create_dns_records"
-  | "wait_for_certificate"
-  | "make_primary"
-  | "fix_records"
-  | "add_again"
-  | "contact_operator"
-  | "none";
+export type DomainNextAction = "create_dns_records" | "add_again" | "make_primary" | "none";
 
 const recordNotes: Record<DomainRecord["purpose"], { required: boolean; note: string }> = {
   routing: { required: true, note: "Sends visitors to the site" },
   ownership: {
     required: true,
     note: "Proves the domain is the site's; it may be removed once the domain is active",
-  },
-  certificate: {
-    required: false,
-    note: "Lets Cloudflare issue the certificate before the CNAME record is in place",
   },
 };
 
@@ -109,82 +98,46 @@ const statusWords: Record<DomainView["status"], string> = {
 };
 
 const failureWords: Record<string, string> = {
-  moved: "The hostname no longer points at the site.",
-  deleted: "Cloudflare no longer has the hostname.",
-  blocked: "Cloudflare does not accept the hostname.",
-  certificate: "Cloudflare could not issue the certificate.",
   ownership_not_verified:
     "The ownership record was not found within 72 hours, so the hostname was released.",
-  timed_out: "The domain was not ready within 14 days.",
   site_archived:
     "The domain was disconnected when the site was archived. Once the site is restored, remove the domain and add it again.",
 };
 
-const failureText = (reason: string | undefined) =>
-  (reason?.startsWith("certificate_") ? failureWords.certificate : failureWords[reason ?? ""]) ??
-  "The domain does not work.";
-
 const checkAgain =
-  "Then call forge_check_domain, which validates the domain again at once; Web Forge also checks pending domains by itself.";
+  "Then call forge_check_domain, which looks the ownership record up at once; Web Forge also checks pending domains every minute by itself.";
+
+const createRecords = (hostname: string) =>
+  `Create every record of records where the DNS of ${hostname} is managed: with your own DNS tool for that provider (such as its MCP server), or by giving the owner the type, name and value of each. Web Forge never writes DNS itself. Write names and values exactly as shown; a provider that adds the domain to the name itself takes the name without it, such as _forge-verify for the TXT record.`;
 
 function nextSteps(domain: DomainView): { action: DomainNextAction; steps: string[] } {
-  const cname = domain.records.find((r) => r.purpose === "routing");
   if (domain.status === "failed") {
-    const why = failureText(domain.failureReason);
-    if (domain.failureReason === "site_archived") return { action: "none", steps: [why] };
-    if (domain.failureReason === "blocked" || domain.kind !== "custom")
-      return {
-        action: "contact_operator",
-        steps: [why, "Ask the Web Forge operator to look at it; retrying will not help."],
-      };
-    if (domain.failureReason === "deleted" || domain.failureReason === "ownership_not_verified")
-      return {
-        action: "add_again",
-        steps: [
-          why,
-          "Remove the domain with forge_remove_domain and add it again with forge_add_domain. The new domain gets a new ownership value.",
-          "Create the records of the new answer within 72 hours.",
-        ],
-      };
+    const why = failureWords[domain.failureReason ?? ""] ?? "The domain does not work.";
+    if (domain.kind !== "custom" || domain.failureReason === "site_archived")
+      return { action: "none", steps: [why] };
     return {
-      action: "fix_records",
+      action: "add_again",
       steps: [
         why,
-        "Compare the records at the DNS provider of the hostname with records: every name and value exactly as written, and no other A, AAAA or CNAME record at the hostname.",
-        checkAgain,
+        "Remove the domain with forge_remove_domain and add it again with forge_add_domain. The new domain gets a new ownership value; when another site has taken the hostname meanwhile, it cannot be added here.",
+        "Create the records of the new answer within 72 hours.",
       ],
     };
   }
 
-  if (domain.status === "pending") {
-    if (domain.kind !== "custom")
-      return {
-        action: "none",
-        steps: ["Web Forge is setting up the domain's DNS. Read the domains again in a minute."],
-      };
-    if (!domain.ownershipVerified)
-      return {
-        action: "create_dns_records",
-        steps: [
-          `Create every record of records with required: true where the DNS of ${domain.hostname} is managed, usually where the domain was bought: with a DNS tool you have for that provider, or by giving the owner the type, name and value of each. Write names and values exactly as shown; a provider that adds the domain to the name itself takes the name without it, such as _forge-verify for the TXT record.`,
-          `${checkAgain} DNS changes take from a few minutes to some hours.`,
-          "When the ownership record has not been found once within 72 hours of adding the domain, the hostname is released and the domain has to be added again.",
-        ],
-      };
+  if (domain.status === "pending")
     return {
-      action: "wait_for_certificate",
+      action: "create_dns_records",
       steps: [
-        `The ownership record is found. Cloudflare validates the hostname and issues its certificate once the CNAME record points at ${cname?.value ?? "the target in records"}.`,
-        "When errors holds Cloudflare's messages, fix what they name.",
-        "Call forge_check_domain again in a few minutes. The domain must be active within 14 days.",
+        createRecords(domain.hostname),
+        `${checkAgain} DNS changes take from a few minutes to some hours.`,
+        "When the ownership record has not been found within 72 hours of adding the domain, the hostname is released and the domain has to be added again.",
       ],
     };
-  }
 
-  const served = [`The site answers on ${domain.hostname}.`];
+  const served = [`The site answers on ${domain.hostname} once its DNS leads to Web Forge.`];
   if (domain.kind === "custom")
-    served.push("Keep the CNAME record; the ownership record may now be removed.");
-  if (domain.kind === "zone") served.push("Web Forge manages the domain's DNS.");
+    served.push("Keep the routing record; the ownership record may now be removed.");
   if (domain.kind === "external")
     served.push("Web Forge only stores this domain; its DNS is set up outside Web Forge.");
   if (domain.isPrimary)
@@ -204,17 +157,13 @@ function nextSteps(domain: DomainView): { action: DomainNextAction; steps: strin
   };
 }
 
-/** The actions whose records are still to create or to correct. */
-const recordActions = new Set<DomainNextAction>([
-  "create_dns_records",
-  "wait_for_certificate",
-  "fix_records",
-]);
+/** The actions whose records are still to create. */
+const recordActions = new Set<DomainNextAction>(["create_dns_records"]);
 
 /**
  * A domain as the Studio's domain card shows it: each record's purpose and the next step.
- * A failed domain that is added again or left to the operator lists no records, since
- * its values are not the ones to create.
+ * A failed domain that cannot come back lists no records, since its values are not the
+ * ones to create.
  */
 export function domainGuide(domain: DomainView) {
   const next = nextSteps(domain);
@@ -236,7 +185,6 @@ export function domainSummary(domain: DomainView): string {
   ];
   if (domain.kind === "custom" && domain.status === "pending" && !domain.ownershipVerified)
     lines.push("The ownership record was not found at the last check.");
-  if (domain.errors?.length) lines.push(`Cloudflare says: ${domain.errors.join("; ")}`);
   if (recordActions.has(next.action) && records.length > 0) {
     lines.push("Records to create:");
     for (const record of records) {

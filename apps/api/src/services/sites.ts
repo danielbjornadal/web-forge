@@ -4,7 +4,6 @@ import {
   domains,
   eq,
   inArray,
-  isNotNull,
   like,
   media,
   newPreviewToken,
@@ -429,10 +428,10 @@ export async function updateSiteSettings(
 
 /**
  * Archives a site: it stays readable, and every other action is refused. Its custom
- * domains are released at Cloudflare and fail with `site_archived`.
+ * domains fail with `site_archived`.
  */
 export async function archiveSite(
-  deps: Pick<ServiceDeps, "db" | "domains" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "logger">,
   principal: Principal,
   siteId: string,
 ): Promise<SiteView> {
@@ -496,12 +495,11 @@ export async function restoreSite(
 /**
  * Deletes an archived site for good: the site with everything that belongs to it, then its
  * files, so a site is never left without them. Only a platform admin signed in to the Studio
- * may. A domain still at Cloudflare is released first, and refuses the deletion with
- * `domains_not_released` while that fails. A failure to remove the files is logged with the
- * folder that holds them. The audit log keeps its entries.
+ * may. A failure to remove the files is logged with the folder that holds them. The audit
+ * log keeps its entries.
  */
 export async function deleteSite(
-  deps: Pick<ServiceDeps, "db" | "domains" | "logger" | "storage">,
+  deps: Pick<ServiceDeps, "db" | "logger" | "storage">,
   principal: Principal,
   siteId: string,
 ): Promise<void> {
@@ -514,16 +512,6 @@ export async function deleteSite(
   if (site.status !== "archived")
     throw new AppError("conflict", "Archive the site before deleting it", {
       reason: "site_not_archived",
-    });
-  await releaseSiteDomains(deps, principal, site.id);
-  const held = await deps.db
-    .select({ hostname: domains.hostname })
-    .from(domains)
-    .where(and(eq(domains.siteId, site.id), isNotNull(domains.cloudflareId)));
-  if (held.length > 0)
-    throw new AppError("conflict", "Some of the site's domains are still at Cloudflare", {
-      reason: "domains_not_released",
-      hostnames: held.map((d) => d.hostname),
     });
   await deps.db.transaction(async (tx) => {
     const removed = await tx
