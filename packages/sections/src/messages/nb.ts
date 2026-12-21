@@ -50,6 +50,7 @@ export const nb: Messages = {
     chooseWindow: "Velg tidsrom for ankomst",
     arrivalWindow: "Tidsrom for ankomst",
     noTimes: "Ingen ledige tider disse dagene.",
+    fullyBooked: "Fullbooket",
     earlier: "Tidligere",
     later: "Senere",
     loading: "Henter ledige tider …",

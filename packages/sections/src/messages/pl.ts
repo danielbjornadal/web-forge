@@ -59,6 +59,7 @@ export const pl: Messages = {
     chooseWindow: "Wybierz przedział godzin przyjazdu",
     arrivalWindow: "Przedział godzin przyjazdu",
     noTimes: "Brak wolnych terminów w tych dniach.",
+    fullyBooked: "Brak miejsc",
     earlier: "Wcześniej",
     later: "Później",
     loading: "Szukamy wolnych terminów …",

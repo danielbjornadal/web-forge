@@ -54,6 +54,7 @@ export type Messages = {
     chooseWindow: string;
     arrivalWindow: string;
     noTimes: string;
+    fullyBooked: string;
     earlier: string;
     later: string;
     loading: string;

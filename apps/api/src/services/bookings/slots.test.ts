@@ -35,6 +35,9 @@ const base: SlotQuery = {
   to: "2026-12-07",
 };
 
+const window = { ...base.service, arrivalWindowCapacity: 1 };
+const nine = visit("visit", "2026-12-07T08:00:00Z", "2026-12-07T09:00:00Z");
+
 it.each<{ name: string; query: Partial<SlotQuery>; expected: Record<string, string[]> }>([
   {
     name: "only four whole hours on the one open date",
@@ -156,4 +159,33 @@ it.each<{ name: string; query: Partial<SlotQuery>; expected: Record<string, stri
     days.flatMap((d) => d.slots.map((s) => [s.startsAt, s.employeeIds])),
   );
   expect(offered).toEqual(expected);
+});
+
+it.each<{ name: string; query: Partial<SlotQuery>; full: string[] }>([
+  {
+    name: "a window whose places are taken, not one that only overlaps it",
+    query: { service: window, busy: [nine] },
+    full: ["2026-12-07T08:00:00.000Z"],
+  },
+  {
+    name: "no window another employee has a place in",
+    query: {
+      service: window,
+      busy: [nine],
+      employees: [...base.employees, { id: "bo", hours: weekdays("09:00", "10:00") }],
+    },
+    full: [],
+  },
+  {
+    name: "no window closed by time off",
+    query: { service: window, busy: [busy(null, "2026-12-07T08:00:00Z", "2026-12-07T09:00:00Z")] },
+    full: [],
+  },
+  {
+    name: "no booked appointment",
+    query: { busy: [busy("anna", "2026-12-07T08:00:00Z", "2026-12-07T09:00:00Z")] },
+    full: [],
+  },
+])("lists as full $name", ({ query, full }) => {
+  expect(freeSlots({ ...base, ...query }).flatMap((d) => d.full)).toEqual(full);
 });

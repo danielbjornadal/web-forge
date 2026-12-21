@@ -51,6 +51,7 @@ export const fr: Messages = {
     chooseWindow: "Choisir un créneau d’arrivée",
     arrivalWindow: "Créneau d’arrivée",
     noTimes: "Aucun créneau libre ces jours-ci.",
+    fullyBooked: "Complet",
     earlier: "Plus tôt",
     later: "Plus tard",
     loading: "Recherche des créneaux libres …",

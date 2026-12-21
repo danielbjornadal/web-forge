@@ -36,6 +36,14 @@ export function hasCapacity(
   return true;
 }
 
+/** Whether a visit of the service is booked in the arrival window that starts at `start`. */
+function holdsVisit(busy: BusyTime[], service: WindowService, start: number): boolean {
+  return (
+    service.arrivalWindowCapacity !== null &&
+    busy.some((b) => b.window?.serviceId === service.id && b.startsAt.getTime() === start)
+  );
+}
+
 export type SlotRules = {
   /** Minutes between the start times offered, counted from the start of each interval. */
   intervalMinutes: number;
@@ -58,6 +66,8 @@ export type DaySlots = {
   date: string;
   /** Start times in order, with the employees free at each. */
   slots: { startsAt: string; employeeIds: string[] }[];
+  /** Starts, in order, of the arrival windows visits hold and no employee has a place left in. */
+  full: string[];
 };
 
 /** The intervals of `date`: its exception when it has one, else its weekday's. */
@@ -71,6 +81,8 @@ function intervalsOn(hours: OpeningHours | null, date: string) {
  * The free start times of a service from `from` to `to`. A time is free for an employee
  * when the service fits in one of their intervals that day, it is at least the minimum
  * notice away, its day is within the horizon, and they have capacity for the entire slot.
+ * Arrival windows without a place left are listed as full. A window that only time off or
+ * another booking overlaps is not offered and not full.
  */
 export function freeSlots(query: SlotQuery): DaySlots[] {
   const earliest = query.now.getTime() + query.minNoticeMinutes * 60_000;
@@ -82,6 +94,7 @@ export function freeSlots(query: SlotQuery): DaySlots[] {
   const days: DaySlots[] = [];
   for (let date = query.from; date <= query.to && date <= lastDate; date = addDays(date, 1)) {
     const free = new Map<number, string[]>();
+    const booked = new Set<number>();
     // Every employee's intervals share the day's minutes; each instant is worked out once.
     const instants = new Map<number, number>();
     const instant = (minute: number) => {
@@ -104,8 +117,10 @@ export function freeSlots(query: SlotQuery): DaySlots[] {
           const start = instant(minute);
           if (start < earliest) continue;
           if (start + durationMs > instant(closes)) continue;
-          if (!hasCapacity(busy, query.service, start, start + durationMs, start + busyMs))
+          if (!hasCapacity(busy, query.service, start, start + durationMs, start + busyMs)) {
+            if (holdsVisit(busy, query.service, start)) booked.add(start);
             continue;
+          }
           free.set(start, [...(free.get(start) ?? []), employee.id]);
         }
       }
@@ -113,7 +128,11 @@ export function freeSlots(query: SlotQuery): DaySlots[] {
     const slots = [...free.entries()]
       .sort(([a], [b]) => a - b)
       .map(([start, employeeIds]) => ({ startsAt: new Date(start).toISOString(), employeeIds }));
-    days.push({ date, slots });
+    const full = [...booked]
+      .filter((start) => !free.has(start))
+      .sort((a, b) => a - b)
+      .map((start) => new Date(start).toISOString());
+    days.push({ date, slots, full });
   }
   return days;
 }

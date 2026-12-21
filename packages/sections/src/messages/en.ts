@@ -50,6 +50,7 @@ export const en: Messages = {
     chooseWindow: "Choose an arrival window",
     arrivalWindow: "Arrival window",
     noTimes: "No free times these days.",
+    fullyBooked: "Fully booked",
     earlier: "Earlier",
     later: "Later",
     loading: "Finding free times …",

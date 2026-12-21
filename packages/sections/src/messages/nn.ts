@@ -31,6 +31,7 @@ export const nn: Messages = {
     chooseWindow: "Vel tidsrom for når vi kjem",
     arrivalWindow: "Når vi kjem",
     noTimes: "Ingen ledige tider desse dagane.",
+    fullyBooked: "Fullbooka",
     name: "Namn",
     address: "Besøksadresse med husnummer og område",
     optional: "valfritt",

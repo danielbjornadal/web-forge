@@ -50,6 +50,7 @@ export const sv: Messages = {
     chooseWindow: "Välj tidsintervall för ankomst",
     arrivalWindow: "Tidsintervall för ankomst",
     noTimes: "Inga lediga tider de här dagarna.",
+    fullyBooked: "Fullbokat",
     earlier: "Tidigare",
     later: "Senare",
     loading: "Hämtar lediga tider …",

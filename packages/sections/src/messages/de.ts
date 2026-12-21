@@ -51,6 +51,7 @@ export const de: Messages = {
     chooseWindow: "Zeitfenster für die Ankunft wählen",
     arrivalWindow: "Zeitfenster für die Ankunft",
     noTimes: "An diesen Tagen sind keine Termine frei.",
+    fullyBooked: "Ausgebucht",
     earlier: "Früher",
     later: "Später",
     loading: "Freie Termine werden geladen …",

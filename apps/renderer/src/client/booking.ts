@@ -24,7 +24,12 @@ type Info =
   | { open: false }
   | { open: true; services: Service[]; employees: Employee[]; horizonDays: number };
 type Slot = { startsAt: string; employeeIds: string[] };
-type Day = { date: string; slots: Slot[] };
+type Day = {
+  date: string;
+  slots: Slot[];
+  /** Starts of the arrival windows without a place left. */
+  full: string[];
+};
 type BookingTiming = {
   startsAt: string;
   endsAt: string;
@@ -41,6 +46,8 @@ const DAYS_SHOWN = 7;
 
 const choice =
   "rounded-theme border border-text/30 px-3 py-2 text-left hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-background";
+const fullChoice =
+  "cursor-not-allowed rounded-theme border border-text/15 bg-text/10 px-3 py-2 text-left text-muted";
 const button =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-theme px-5 py-2.5 font-semibold border-2 border-current text-primary hover:bg-primary/10 disabled:opacity-50";
 
@@ -219,9 +226,12 @@ function setUp(root: HTMLElement) {
     const response = await fetch(`${endpoint}/slots?${query}`, {
       headers: { Accept: "application/json" },
     }).catch(() => null);
-    const days = response?.ok ? ((await response.json()) as { days: Day[] }).days : [];
+    // During a rollout, an API of an earlier version can answer without `full`.
+    const days = response?.ok
+      ? ((await response.json()) as { days: (Omit<Day, "full"> & Partial<Day>)[] }).days
+      : [];
     if (mine !== request) return;
-    state.days = days;
+    state.days = days.map((day) => ({ ...day, full: day.full ?? [] }));
     render();
   };
 
@@ -321,15 +331,29 @@ function setUp(root: HTMLElement) {
       );
       if (!earlier.disabled || !later.disabled) times.append(nav);
       if (!state.days) times.append(el("p", "text-muted", texts.loading));
-      else if (state.days.every((d) => d.slots.length === 0))
+      else if (state.days.every((d) => d.slots.length + d.full.length === 0))
         times.append(el("p", "text-muted", texts.noTimes));
       else
         for (const day of state.days) {
-          if (day.slots.length === 0) continue;
+          if (day.slots.length + day.full.length === 0) continue;
+          const options = [
+            ...day.slots.map((slot) => ({ startsAt: slot.startsAt, slot })),
+            ...day.full.map((startsAt) => ({ startsAt, slot: null })),
+          ].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
           times.append(
             group(
               dayLabel(day.date),
-              day.slots.map((slot) => {
+              options.map(({ startsAt, slot }) => {
+                if (!slot) {
+                  const full = el("button", fullChoice);
+                  full.type = "button";
+                  full.disabled = true;
+                  full.append(
+                    el("span", "block tabular-nums", bookingTime(startsAt, service)),
+                    el("span", "block text-sm", texts.fullyBooked),
+                  );
+                  return full;
+                }
                 const option = el(
                   "button",
                   `${choice} tabular-nums`,

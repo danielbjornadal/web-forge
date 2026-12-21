@@ -51,6 +51,7 @@ export const es: Messages = {
     chooseWindow: "Elige una franja de llegada",
     arrivalWindow: "Franja de llegada",
     noTimes: "No hay horas libres estos días.",
+    fullyBooked: "Completo",
     earlier: "Antes",
     later: "Después",
     loading: "Buscando horas libres …",

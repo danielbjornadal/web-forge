@@ -362,7 +362,12 @@ export type BookingBlock = {
   createdAt: string;
 };
 
-export type DaySlots = { date: string; slots: { startsAt: string; employeeIds: string[] }[] };
+export type DaySlots = {
+  date: string;
+  slots: { startsAt: string; employeeIds: string[] }[];
+  /** Starts of the arrival windows without a place left. */
+  full: string[];
+};
 
 export type CustomerView = BookingContact & {
   tags: string[];
