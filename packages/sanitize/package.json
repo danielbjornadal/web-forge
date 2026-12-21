@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "sanitize-html": "^2.18.2"
+    "sanitize-html": "^2.19.0"
   },
   "devDependencies": {
     "@types/sanitize-html": "^2.16.2"
