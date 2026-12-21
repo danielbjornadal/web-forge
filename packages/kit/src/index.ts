@@ -54,5 +54,6 @@ export {
   type SectionProps,
 } from "./layout";
 export { Link, type LinkProps, type LinkTo, type ResolvedLink, resolveLink } from "./link";
+export { QrCode, type QrCodeProps } from "./qr";
 export { RichText, type RichTextProps } from "./rich-text";
 export { siteStylesheet } from "./stylesheet";

@@ -1,6 +1,7 @@
 import { defaultThemeTokens, type MediaRef, type RichTextDocument } from "@forge/schema";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { encode } from "uqr";
 import { describe, expect, it } from "vitest";
 import {
   type CalcTerms,
@@ -23,6 +24,7 @@ import {
 } from "./format";
 import { Image } from "./image";
 import { Link, type LinkTo } from "./link";
+import { QrCode } from "./qr";
 import { RichText } from "./rich-text";
 
 const media: MediaRef[] = [
@@ -270,5 +272,37 @@ describe("calculators", () => {
       decimals: attribute("data-calc-decimals"),
     });
     expect(spec && calcOutputText(spec, { ada: 1000 }, "nb-NO")).toBe("1\u00a0502,0");
+  });
+});
+
+describe("QrCode", () => {
+  /** The modules the path covers, read back from its `M x y h run v1 h-run z` runs. */
+  const darkModules = (html: string) => {
+    const d = /<path d="([^"]*)"/.exec(html)?.[1] ?? "";
+    const dark = new Set<string>();
+    for (const [, x, y, run] of d.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g))
+      for (let i = 0; i < Number(run); i++) dark.add(`${Number(x) + i},${y}`);
+    return dark;
+  };
+
+  it("draws exactly the dark modules of the encoded value", () => {
+    const value = "cf1app://oneapp.cloudflare.com/team?name=cardservices";
+    const html = render(<QrCode value={value} label="Open the app" />);
+    const { data, size } = encode(value, { ecc: "M", border: 4 });
+    const expected = new Set<string>();
+    data.forEach((row, y) => {
+      row.forEach((on, x) => {
+        if (on) expected.add(`${x},${y}`);
+      });
+    });
+    expect(html).toContain(`viewBox="0 0 ${size} ${size}"`);
+    expect(darkModules(html)).toEqual(expected);
+  });
+
+  it.each([
+    ["an empty value", ""],
+    ["a value too long for a QR code", "x".repeat(8000)],
+  ])("renders nothing for %s", (_name, value) => {
+    expect(render(<QrCode value={value} label="Code" />)).toBe("");
   });
 });

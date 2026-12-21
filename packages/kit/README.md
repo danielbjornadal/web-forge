@@ -24,6 +24,7 @@
 | `Image`       | `<picture>` with AVIF and WebP sources from the media item's variants, a JPEG or PNG fallback, `width` and `height`, lazy unless `priority`                                              |
 | `RichText`    | A rich text document as paragraphs, headings, lists and marks; unknown nodes are left out                                                                                                |
 | `Icon`        | An inline SVG icon from a small set (`iconNames`), hidden from assistive technology unless it has a `title`                                                                              |
+| `QrCode`      | A QR code of a value as inline SVG, black on white whatever the theme, with error correction M; nothing for an empty value or one too long to encode                                     |
 | `field(name)` | `{ "data-field": name }` in preview mode and `{}` otherwise; spread it on the element that shows a field                                                                                 |
 
 ## Data

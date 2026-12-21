@@ -20,7 +20,7 @@ curl -sS -X POST http://localhost:3300/v1/compile \
 
 ## Writing a custom section
 
-A section is one TSX file with a default export: the component. It may import only `react` and `@forge/kit` (`Container`, `Section`, `Heading`, `Image`, `Link`, `Button`, `RichText`, `Icon`, `field()`, the formatters, `useRenderContext()`, and `useData()` and `useDataRef()` for the values of the site's data sources).
+A section is one TSX file with a default export: the component. It may import only `react` and `@forge/kit` (`Container`, `Section`, `Heading`, `Image`, `Link`, `Button`, `RichText`, `Icon`, `QrCode`, `field()`, the formatters, `useRenderContext()`, and `useData()` and `useDataRef()` for the values of the site's data sources).
 
 - **Props.** The source sees an ambient `type Props` generated from the section's fields, without importing it: a field is present when it is required or has a default, and optional otherwise. The value types `RichTextDocument`, `ImageValue`, `FileValue`, `LinkValue` and `DataRef` are ambient as well. A compile answers the generated type as `propsType`.
 - **Synchronous.** Rendering is `renderToStaticMarkup` without timers or a microtask queue: promises never settle, so `use(promise)`, Suspense and effects do nothing. There is no `fetch`, `process`, `console`, `WebAssembly` or DOM.

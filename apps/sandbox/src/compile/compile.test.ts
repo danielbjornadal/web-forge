@@ -137,4 +137,21 @@ export default function Availability({ figure }: Props) {
     expect(result).toMatchObject({ ok: true });
     if (result.ok) expect(result.sampleHtml).toContain("bookings: 46");
   });
+
+  it("renders the kit's QR code and keeps all of it through the sanitizer", async () => {
+    const result = await compiler.compile({
+      slug: "join",
+      fields: { link: { kind: "text", label: "Link", required: true, translate: false } },
+      source: `import { QrCode } from "@forge/kit";
+export default function Join({ link }: Props) {
+  return <QrCode value={link} label="Scan for open data: bookings" className="h-40 w-40" />;
+}`,
+    });
+    expect(result).toMatchObject({ ok: true, warnings: [] });
+    if (!result.ok) return;
+    expect(result.sampleHtml).toMatch(
+      /<svg[^>]*role="img"[^>]*><title>Scan for open data: bookings<\/title>/,
+    );
+    expect(result.sampleHtml).toMatch(/<path d="M\d+ \d+h\d+v1h-\d+z/);
+  });
 });
