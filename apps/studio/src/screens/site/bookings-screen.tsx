@@ -7,7 +7,6 @@ import { useI18n } from "../../i18n";
 import { formatCalendarDate, formatTimeRange } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
 import { cx } from "../../ui/cx";
-import { Dialog } from "../../ui/dialog";
 import { Input } from "../../ui/field";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { Tabs } from "../../ui/tabs";
@@ -32,6 +31,9 @@ import {
 } from "./bookings-data";
 import { SiteScreen } from "./site-layout";
 
+/** The bookings one calendar entry stands for. */
+type BookingGroup = [BookingView, ...BookingView[]];
+
 type View = "day" | "upcoming" | "requests";
 
 /** Pixels per minute in the day view. */
@@ -53,13 +55,11 @@ function Column({
   blocks: BookingBlock[];
   firstMinute: number;
   minutes: number;
-  onOpen: (booking: BookingView) => void;
+  onOpen: (bookings: BookingGroup) => void;
   onRemoveBlock: (block: BookingBlock) => void;
 }) {
   const { t, locale } = useI18n();
-  const [selected, setSelected] = useState<string | null>(null);
   const groups = calendarGroups(bookings);
-  const selection = groups.find(({ items }) => items[0].id === selected);
   /** Where something from `startIso` to `endIso` goes in the column, cut to the day shown. */
   const place = (startIso: string, endIso: string) => {
     const start = osloDateOf(new Date(startIso)) < date ? 0 : osloMinutesOf(new Date(startIso));
@@ -97,7 +97,7 @@ function Column({
             <button
               key={first.id}
               type="button"
-              onClick={() => (shared ? setSelected(first.id) : onOpen(first))}
+              onClick={() => onOpen(items)}
               className={cx(
                 "absolute inset-x-1 flex flex-col overflow-hidden rounded-md px-2 py-1 text-left text-xs ring-1",
                 items.some((b) => b.status === "requested")
@@ -120,22 +120,6 @@ function Column({
           );
         })}
       </div>
-      {selection && (
-        <Dialog
-          open
-          onClose={() => setSelected(null)}
-          closeLabel={t.common.close}
-          title={`${employee.name} · ${t.bookings.bookingCount(selection.items.length)}`}
-        >
-          <BookingList
-            bookings={selection.items}
-            onOpen={(booking) => {
-              setSelected(null);
-              onOpen(booking);
-            }}
-          />
-        </Dialog>
-      )}
     </div>
   );
 }
@@ -149,7 +133,7 @@ function DayView({
   siteId: string;
   date: string;
   employees: BookingEmployeeView[];
-  onOpen: (booking: BookingView) => void;
+  onOpen: (bookings: BookingGroup) => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -293,7 +277,7 @@ export function BookingsScreen() {
   const [view, setView] = useState<View>("day");
   const [date, setDate] = useState(todayInNorway);
   const [mine, setMine] = useState(false);
-  const [open, setOpen] = useState<BookingView | null>(null);
+  const [open, setOpen] = useState<BookingGroup | null>(null);
   const [booking, setBooking] = useState(false);
   const [timeOff, setTimeOff] = useState(false);
   const today = todayInNorway();
@@ -390,7 +374,7 @@ export function BookingsScreen() {
             ) : (upcoming.data?.items.length ?? 0) === 0 ? (
               <EmptyState>{t.bookings.noneUpcoming}</EmptyState>
             ) : (
-              <BookingList bookings={upcoming.data?.items ?? []} onOpen={setOpen} />
+              <BookingList bookings={upcoming.data?.items ?? []} onOpen={(b) => setOpen([b])} />
             ))}
           {view === "requests" &&
             (requests.isPending ? (
@@ -400,7 +384,7 @@ export function BookingsScreen() {
             ) : (
               <BookingList
                 bookings={requests.data?.items ?? []}
-                onOpen={setOpen}
+                onOpen={(b) => setOpen([b])}
                 quick={(b) => (
                   <span className="flex shrink-0 gap-1.5">
                     <Button size="sm" variant="primary" onClick={() => void answer(b, "confirmed")}>
@@ -415,12 +399,14 @@ export function BookingsScreen() {
             ))}
         </div>
       )}
-      <BookingDialog
-        siteId={siteId}
-        booking={open}
-        setup={setup.data}
-        onClose={() => setOpen(null)}
-      />
+      {open && (
+        <BookingDialog
+          siteId={siteId}
+          bookings={open}
+          setup={setup.data}
+          onClose={() => setOpen(null)}
+        />
+      )}
       <NewBookingDialog
         key={booking ? `new-${date}` : "closed"}
         siteId={siteId}
