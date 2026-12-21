@@ -17,12 +17,17 @@ const busy = (employeeId: string | null, from: string, to: string): BusyTime => 
   endsAt: new Date(to),
 });
 
+const visit = (serviceId: string, from: string, to: string): BusyTime => {
+  const period = busy("anna", from, to);
+  return { ...period, window: { serviceId, endsAt: period.endsAt } };
+};
+
 /** Monday 07.12.2026, in winter time (UTC+1): 09:00 in Norway is 08:00 UTC. */
 const base: SlotQuery = {
   intervalMinutes: 30,
   minNoticeMinutes: 0,
   horizonDays: 60,
-  service: { durationMinutes: 60, bufferMinutes: 0 },
+  service: { id: "visit", arrivalWindowCapacity: null, durationMinutes: 60, bufferMinutes: 0 },
   employees: [{ id: "anna", hours: weekdays("09:00", "11:00") }],
   busy: [],
   now: new Date("2026-12-01T00:00:00Z"),
@@ -31,6 +36,41 @@ const base: SlotQuery = {
 };
 
 it.each<{ name: string; query: Partial<SlotQuery>; expected: Record<string, string[]> }>([
+  {
+    name: "only four whole hours on the one open date",
+    query: {
+      from: "2026-12-23",
+      to: "2026-12-25",
+      intervalMinutes: 60,
+      service: { ...base.service, arrivalWindowCapacity: 3 },
+      employees: [
+        {
+          id: "team",
+          hours: {
+            weekly: {},
+            exceptions: [{ date: "2026-12-24", intervals: [{ opens: "12:00", closes: "16:00" }] }],
+          },
+        },
+      ],
+    },
+    expected: {
+      "2026-12-24T11:00:00.000Z": ["team"],
+      "2026-12-24T12:00:00.000Z": ["team"],
+      "2026-12-24T13:00:00.000Z": ["team"],
+      "2026-12-24T14:00:00.000Z": ["team"],
+    },
+  },
+  {
+    name: "a partly booked window but not a partial overlap or a different service",
+    query: {
+      service: { ...base.service, arrivalWindowCapacity: 3 },
+      busy: [
+        visit("visit", "2026-12-07T08:00:00Z", "2026-12-07T09:00:00Z"),
+        visit("other", "2026-12-07T09:00:00Z", "2026-12-07T10:00:00Z"),
+      ],
+    },
+    expected: { "2026-12-07T08:00:00.000Z": ["anna"] },
+  },
   {
     name: "every interval step at which the service fits before closing",
     query: {},
@@ -48,7 +88,7 @@ it.each<{ name: string; query: Partial<SlotQuery>; expected: Record<string, stri
   {
     name: "none whose buffer runs into a booking",
     query: {
-      service: { durationMinutes: 30, bufferMinutes: 30 },
+      service: { ...base.service, durationMinutes: 30, bufferMinutes: 30 },
       busy: [busy("anna", "2026-12-07T09:30:00Z", "2026-12-07T10:00:00Z")],
     },
     expected: { "2026-12-07T08:00:00.000Z": ["anna"], "2026-12-07T08:30:00.000Z": ["anna"] },

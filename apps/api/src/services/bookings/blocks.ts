@@ -15,6 +15,7 @@ import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
 import { isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
+import { lockSiteBookings } from "./common";
 
 /** Time off of one employee or of the whole business, which no booking may overlap. */
 
@@ -103,6 +104,7 @@ export async function createBlock(
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const employeeId = data.employeeId ?? null;
   return deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
     if (employeeId !== null) {
       const [employee] = isUuid(employeeId)
         ? await tx

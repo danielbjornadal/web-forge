@@ -271,13 +271,16 @@ function ServiceDialog({
     name: service?.name ?? "",
     description: service?.description ?? "",
     durationMinutes: service?.durationMinutes ?? 30,
+    arrivalWindowCapacity: service?.arrivalWindowCapacity ?? null,
     bufferMinutes: service?.bufferMinutes ?? 0,
     price: service?.price ?? "",
     confirmation: service?.confirmation ?? "automatic",
     active: service?.active ?? true,
   });
+  const capacity = value.arrivalWindowCapacity;
   const invalid =
     !value.name.trim() ||
+    (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 50)) ||
     !Number.isInteger(value.durationMinutes) ||
     value.durationMinutes < 5 ||
     value.durationMinutes > 720 ||
@@ -335,17 +338,35 @@ function ServiceDialog({
             onChange={(e) => setValue({ ...value, description: e.target.value })}
           />
         </FieldShell>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <Checkbox
+          label={t.bookingSetup.useArrivalWindows}
+          checked={capacity !== null}
+          onChange={(e) =>
+            setValue({ ...value, arrivalWindowCapacity: e.target.checked ? 1 : null })
+          }
+        />
+        <div
+          className={capacity === null ? "grid gap-3 sm:grid-cols-3" : "grid gap-3 sm:grid-cols-2"}
+        >
           <NumberField
-            label={t.bookingSetup.duration}
+            label={capacity === null ? t.bookingSetup.duration : t.bookingSetup.windowMinutes}
             value={value.durationMinutes}
             min={5}
             max={720}
             onChange={(durationMinutes) => setValue({ ...value, durationMinutes })}
           />
+          {capacity !== null && (
+            <NumberField
+              label={t.bookingSetup.windowCapacity}
+              value={capacity}
+              min={1}
+              max={50}
+              onChange={(arrivalWindowCapacity) => setValue({ ...value, arrivalWindowCapacity })}
+            />
+          )}
           <NumberField
             label={t.bookingSetup.buffer}
-            help={t.bookingSetup.bufferHelp}
+            help={capacity === null ? t.bookingSetup.bufferHelp : undefined}
             value={value.bufferMinutes}
             min={0}
             max={240}
@@ -577,6 +598,8 @@ export function BookingSetupScreen() {
                       <span className="block text-xs text-ink-soft">
                         {[
                           t.bookingSetup.minutes(s.durationMinutes),
+                          s.arrivalWindowCapacity &&
+                            t.bookingSetup.visitsPerWindow(s.arrivalWindowCapacity),
                           s.price,
                           t.bookingSetup.confirmations[s.confirmation],
                         ]

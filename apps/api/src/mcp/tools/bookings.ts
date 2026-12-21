@@ -75,7 +75,7 @@ export function registerBookingTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Add or change a booking service",
       description:
-        "Something customers book, such as a haircut: name, durationMinutes, and optionally description, bufferMinutes (time after it before the next booking), price (free text), confirmation (automatic, or manual to wait for the business's approval), active and position. With serviceId it changes that service. Needs sites:write.",
+        "Something customers book: name, durationMinutes, and optionally description, bufferMinutes, price (free text), confirmation (automatic or manual), active and position. Set arrivalWindowCapacity (1–50 places per employee) to offer an arrival range of durationMinutes instead of an appointment, or null for appointments. With serviceId it changes that service. Needs sites:write.",
       input: serviceInputSchema.partial().extend({ siteId, serviceId: z.string().optional() }),
       output: z.looseObject({ service: z.looseObject({ id: z.string() }) }),
       annotations: annotations.create,

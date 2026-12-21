@@ -301,6 +301,7 @@ export type BookingServiceView = {
   name: string;
   description: string | null;
   durationMinutes: number;
+  arrivalWindowCapacity: number | null;
   bufferMinutes: number;
   price: string | null;
   confirmation: "automatic" | "manual";
@@ -340,9 +341,11 @@ export type BookingView = {
   startsAt: string;
   endsAt: string;
   busyUntil: string;
+  arrivalWindow: boolean;
   service: { id: string | null; name: string };
   employee: { id: string | null; name: string };
   customer: BookingContact;
+  address: string | null;
   comment: string | null;
   reminderSentAt: string | null;
   createdAt: string;
@@ -416,6 +419,7 @@ export type NewBooking = {
   serviceId: string;
   employeeId: string;
   startsAt: string;
+  address?: string | null;
   comment?: string | null;
   notify?: boolean;
 } & ({ customerId: string } | { customer: { name: string; email?: string; phone?: string } });

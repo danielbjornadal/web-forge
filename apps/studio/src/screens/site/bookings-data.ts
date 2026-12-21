@@ -24,6 +24,21 @@ export function dayRange(date: string): { from: string; to: string } {
 
 export const todayInNorway = () => osloDateOf(new Date());
 
+/** One calendar entry per overlapping set of bookings, earliest first for one employee. */
+export function calendarGroups<T extends Pick<BookingView, "startsAt" | "endsAt">>(bookings: T[]) {
+  const groups: { items: [T, ...T[]]; endsAt: string }[] = [];
+  for (const booking of bookings) {
+    const group = groups.at(-1);
+    if (group && booking.startsAt < group.endsAt) {
+      group.items.push(booking);
+      if (booking.endsAt > group.endsAt) group.endsAt = booking.endsAt;
+    } else {
+      groups.push({ items: [booking], endsAt: booking.endsAt });
+    }
+  }
+  return groups;
+}
+
 export function useBookingSetup(siteId: string) {
   return useQuery({
     queryKey: setupKey(siteId),
@@ -36,17 +51,25 @@ export function useBookingSetup(siteId: string) {
 export function useBookings(
   siteId: string,
   range: { from?: string; to?: string },
-  filter: { status?: BookingStatus[]; employeeId?: string } = {},
+  filter: { status?: BookingStatus[]; employeeId?: string; allPages?: boolean } = {},
 ) {
   return useQuery({
     queryKey: [...bookingsKey(siteId), "list", range, filter],
-    queryFn: () =>
-      api.listBookings(siteId, {
+    queryFn: async () => {
+      const query = {
         ...range,
         ...(filter.status && { status: filter.status.join(",") }),
         ...(filter.employeeId && { employeeId: filter.employeeId }),
         limit: 500,
-      }),
+      };
+      const result = await api.listBookings(siteId, query);
+      while (filter.allPages && result.items.length < result.total) {
+        const page = await api.listBookings(siteId, { ...query, offset: result.items.length });
+        if (!page.items.length) break;
+        result.items.push(...page.items);
+      }
+      return result;
+    },
     placeholderData: keepPreviousData,
     retry: false,
   });

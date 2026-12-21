@@ -21,6 +21,8 @@ export type BookingMailFacts = {
   serviceName: string;
   employeeName: string;
   startsAt: Date;
+  endsAt: Date;
+  arrivalWindow: boolean;
   customerName: string;
   /** How the customer reaches the business: its phone and e-mail, when the site has them. */
   business: { phone?: string; email?: string };
@@ -56,7 +58,13 @@ const texts = {
       cancelled: (customer: string) => `Timen til ${customer} er avlyst.`,
       moved: (customer: string) => `Timen til ${customer} er flyttet.`,
     },
-    labels: { service: "Tjeneste", employee: "Hos", when: "Tid", customer: "Kunde" },
+    labels: {
+      service: "Tjeneste",
+      employee: "Hos",
+      when: "Tid",
+      arrival: "Ankomst",
+      customer: "Kunde",
+    },
     manage: "Se eller avbestill timen:",
     contact: "Spørsmål? Kontakt oss:",
     at: " kl. ",
@@ -88,7 +96,13 @@ const texts = {
       cancelled: (customer: string) => `The booking of ${customer} is cancelled.`,
       moved: (customer: string) => `The booking of ${customer} has moved.`,
     },
-    labels: { service: "Service", employee: "With", when: "Time", customer: "Customer" },
+    labels: {
+      service: "Service",
+      employee: "With",
+      when: "Time",
+      arrival: "Arrival window",
+      customer: "Customer",
+    },
     manage: "See or cancel the booking:",
     contact: "Questions? Get in touch:",
     at: ", ",
@@ -126,6 +140,14 @@ export function bookingWhen(date: Date, locale: SiteLocale): string {
   const lang = mailLanguage(locale);
   const day = dateFormats[lang].format(date).replace(/,/g, "");
   return `${day}${texts[lang].at}${timeFormat.format(date)}`;
+}
+
+function whenFact(facts: BookingMailFacts) {
+  const { labels } = textsFor(facts.locale);
+  const start = bookingWhen(facts.startsAt, facts.locale);
+  return facts.arrivalWindow
+    ? { label: labels.arrival, value: `${start}–${timeFormat.format(facts.endsAt)}` }
+    : { label: labels.when, value: start };
 }
 
 function escapeHtml(value: string): string {
@@ -189,7 +211,7 @@ export function customerMail(
     [
       { label: text.labels.service, value: facts.serviceName },
       { label: text.labels.employee, value: facts.employeeName },
-      { label: text.labels.when, value: bookingWhen(facts.startsAt, facts.locale) },
+      whenFact(facts),
     ],
     [
       ...(holds && facts.manageUrl ? [{ text: text.manage, link: facts.manageUrl }] : []),
@@ -202,16 +224,16 @@ export function customerMail(
 /** The e-mail to an employee or the business about a booking, in the site's language. */
 export function staffMail(kind: StaffMailKind, to: string, facts: BookingMailFacts): MailMessage {
   const text = textsFor(facts.locale);
-  const when = bookingWhen(facts.startsAt, facts.locale);
+  const when = whenFact(facts);
   return message(
     to,
-    text.staffSubject[kind](facts.serviceName, when),
+    text.staffSubject[kind](facts.serviceName, when.value),
     text.staffIntro[kind](oneLine(facts.customerName)),
     [
       { label: text.labels.customer, value: facts.customerName },
       { label: text.labels.service, value: facts.serviceName },
       { label: text.labels.employee, value: facts.employeeName },
-      { label: text.labels.when, value: when },
+      when,
     ],
     [],
   );

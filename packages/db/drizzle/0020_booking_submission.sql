@@ -1,0 +1,2 @@
+ALTER TABLE "bookings" ADD COLUMN "submission_id" uuid;--> statement-breakpoint
+CREATE UNIQUE INDEX "bookings_site_submission_unique" ON "bookings" USING btree ("site_id","submission_id") WHERE "bookings"."submission_id" is not null;

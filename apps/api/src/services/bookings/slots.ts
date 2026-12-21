@@ -2,7 +2,39 @@ import type { OpeningHours } from "@forge/schema";
 import { addDays, minutesOf, osloDateOf, osloInstant, weekdayOf } from "@forge/schema";
 
 /** A time an employee or the whole business (`employeeId` null) is not free. */
-export type BusyTime = { employeeId: string | null; startsAt: Date; endsAt: Date };
+export type BusyTime = {
+  employeeId: string | null;
+  startsAt: Date;
+  /** Includes any buffer. Only a booked arrival window can share its time. */
+  endsAt: Date;
+  window?: { serviceId: string; endsAt: Date };
+};
+
+type WindowService = { id: string | null; arrivalWindowCapacity: number | null };
+
+/** Busy times are scoped to the employee and include business-wide time off. */
+export function hasCapacity(
+  busy: BusyTime[],
+  service: WindowService,
+  start: number,
+  end: number,
+  busyUntil: number,
+): boolean {
+  let places = service.arrivalWindowCapacity ?? 1;
+  for (const b of busy) {
+    if (b.startsAt.getTime() >= busyUntil || b.endsAt.getTime() <= start) continue;
+    if (
+      !b.window ||
+      b.window.serviceId !== service.id ||
+      b.startsAt.getTime() !== start ||
+      b.window.endsAt.getTime() !== end ||
+      b.endsAt.getTime() !== busyUntil
+    )
+      return false;
+    if (--places === 0) return false;
+  }
+  return true;
+}
 
 export type SlotRules = {
   /** Minutes between the start times offered, counted from the start of each interval. */
@@ -12,7 +44,7 @@ export type SlotRules = {
 };
 
 export type SlotQuery = SlotRules & {
-  service: { durationMinutes: number; bufferMinutes: number };
+  service: WindowService & { durationMinutes: number; bufferMinutes: number };
   /** The employees who do the service, each with the hours they take bookings, or null for none. */
   employees: { id: string; hours: OpeningHours | null }[];
   busy: BusyTime[];
@@ -38,8 +70,7 @@ function intervalsOn(hours: OpeningHours | null, date: string) {
 /**
  * The free start times of a service from `from` to `to`. A time is free for an employee
  * when the service fits in one of their intervals that day, it is at least the minimum
- * notice away, its day is within the horizon, and neither their own busy times nor the
- * business's overlap the service and its buffer.
+ * notice away, its day is within the horizon, and they have capacity for the entire slot.
  */
 export function freeSlots(query: SlotQuery): DaySlots[] {
   const earliest = query.now.getTime() + query.minNoticeMinutes * 60_000;
@@ -73,10 +104,8 @@ export function freeSlots(query: SlotQuery): DaySlots[] {
           const start = instant(minute);
           if (start < earliest) continue;
           if (start + durationMs > instant(closes)) continue;
-          const taken = busy.some(
-            (b) => b.startsAt.getTime() < start + busyMs && b.endsAt.getTime() > start,
-          );
-          if (taken) continue;
+          if (!hasCapacity(busy, query.service, start, start + durationMs, start + busyMs))
+            continue;
           free.set(start, [...(free.get(start) ?? []), employee.id]);
         }
       }

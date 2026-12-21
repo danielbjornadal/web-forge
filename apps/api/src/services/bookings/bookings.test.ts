@@ -39,6 +39,7 @@ import {
   deleteEmployee,
   deleteService,
   updateBookingSettings,
+  updateService,
 } from "./setup";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 4 });
@@ -168,14 +169,26 @@ it.each([
   expect(await outcomeOf(create())).toBe("conflict");
 });
 
-it("gives a time to only one of two bookings made at once", async () => {
-  const startsAt = nextStart();
-  const outcomes = await Promise.all([
-    outcomeOf(book(people.staff, startsAt, "kari@example.com")),
-    outcomeOf(book(people.owner, startsAt, "ola@example.com")),
-  ]);
-  expect(outcomes.sort()).toEqual(["allowed", "slot_taken"]);
-});
+it.each([null, 3])(
+  "limits concurrent bookings with window capacity %s",
+  async (arrivalWindowCapacity) => {
+    const startsAt = nextStart();
+    const places = arrivalWindowCapacity ?? 1;
+    await updateService(deps, people.owner, ids.site, ids.service, { arrivalWindowCapacity });
+    try {
+      const outcomes = await Promise.all(
+        Array.from({ length: places + 1 }, (_, i) =>
+          outcomeOf(book(people.staff, startsAt, `visitor${i}@example.com`)),
+        ),
+      );
+      expect(outcomes.sort()).toEqual([...Array(places).fill("allowed"), "slot_taken"]);
+    } finally {
+      await updateService(deps, people.owner, ids.site, ids.service, {
+        arrivalWindowCapacity: null,
+      });
+    }
+  },
+);
 
 it("refuses a time that runs into another booking's buffer", async () => {
   const first = new Date(nextStart());

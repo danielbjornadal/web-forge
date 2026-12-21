@@ -81,6 +81,7 @@ export const bookingInputs = {
   name: { maxLength: 200 },
   email: { maxLength: 320 },
   phone: { maxLength: 50 },
+  address: { maxLength: 300 },
   comment: { maxLength: 1000 },
 } as const;
 

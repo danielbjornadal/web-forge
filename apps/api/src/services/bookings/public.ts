@@ -122,6 +122,8 @@ export type PublicBookingInfo =
         name: string;
         description: string | null;
         durationMinutes: number;
+        arrivalWindow: boolean;
+        confirmation: "manual" | "automatic";
         price: string | null;
       }[];
       employees: { id: string; name: string; title: string | null; serviceIds: string[] }[];
@@ -155,6 +157,8 @@ export async function publicBookingInfo(
         name: s.name,
         description: s.description,
         durationMinutes: s.durationMinutes,
+        arrivalWindow: s.arrivalWindowCapacity !== null,
+        confirmation: s.confirmation,
         price: s.price,
       })),
     employees: employees.filter((e) => e.serviceIds.length > 0),
@@ -230,6 +234,7 @@ function parseBookingFields(props: BookingProps, fields: Record<string, string>)
     name: "required",
     email: "required",
     phone: props.phoneInput,
+    address: props.addressInput,
     comment: props.commentInput,
   } as const;
   const data: Partial<Record<keyof typeof bookingInputs, string>> = {};
@@ -256,10 +261,15 @@ function parseBookingFields(props: BookingProps, fields: Record<string, string>)
   const startsAt = value("startsAt");
   if (!isoInstant.safeParse(startsAt).success)
     issues.push({ field: "startsAt", reason: "invalid" });
+  const submissionId = value("submissionId");
+  if (submissionId && !isUuid(submissionId))
+    issues.push({ field: "submissionId", reason: "invalid" });
   return {
     issues,
+    submissionId: submissionId || undefined,
     choice: { serviceId, employeeId: employeeId || undefined, startsAt: new Date(startsAt) },
     contact: { name: data.name ?? "", email: data.email ?? null, phone: data.phone ?? null },
+    address: data.address ?? null,
     comment: data.comment ?? null,
   };
 }
@@ -268,6 +278,7 @@ export type PublicBookingResult = {
   status: "requested" | "confirmed";
   startsAt: string;
   endsAt: string;
+  arrivalWindow: boolean;
   serviceName: string;
   employeeName: string;
 };
@@ -286,7 +297,10 @@ export async function createPublicBooking(
   const input = publicBookingInputSchema.parse(rawInput);
   const found = await openSection(deps.db, input);
   if (found.pagePath !== input.pagePath) throw notFound();
-  const { issues, choice, contact, comment } = parseBookingFields(found.props, input.fields);
+  const { issues, choice, contact, address, comment, submissionId } = parseBookingFields(
+    found.props,
+    input.fields,
+  );
   if (issues.length > 0)
     throw new AppError("invalid_submission", "The booking is not filled in correctly", { issues });
   if (deps.captcha) {
@@ -298,11 +312,34 @@ export async function createPublicBooking(
       }));
     if (!accepted) throw new AppError("captcha_failed", "The captcha was not solved");
   }
-  const now = deps.clock.now();
   const ipHash = hashIp(input.ip, deps.ipSalt);
   const { site } = found;
   const { booking, customer } = await deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
+    const settings = await readBookingSettings(tx, site.id);
+    if (!settings.enabled) throw notFound();
+    // A committed request may still be sending mail when the browser retries it.
+    if (submissionId) {
+      const [saved] = await tx
+        .select({ booking: bookings, email: customers.email })
+        .from(bookings)
+        .innerJoin(customers, eq(customers.id, bookings.customerId))
+        .where(and(eq(bookings.siteId, site.id), eq(bookings.submissionId, submissionId)));
+      if (saved) {
+        const prior = saved.booking;
+        if (
+          saved.email !== contact.email?.toLowerCase() ||
+          prior.serviceId !== choice.serviceId ||
+          (choice.employeeId && prior.employeeId !== choice.employeeId) ||
+          prior.startsAt.getTime() !== choice.startsAt.getTime() ||
+          prior.address !== address ||
+          prior.comment !== comment ||
+          (prior.status !== "requested" && prior.status !== "confirmed")
+        )
+          throw new AppError("slot_taken", "This submission is no longer available");
+        return { booking: prior, customer: null };
+      }
+    }
     const recent = (since: number, ...conditions: SQL[]) =>
       tx
         .select({ n: count() })
@@ -323,17 +360,21 @@ export async function createPublicBooking(
     )
       throw new AppError("rate_limited", "Too many bookings; try again later");
     const service = await findService(tx, site.id, choice.serviceId, true);
+    const windowMinutes =
+      service.arrivalWindowCapacity === null ? "" : String(service.durationMinutes);
+    if ((input.fields.windowMinutes ?? "") !== windowMinutes)
+      throw new AppError("slot_taken", "The arrival window has changed");
     const employees = await employeesFor(tx, site.id, service.id, choice.employeeId);
     const day = osloDateOf(choice.startsAt);
     const [offered] = await slotsFor(
       tx,
       site,
-      found.settings,
+      settings,
       service,
       employees,
       { from: day, to: day },
-      websiteRules(found.settings),
-      now,
+      websiteRules(settings),
+      deps.clock.now(),
     );
     const slot = offered?.slots.find((s) => s.startsAt === choice.startsAt.toISOString());
     const employee = employees.find((e) => slot?.employeeIds.includes(e.id));
@@ -346,9 +387,11 @@ export async function createPublicBooking(
       customer,
       status: service.confirmation === "manual" ? "requested" : "confirmed",
       source: "website",
+      address,
       comment,
       createdBy: "system:website",
       pagePath: found.pagePath,
+      submissionId,
       ipHash,
     });
     await recordAudit(tx, {
@@ -360,15 +403,17 @@ export async function createPublicBooking(
     });
     return { booking, customer };
   });
-  await sendBookingMails(deps, site, booking, customer, {
-    customer: booking.status === "requested" ? "requested" : "confirmed",
-    employee: "new",
-    business: "new",
-  });
+  if (customer)
+    await sendBookingMails(deps, site, booking, customer, {
+      customer: booking.status === "requested" ? "requested" : "confirmed",
+      employee: "new",
+      business: "new",
+    });
   return {
     status: booking.status === "requested" ? "requested" : "confirmed",
     startsAt: booking.startsAt.toISOString(),
     endsAt: booking.endsAt.toISOString(),
+    arrivalWindow: booking.arrivalWindow,
     serviceName: booking.serviceName,
     employeeName: booking.employeeName,
   };
@@ -385,6 +430,7 @@ export type ManagedBooking = {
   status: "requested" | "confirmed" | "declined" | "cancelled" | "completed" | "no_show";
   startsAt: string;
   endsAt: string;
+  arrivalWindow: boolean;
   serviceName: string;
   employeeName: string;
   /** Whether the customer may still cancel it with the link. */
@@ -418,6 +464,7 @@ function managed(
     status: booking.status,
     startsAt: booking.startsAt.toISOString(),
     endsAt: booking.endsAt.toISOString(),
+    arrivalWindow: booking.arrivalWindow,
     serviceName: booking.serviceName,
     employeeName: booking.employeeName,
     canCancel:
@@ -444,9 +491,9 @@ export async function cancelBookingByLink(
   input: ManageInput,
 ): Promise<ManagedBooking> {
   const { site, customer, booking: before } = await bookingOfLink(deps, input);
-  const settings = await readBookingSettings(deps.db, site.id);
-  const booking = await deps.db.transaction(async (tx) => {
+  const { booking, settings } = await deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
+    const settings = await readBookingSettings(tx, site.id);
     const [current] = await tx
       .select()
       .from(bookings)
@@ -472,7 +519,7 @@ export async function cancelBookingByLink(
       action: "booking.update_status",
       details: { bookingId: row.id, from: current.status, to: "cancelled", byCustomer: true },
     });
-    return row;
+    return { booking: row, settings };
   });
   await sendBookingMails(deps, site, booking, customer, {
     customer: "cancelled",

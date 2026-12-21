@@ -538,6 +538,8 @@ export const bookingServices = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     durationMinutes: integer("duration_minutes").notNull(),
+    /** Null for an appointment; otherwise the places per employee in one arrival window. */
+    arrivalWindowCapacity: integer("arrival_window_capacity"),
     /** Time after the service during which the employee takes no other booking. */
     bufferMinutes: integer("buffer_minutes").notNull().default(0),
     /** Free text, as on a price list: `kr 450`, `fra kr 300`. */
@@ -552,6 +554,7 @@ export const bookingServices = pgTable(
   },
   (t) => [
     index("booking_services_site_idx").on(t.siteId, t.position),
+    check("booking_services_capacity", sql`${t.arrivalWindowCapacity} between 1 and 50`),
     oneOf("booking_services_confirmation_check", t.confirmation, bookingConfirmations),
   ],
 );
@@ -673,16 +676,21 @@ export const bookings = pgTable(
     /** The service's and employee's names when booked, kept when they change or go. */
     serviceName: text("service_name").notNull(),
     employeeName: text("employee_name").notNull(),
+    arrivalWindow: boolean("arrival_window").notNull().default(false),
     startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     /** The end and the service's buffer: until then the employee takes no other booking. */
     busyUntil: timestamp("busy_until", { withTimezone: true }).notNull(),
     status: text("status", { enum: bookingStatuses }).notNull(),
     source: text("source", { enum: bookingSources }).notNull(),
+    /** Visit address for this booking only. */
+    address: text("address"),
     /** What the customer wrote when booking. */
     comment: text("comment"),
     /** The page of the booking section a website booking was made on, where its link leads. */
     pagePath: text("page_path"),
+    /** One visitor submission, including retries after a lost reply. */
+    submissionId: uuid("submission_id"),
     /** HMAC of the visitor's address of a website booking, for the rate limits. */
     ipHash: text("ip_hash"),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
@@ -692,6 +700,9 @@ export const bookings = pgTable(
   },
   (t) => [
     index("bookings_site_starts_idx").on(t.siteId, t.startsAt),
+    uniqueIndex("bookings_site_submission_unique")
+      .on(t.siteId, t.submissionId)
+      .where(sql`${t.submissionId} is not null`),
     index("bookings_employee_starts_idx").on(t.employeeId, t.startsAt),
     index("bookings_customer_idx").on(t.customerId, t.startsAt),
     /** Rate limits count a visitor's recent website bookings of a site. */

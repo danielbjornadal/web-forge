@@ -95,7 +95,10 @@ export const schemaNb: Record<string, string> = {
   "Privacy link": "Lenke til personvern",
   "Send messages to": "Send meldinger til",
   "Message after sending": "Melding etter sending",
+  "Visit address field": "Feltet for besøksadresse",
   "Comment field": "Feltet for kommentar",
+  "Comment field label": "Navn på kommentarfeltet",
+  "Prompt above the comment box": "Veiledning over kommentarfeltet",
   "Message after booking": "Melding etter bestilling",
   "When set, visitors tick a box with this text before booking.":
     "Når den er fylt ut, krysser besøkende av for denne teksten før de bestiller.",
@@ -153,8 +156,8 @@ export const schemaNb: Record<string, string> = {
     "Punkter i kategorier, som en meny, behandlinger eller timepriser, med eller uten pris.",
   "Opening hours by weekday plus upcoming exceptions; uses the site's business hours unless rows are given.":
     "Åpningstider per ukedag og kommende avvik, hentet fra firmaopplysningene.",
-  "Lets visitors book a time: they choose a service, an employee or anyone free, a day and a free time, and get an e-mail with a link to see or cancel the booking. Services, employees and hours are set up in the Studio's booking setup; until booking is switched on there, the section shows the business's phone and e-mail.":
-    "Lar besøkende bestille time: de velger tjeneste, ansatt eller første ledige, dag og ledig tid, og får en e-post med en lenke for å se eller avbestille timen. Tjenester, ansatte og tider settes opp under Oppsett av bestilling i Studio; til bestilling er slått på der, viser seksjonen bedriftens telefon og e-post.",
+  "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. Until booking is switched on there, the section shows the business's phone and e-mail.":
+    "Besøkende kan bestille eller be om en time eller et ankomstvindu for et besøk. De får en e-post med en lenke for å se eller avbestille besøket. Sett opp tjenester, ansatte og tider under Oppsett av bestilling i Studio. Før du slår på bestilling der, viser seksjonen bedriftens telefon og e-post.",
   "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are kept in the site's inbox and, once the owner has claimed the site, also e-mailed to the business.":
     "Hvordan man når firmaet: adresse, telefon og e-post, og et kontaktskjema som lagrer meldingene i nettstedets innboks og, når eieren har overtatt nettstedet, også sender dem til firmaet på e-post.",
   "An embedded map pointing to an address, by default the site's business address.":

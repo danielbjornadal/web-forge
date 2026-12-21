@@ -6,55 +6,36 @@
  * to cancel it while that is allowed.
  */
 
-type Texts = Record<
-  | "chooseService"
-  | "chooseEmployee"
-  | "anyone"
-  | "chooseTime"
-  | "noTimes"
-  | "earlier"
-  | "later"
-  | "loading"
-  | "sending"
-  | "confirmed"
-  | "requested"
-  | "failed"
-  | "slotTaken"
-  | "change"
-  | "manageTitle"
-  | "cancel"
-  | "cancelled"
-  | "cannotCancel"
-  | "linkInvalid"
-  | "statusConfirmed"
-  | "statusRequested"
-  | "statusCancelled"
-  | "minutes"
-  | "with",
-  string
->;
+import type { Messages } from "@forge/sections";
+import { bookingTime, bookingZone } from "./booking-time";
 
 type Service = {
   id: string;
   name: string;
   description: string | null;
   durationMinutes: number;
+  arrivalWindow: boolean;
+  confirmation: "manual" | "automatic";
   price: string | null;
 };
 type Employee = { id: string; name: string; title: string | null; serviceIds: string[] };
 type Info =
   | { open: false }
   | { open: true; services: Service[]; employees: Employee[]; horizonDays: number };
-type Day = { date: string; slots: { startsAt: string; employeeIds: string[] }[] };
-type Managed = {
-  status: string;
+type Slot = { startsAt: string; employeeIds: string[] };
+type Day = { date: string; slots: Slot[] };
+type BookingTiming = {
   startsAt: string;
+  endsAt: string;
+  arrivalWindow: boolean;
+};
+type Managed = BookingTiming & {
+  status: string;
   serviceName: string;
   employeeName: string;
   canCancel: boolean;
 };
 
-const zone = "Europe/Oslo";
 const DAYS_SHOWN = 7;
 
 const choice =
@@ -74,7 +55,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 const isoParts = new Intl.DateTimeFormat("en-US", {
-  timeZone: zone,
+  timeZone: bookingZone,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
@@ -93,7 +74,7 @@ function addDays(date: string, days: number): string {
 
 function setUp(root: HTMLElement) {
   const endpoint = root.dataset.endpoint ?? "";
-  const texts = JSON.parse(root.dataset.texts ?? "{}") as Texts;
+  const texts = JSON.parse(root.dataset.texts ?? "{}") as Messages["booking"];
   const locale = root.dataset.locale || "nb-NO";
   const norwegian = locale === "nb-NO" || locale === "nn-NO";
   const closed = root.querySelector<HTMLElement>("[data-booking-closed]");
@@ -110,21 +91,18 @@ function setUp(root: HTMLElement) {
     day: "numeric",
     month: norwegian ? "numeric" : "short",
   });
-  const timeFormat = new Intl.DateTimeFormat("nb-NO", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
   const longDay = new Intl.DateTimeFormat(locale, {
-    timeZone: zone,
+    timeZone: bookingZone,
     weekday: "long",
     day: "numeric",
     month: "long",
   });
   const dayLabel = (date: string) => dayFormat.format(new Date(`${date}T12:00:00Z`));
-  const time = (iso: string) => timeFormat.format(new Date(iso));
-  const when = (iso: string) => `${longDay.format(new Date(iso))} ${time(iso)}`;
+  const when = (startsAt: string, timing: Service | BookingTiming) => {
+    const date = longDay.format(new Date(startsAt));
+    const label = timing.arrivalWindow ? `${texts.arrivalWindow}: ` : "";
+    return `${label}${date} ${bookingTime(startsAt, timing)}`;
+  };
 
   const show = () => {
     closed.hidden = true;
@@ -169,8 +147,12 @@ function setUp(root: HTMLElement) {
     const statusLine = el("p", "text-muted", statusText);
     box.append(
       el("h3", "text-xl font-semibold", texts.manageTitle),
-      el("p", "", `${booking.serviceName} ${texts.with} ${booking.employeeName}`),
-      el("p", "font-medium", when(booking.startsAt)),
+      el(
+        "p",
+        "",
+        `${booking.serviceName} ${booking.arrivalWindow ? "·" : texts.with} ${booking.employeeName}`,
+      ),
+      el("p", "font-medium", when(booking.startsAt, booking)),
       statusLine,
     );
     if (booking.canCancel) {
@@ -204,20 +186,23 @@ function setUp(root: HTMLElement) {
 
   let info: Extract<Info, { open: true }> | null = null;
   const state = {
-    serviceId: "",
+    service: null as Service | null,
     employeeId: "",
     from: osloDate(new Date()),
-    slot: null as { startsAt: string; employeeIds: string[] } | null,
+    slot: null as Slot | null,
+    submissionId: "",
     days: null as Day[] | null,
   };
   let request = 0;
 
   const loadSlots = async () => {
+    if (!state.service) return;
     const mine = ++request;
+    state.slot = null;
     state.days = null;
     render();
     const query = new URLSearchParams({
-      serviceId: state.serviceId,
+      serviceId: state.service.id,
       from: state.from,
       to: addDays(state.from, DAYS_SHOWN - 1),
     });
@@ -225,8 +210,9 @@ function setUp(root: HTMLElement) {
     const response = await fetch(`${endpoint}/slots?${query}`, {
       headers: { Accept: "application/json" },
     }).catch(() => null);
+    const days = response?.ok ? ((await response.json()) as { days: Day[] }).days : [];
     if (mine !== request) return;
-    state.days = response?.ok ? ((await response.json()) as { days: Day[] }).days : [];
+    state.days = days;
     render();
   };
 
@@ -248,14 +234,15 @@ function setUp(root: HTMLElement) {
         info.services.map((service) => {
           const option = el("button", choice);
           option.type = "button";
-          option.setAttribute("aria-pressed", String(service.id === state.serviceId));
+          option.setAttribute("aria-pressed", String(service === state.service));
           option.append(el("span", "block font-medium", service.name));
-          const details = [`${service.durationMinutes} ${texts.minutes}`, service.price]
-            .filter(Boolean)
-            .join(" · ");
+          const timing = service.arrivalWindow
+            ? texts.arrivalWindow
+            : `${service.durationMinutes} ${texts.minutes}`;
+          const details = [timing, service.price].filter(Boolean).join(" · ");
           option.append(el("span", "block text-sm opacity-80", details));
           option.addEventListener("click", () => {
-            state.serviceId = service.id;
+            state.service = service;
             state.employeeId = "";
             state.slot = null;
             void loadSlots();
@@ -264,31 +251,35 @@ function setUp(root: HTMLElement) {
         }),
       ),
     );
-    const service = info.services.find((s) => s.id === state.serviceId);
+    const { service } = state;
     if (service) {
+      if (submit)
+        submit.textContent = service.confirmation === "manual" ? texts.sendRequest : texts.submit;
       const employees = info.employees.filter((e) => e.serviceIds.includes(service.id));
-      const label = el("label", "block font-semibold", texts.chooseEmployee);
-      const select = el(
-        "select",
-        "mt-1 block w-full rounded-theme border border-text/30 bg-background px-3 py-2.5 text-text",
-      );
-      select.append(new Option(texts.anyone, ""));
-      for (const employee of employees)
-        select.append(
-          new Option(
-            employee.title ? `${employee.name} (${employee.title})` : employee.name,
-            employee.id,
-            false,
-            employee.id === state.employeeId,
-          ),
+      if (employees.length > 1) {
+        const label = el("label", "block font-semibold", texts.chooseEmployee);
+        const select = el(
+          "select",
+          "mt-1 block w-full rounded-theme border border-text/30 bg-background px-3 py-2.5 text-text",
         );
-      select.addEventListener("change", () => {
-        state.employeeId = select.value;
-        state.slot = null;
-        void loadSlots();
-      });
-      label.append(select);
-      parts.push(label);
+        select.append(new Option(texts.anyone, ""));
+        for (const employee of employees)
+          select.append(
+            new Option(
+              employee.title ? `${employee.name} (${employee.title})` : employee.name,
+              employee.id,
+              false,
+              employee.id === state.employeeId,
+            ),
+          );
+        select.addEventListener("change", () => {
+          state.employeeId = select.value;
+          state.slot = null;
+          void loadSlots();
+        });
+        label.append(select);
+        parts.push(label);
+      }
 
       const times = el("div", "space-y-3");
       const nav = el("div", "flex items-center justify-between gap-2");
@@ -316,7 +307,10 @@ function setUp(root: HTMLElement) {
         ),
         later,
       );
-      times.append(el("p", "font-semibold", texts.chooseTime), nav);
+      times.append(
+        el("p", "font-semibold", service.arrivalWindow ? texts.chooseWindow : texts.chooseTime),
+        nav,
+      );
       if (!state.days) times.append(el("p", "text-muted", texts.loading));
       else if (state.days.every((d) => d.slots.length === 0))
         times.append(el("p", "text-muted", texts.noTimes));
@@ -327,11 +321,17 @@ function setUp(root: HTMLElement) {
             group(
               dayLabel(day.date),
               day.slots.map((slot) => {
-                const option = el("button", `${choice} tabular-nums`, time(slot.startsAt));
+                const option = el(
+                  "button",
+                  `${choice} tabular-nums`,
+                  bookingTime(slot.startsAt, service),
+                );
                 option.type = "button";
                 option.setAttribute("aria-pressed", String(slot.startsAt === state.slot?.startsAt));
                 option.addEventListener("click", () => {
+                  if (state.slot !== slot) state.submissionId = crypto.randomUUID();
                   state.slot = slot;
+                  say("");
                   render();
                   form.querySelector<HTMLInputElement>("input:not([type=hidden])")?.focus();
                 });
@@ -345,11 +345,13 @@ function setUp(root: HTMLElement) {
         const employee = info.employees.find(
           (e) => e.id === (state.employeeId || state.slot?.employeeIds[0]),
         );
+        const withEmployee =
+          employee && !service.arrivalWindow ? ` · ${texts.with} ${employee.name}` : "";
         parts.push(
           el(
             "p",
             "rounded-box bg-primary/10 px-4 py-3 font-medium",
-            `${service.name} · ${when(state.slot.startsAt)}${employee ? ` · ${texts.with} ${employee.name}` : ""}`,
+            `${service.name} · ${when(state.slot.startsAt, service)}${withEmployee}`,
           ),
         );
       }
@@ -360,25 +362,32 @@ function setUp(root: HTMLElement) {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!state.slot) return;
+    const { service, slot } = state;
+    if (!service || !slot || submit?.disabled) return;
     const body = new URLSearchParams();
     for (const [name, value] of new FormData(form))
       if (typeof value === "string") body.append(name, value);
-    body.set("serviceId", state.serviceId);
-    body.set("startsAt", state.slot.startsAt);
+    body.set("serviceId", service.id);
+    body.set("startsAt", slot.startsAt);
+    body.set("submissionId", state.submissionId);
+    if (service.arrivalWindow) body.set("windowMinutes", String(service.durationMinutes));
     if (state.employeeId) body.set("employeeId", state.employeeId);
-    say(texts.sending);
+    say(service.confirmation === "manual" ? texts.sendingRequest : texts.sending);
+    steps.inert = true;
     if (submit) submit.disabled = true;
     const response = await post("", body).catch(() => null);
-    const answer = (await response?.json().catch(() => null)) as {
-      ok?: boolean;
-      status?: string;
-      code?: string;
-    } | null;
+    const answer = (await response?.json().catch(() => null)) as
+      | ({ ok: true; status: string } & BookingTiming)
+      | { ok: false; code: string }
+      | null;
+    steps.inert = false;
     if (submit) submit.disabled = false;
     (window as { turnstile?: { reset(): void } }).turnstile?.reset();
     if (answer?.ok) {
+      request++;
       steps.replaceChildren();
+      if (answer.arrivalWindow) steps.append(el("p", "font-medium", when(answer.startsAt, answer)));
+      state.slot = null;
       form.hidden = true;
       say(answer.status === "requested" ? texts.requested : texts.confirmed);
       return;
@@ -386,26 +395,41 @@ function setUp(root: HTMLElement) {
     if (answer?.code === "slot_taken") {
       say(texts.slotTaken);
       state.slot = null;
-      void loadSlots();
+      form.hidden = true;
+      steps.replaceChildren();
+      void loadInfo(service.id);
       return;
     }
     say(texts.failed);
   });
 
-  void (async () => {
-    const response = await fetch(endpoint, { headers: { Accept: "application/json" } }).catch(
-      () => null,
-    );
+  async function loadInfo(previousId?: string) {
+    const response = await fetch(endpoint, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    }).catch(() => null);
     const answer = response?.ok ? ((await response.json()) as Info) : null;
-    if (!answer?.open || answer.services.length === 0) return;
+    if (!answer?.open || answer.services.length === 0) {
+      if (previousId) say(texts.failed);
+      return;
+    }
     info = answer;
     show();
-    const only = answer.services.length === 1 ? answer.services[0] : undefined;
-    if (only) {
-      state.serviceId = only.id;
+    state.service =
+      (answer.services.length === 1
+        ? answer.services[0]
+        : answer.services.find((s) => s.id === previousId)) ?? null;
+    if (
+      !answer.employees.some(
+        (e) => e.id === state.employeeId && e.serviceIds.includes(state.service?.id ?? ""),
+      )
+    )
+      state.employeeId = "";
+    if (state.service) {
       void loadSlots();
     } else render();
-  })();
+  }
+  void loadInfo();
 }
 
 for (const root of document.querySelectorAll<HTMLElement>("[data-forge-booking]")) setUp(root);

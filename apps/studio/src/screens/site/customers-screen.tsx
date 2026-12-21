@@ -187,11 +187,17 @@ function Timeline({ entries }: { entries: TimelineEntry[] }) {
               <>
                 <span className="font-medium">{t.customers.timeline.booking}</span>{" "}
                 {entry.booking.service.name} · {entry.booking.employee.name} ·{" "}
+                {entry.booking.arrivalWindow && `${t.bookings.arrivalWindow}: `}
                 {formatCalendarDate(osloDateOf(new Date(entry.booking.startsAt)), locale)}{" "}
                 {formatTimeRange(entry.booking.startsAt, entry.booking.endsAt, locale)}{" "}
                 <Badge tone={statusTone[entry.booking.status]}>
                   {t.bookings.statuses[entry.booking.status]}
                 </Badge>
+                {entry.booking.address && (
+                  <span className="block whitespace-pre-wrap text-ink-soft wrap-anywhere">
+                    {t.bookings.address}: {entry.booking.address}
+                  </span>
+                )}
                 {entry.booking.comment && (
                   <span className="block whitespace-pre-wrap text-ink-soft">
                     {entry.booking.comment}

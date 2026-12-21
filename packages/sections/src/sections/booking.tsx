@@ -8,18 +8,22 @@ import type { SectionComponentProps } from "../types";
 const control =
   "mt-1 block w-full rounded-theme border border-text/30 bg-background px-3 py-2.5 text-text placeholder:text-muted focus-visible:border-primary";
 
-type Input = "name" | "email" | "phone" | "comment";
+type Input = keyof typeof bookingInputs;
 
 function Field({
   sectionId,
   name,
   mode,
   messages,
+  label,
+  prompt,
 }: {
   sectionId: string;
   name: Input;
   mode: "required" | "optional" | "hidden";
   messages: Messages["booking"];
+  label?: string;
+  prompt?: string;
 }) {
   if (mode === "hidden") return null;
   const id = `${sectionId}-booking-${name}`;
@@ -28,12 +32,13 @@ function Field({
     name: { autoComplete: "name" },
     email: { type: "email", autoComplete: "email" },
     phone: { type: "tel", autoComplete: "tel" },
+    address: { autoComplete: "street-address" },
     comment: {},
   };
   return (
     <div>
       <label htmlFor={id} className="font-medium">
-        {messages[name]}
+        {label || messages[name]}
         {mode === "optional" && (
           <>
             {" "}
@@ -41,10 +46,16 @@ function Field({
           </>
         )}
       </label>
+      {prompt && (
+        <p id={`${id}-prompt`} className="text-sm text-muted">
+          {prompt}
+        </p>
+      )}
       {name === "comment" ? (
         <textarea
           id={id}
           name="comment"
+          aria-describedby={prompt ? `${id}-prompt` : undefined}
           rows={3}
           maxLength={maxLength}
           required={mode === "required"}
@@ -92,7 +103,9 @@ function Booking({ sectionId, props }: { sectionId: string; props: SectionProps[
   const texts = {
     ...messages,
     confirmed: props.successMessage || messages.confirmed,
-    requested: props.successMessage || messages.requested,
+    requested: props.successMessage
+      ? `${messages.statusRequested}. ${props.successMessage}`
+      : messages.requested,
   };
   return (
     <div
@@ -110,9 +123,17 @@ function Booking({ sectionId, props }: { sectionId: string; props: SectionProps[
           <Field sectionId={sectionId} name="phone" mode={props.phoneInput} messages={messages} />
           <Field
             sectionId={sectionId}
+            name="address"
+            mode={props.addressInput}
+            messages={messages}
+          />
+          <Field
+            sectionId={sectionId}
             name="comment"
             mode={props.commentInput}
             messages={messages}
+            label={props.commentLabel?.trim()}
+            prompt={props.commentPrompt?.trim()}
           />
           {props.consentText && (
             <div className="flex items-start gap-3">

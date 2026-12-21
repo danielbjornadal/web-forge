@@ -116,8 +116,11 @@ export async function busyTimes(
     .select({
       id: bookings.id,
       employeeId: bookings.employeeId,
+      serviceId: bookings.serviceId,
+      arrivalWindow: bookings.arrivalWindow,
       startsAt: bookings.startsAt,
-      endsAt: bookings.busyUntil,
+      endsAt: bookings.endsAt,
+      busyUntil: bookings.busyUntil,
     })
     .from(bookings)
     .where(
@@ -147,7 +150,12 @@ export async function busyTimes(
   return [
     ...booked
       .filter((b) => b.id !== except)
-      .map(({ employeeId, startsAt, endsAt }) => ({ employeeId, startsAt, endsAt })),
+      .map(({ employeeId, startsAt, endsAt, busyUntil, arrivalWindow, serviceId }) => ({
+        employeeId,
+        startsAt,
+        endsAt: busyUntil,
+        ...(arrivalWindow && serviceId && { window: { serviceId, endsAt } }),
+      })),
     ...blocked,
   ];
 }
@@ -161,6 +169,8 @@ export type BookingView = {
   startsAt: string;
   endsAt: string;
   busyUntil: string;
+  arrivalWindow: boolean;
+  address: string | null;
   service: { id: string | null; name: string };
   employee: { id: string | null; name: string };
   customer: { id: string; name: string; email: string | null; phone: string | null };
@@ -181,6 +191,8 @@ export function bookingView(
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
     busyUntil: row.busyUntil.toISOString(),
+    arrivalWindow: row.arrivalWindow,
+    address: row.address,
     service: { id: row.serviceId, name: row.serviceName },
     employee: { id: row.employeeId, name: row.employeeName },
     customer,

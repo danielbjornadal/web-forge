@@ -48,6 +48,8 @@ export type Messages = {
     chooseEmployee: string;
     anyone: string;
     chooseTime: string;
+    chooseWindow: string;
+    arrivalWindow: string;
     noTimes: string;
     earlier: string;
     later: string;
@@ -55,11 +57,14 @@ export type Messages = {
     name: string;
     email: string;
     phone: string;
+    address: string;
     comment: string;
     optional: string;
     honeypot: string;
     submit: string;
+    sendRequest: string;
     sending: string;
+    sendingRequest: string;
     confirmed: string;
     requested: string;
     failed: string;

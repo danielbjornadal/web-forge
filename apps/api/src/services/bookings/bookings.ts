@@ -50,7 +50,7 @@ import {
   type StaffMailKind,
   staffMail,
 } from "./mail";
-import { type DaySlots, freeSlots, type SlotRules } from "./slots";
+import { type DaySlots, freeSlots, hasCapacity, type SlotRules } from "./slots";
 
 /**
  * Bookings of a site as staff handle them: the calendar, booking for a customer, moving,
@@ -214,7 +214,7 @@ export async function slotsFor(
     site.id,
     employees.map((e) => e.id),
     osloInstant(range.from, 0),
-    osloInstant(addDays(range.to, 1), 0),
+    new Date(osloInstant(addDays(range.to, 1), 0).getTime() + service.bufferMinutes * 60_000),
     except,
   );
   return freeSlots({
@@ -265,6 +265,14 @@ export async function bookingSlots(
   const q = slotsQuerySchema.parse(query);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const service = await findService(deps.db, site.id, q.serviceId, false);
+  if (q.except) {
+    const { booking } = await findBooking(deps.db, site.id, q.except);
+    if (booking.serviceId !== service.id) throw bookingNotFound();
+    // Moving a reservation keeps its original duration, buffer and appointment type.
+    service.durationMinutes = (booking.endsAt.getTime() - booking.startsAt.getTime()) / 60_000;
+    service.bufferMinutes = (booking.busyUntil.getTime() - booking.endsAt.getTime()) / 60_000;
+    if (!booking.arrivalWindow) service.arrivalWindowCapacity = null;
+  }
   const employees = await employeesFor(deps.db, site.id, service.id, q.employeeId);
   const settings = await readBookingSettings(deps.db, site.id);
   const days = await slotsFor(
@@ -281,17 +289,18 @@ export async function bookingSlots(
   return { days };
 }
 
-/** Throws `slot_taken` when a booking or time off overlaps the time the booking holds. */
-async function refuseOverlap(
+/** Recheck the employee's capacity under the site lock, including any buffer. */
+async function requireCapacity(
   tx: DbOrTx,
   siteId: string,
   employeeId: string,
-  startsAt: Date,
-  busyUntil: Date,
+  service: { id: string | null; arrivalWindowCapacity: number | null },
+  { startsAt, endsAt, busyUntil }: Pick<Booking, "startsAt" | "endsAt" | "busyUntil">,
   except?: string,
 ) {
   const busy = await busyTimes(tx, siteId, [employeeId], startsAt, busyUntil, except);
-  if (busy.length > 0) throw new AppError("slot_taken", "The time is no longer free");
+  if (!hasCapacity(busy, service, startsAt.getTime(), endsAt.getTime(), busyUntil.getTime()))
+    throw new AppError("slot_taken", "The time is no longer free");
 }
 
 const contactSchema = z.strictObject({
@@ -307,6 +316,7 @@ export const createBookingInputSchema = z
     startsAt: isoInstant,
     customerId: z.string().optional(),
     customer: contactSchema.optional(),
+    address: z.string().trim().max(300).nullable().optional(),
     comment: z.string().trim().max(1000).nullable().optional(),
     /** E-mail the customer a confirmation; default true. */
     notify: z.boolean().optional(),
@@ -325,10 +335,12 @@ export type NewBooking = {
   customer: Customer;
   status: "requested" | "confirmed";
   source: Booking["source"];
+  address: string | null;
   comment: string | null;
   createdBy: string;
   /** For a website booking: the page it was made on and the visitor's hashed address. */
   pagePath?: string;
+  submissionId?: string;
   ipHash?: string;
 };
 
@@ -336,7 +348,8 @@ export type NewBooking = {
 export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBooking) {
   const endsAt = new Date(input.startsAt.getTime() + input.service.durationMinutes * 60_000);
   const busyUntil = new Date(endsAt.getTime() + input.service.bufferMinutes * 60_000);
-  await refuseOverlap(tx, siteId, input.employee.id, input.startsAt, busyUntil);
+  const times = { startsAt: input.startsAt, endsAt, busyUntil };
+  await requireCapacity(tx, siteId, input.employee.id, input.service, times);
   const [row] = await tx
     .insert(bookings)
     .values({
@@ -346,14 +359,15 @@ export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBookin
       employeeId: input.employee.id,
       serviceName: input.service.name,
       employeeName: input.employee.name,
-      startsAt: input.startsAt,
-      endsAt,
-      busyUntil,
+      ...times,
+      arrivalWindow: input.service.arrivalWindowCapacity !== null,
       status: input.status,
       source: input.source,
+      address: input.address,
       comment: input.comment,
       createdBy: input.createdBy,
       pagePath: input.pagePath ?? null,
+      submissionId: input.submissionId ?? null,
       ipHash: input.ipHash ?? null,
     })
     .returning();
@@ -388,6 +402,7 @@ export async function createBooking(
       customer,
       status: "confirmed",
       source: "studio",
+      address: data.address || null,
       comment: data.comment ?? null,
       createdBy: actorLabel(principal),
     });
@@ -463,15 +478,6 @@ export async function updateBooking(
       });
     let changes: Partial<Booking> = { status };
     const holds = (s: BookingStatus) => (busyStatuses as readonly string[]).includes(s);
-    if (!moving && holds(status) && !holds(booking.status) && booking.employeeId)
-      await refuseOverlap(
-        tx,
-        site.id,
-        booking.employeeId,
-        booking.startsAt,
-        booking.busyUntil,
-        booking.id,
-      );
     if (moving) {
       if (status !== "requested" && status !== "confirmed")
         throw new AppError("conflict", `A ${status} booking cannot be moved`, {
@@ -497,7 +503,6 @@ export async function updateBooking(
       const length = booking.endsAt.getTime() - booking.startsAt.getTime();
       const hold = booking.busyUntil.getTime() - booking.startsAt.getTime();
       const busyUntil = new Date(startsAt.getTime() + hold);
-      await refuseOverlap(tx, site.id, employee.id, startsAt, busyUntil, booking.id);
       changes = {
         ...changes,
         startsAt,
@@ -507,6 +512,15 @@ export async function updateBooking(
         employeeName: employee.name,
         reminderSentAt: null,
       };
+    }
+    const target = { ...booking, ...changes };
+    if (target.employeeId && holds(status) && (moving || !holds(booking.status))) {
+      // Preserve the original window length and mode, but respect today's capacity.
+      const service =
+        booking.arrivalWindow && booking.serviceId
+          ? await findService(tx, site.id, booking.serviceId, false)
+          : { id: booking.serviceId, arrivalWindowCapacity: null };
+      await requireCapacity(tx, site.id, target.employeeId, service, target, booking.id);
     }
     const [row] = await tx
       .update(bookings)
@@ -569,6 +583,8 @@ export async function mailFacts(
     serviceName: booking.serviceName,
     employeeName: booking.employeeName,
     startsAt: booking.startsAt,
+    endsAt: booking.endsAt,
+    arrivalWindow: booking.arrivalWindow,
     customerName: customer.name,
     business: {
       ...(settings.business?.phone && { phone: settings.business.phone }),

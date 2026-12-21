@@ -134,6 +134,20 @@
       "when": 1797855412059,
       "tag": "0018_domains_without_cloudflare",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797885159904,
+      "tag": "0019_arrival_windows",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797885577931,
+      "tag": "0020_booking_submission",
+      "breakpoints": true
     }
   ]
 }

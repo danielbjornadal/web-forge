@@ -47,11 +47,13 @@ export function bookingFailure(error: unknown, t: Messages): string {
 /** Buttons for the free times of one day; the chosen one is pressed. */
 function SlotPicker({
   days,
+  windowMs,
   value,
   onChange,
   loading,
 }: {
   days: DaySlots[] | undefined;
+  windowMs: number | null;
   value: string | null;
   onChange: (startsAt: string, employeeIds: string[]) => void;
   loading: boolean;
@@ -62,7 +64,11 @@ function SlotPicker({
   if (slots.length === 0) return <p className="text-sm text-ink-soft">{t.bookings.noFreeTimes}</p>;
   return (
     <fieldset className="flex flex-wrap gap-1.5">
-      <legend className="sr-only">{t.bookings.freeTimes}</legend>
+      {windowMs ? (
+        <legend className="mb-1.5 text-sm font-medium">{t.bookings.arrivalWindow}</legend>
+      ) : (
+        <legend className="sr-only">{t.bookings.freeTimes}</legend>
+      )}
       {slots.map((slot) => (
         <button
           key={slot.startsAt}
@@ -76,7 +82,13 @@ function SlotPicker({
               : "border-line bg-white hover:border-brand",
           )}
         >
-          {formatTime(slot.startsAt, locale)}
+          {windowMs
+            ? formatTimeRange(
+                slot.startsAt,
+                new Date(Date.parse(slot.startsAt) + windowMs).toISOString(),
+                locale,
+              )
+            : formatTime(slot.startsAt, locale)}
         </button>
       ))}
     </fieldset>
@@ -144,6 +156,7 @@ export function BookingDialog({
   const offered = booking ? nextStatuses(booking, new Date()) : [];
   const startMoving = () => {
     if (!booking) return;
+    setStartsAt(null);
     setDate(osloDateOf(new Date(booking.startsAt)));
     const current = employees.find((e) => e.id === booking.employee.id);
     setEmployee(current?.id ?? employees[0]?.id ?? "");
@@ -179,8 +192,10 @@ export function BookingDialog({
             <Badge tone={statusTone[booking.status]}>{t.bookings.statuses[booking.status]}</Badge>
             <span className="text-sm text-ink-soft">{t.bookings.sources[booking.source]}</span>
           </div>
-          <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-sm">
-            <dt className="text-ink-soft">{t.bookings.when}</dt>
+          <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-sm wrap-anywhere">
+            <dt className="text-ink-soft">
+              {booking.arrivalWindow ? t.bookings.arrivalWindow : t.bookings.when}
+            </dt>
             <dd>
               {formatCalendarDate(osloDateOf(new Date(booking.startsAt)), locale)},{" "}
               {formatTimeRange(booking.startsAt, booking.endsAt, locale)}
@@ -203,6 +218,12 @@ export function BookingDialog({
                 </span>
               ))}
             </dd>
+            {booking.address && (
+              <>
+                <dt className="text-ink-soft">{t.bookings.address}</dt>
+                <dd className="whitespace-pre-wrap">{booking.address}</dd>
+              </>
+            )}
             {booking.comment && (
               <>
                 <dt className="text-ink-soft">{t.bookings.comment}</dt>
@@ -243,6 +264,11 @@ export function BookingDialog({
               </div>
               <SlotPicker
                 days={slots.data?.days}
+                windowMs={
+                  booking.arrivalWindow
+                    ? Date.parse(booking.endsAt) - Date.parse(booking.startsAt)
+                    : null
+                }
                 value={startsAt}
                 loading={slots.isFetching}
                 onChange={(value, free) => {
@@ -328,6 +354,7 @@ export function NewBookingDialog({
     name: useFieldId(),
     email: useFieldId(),
     phone: useFieldId(),
+    address: useFieldId(),
     comment: useFieldId(),
   };
   const services = setup?.services.filter((s) => s.active) ?? [];
@@ -338,6 +365,7 @@ export function NewBookingDialog({
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<BookingContact | null>(null);
   const [contact, setContact] = useState({ name: "", email: "", phone: "" });
+  const [address, setAddress] = useState("");
   const [comment, setComment] = useState("");
   const [notify, setNotify] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -357,6 +385,7 @@ export function NewBookingDialog({
     setSearch("");
     setChosen(null);
     setContact({ name: "", email: "", phone: "" });
+    setAddress("");
     setComment("");
     setNotify(true);
   };
@@ -377,6 +406,7 @@ export function NewBookingDialog({
         serviceId: service.id,
         employeeId: employee,
         startsAt: slot.startsAt,
+        ...(address.trim() && { address: address.trim() }),
         ...(comment.trim() && { comment: comment.trim() }),
         notify,
         ...(customer
@@ -466,6 +496,7 @@ export function NewBookingDialog({
           </div>
           <SlotPicker
             days={slots.data?.days}
+            windowMs={service?.arrivalWindowCapacity ? service.durationMinutes * 60_000 : null}
             value={slot?.startsAt ?? null}
             loading={slots.isFetching}
             onChange={(startsAt, employeeIds) => setSlot({ startsAt, employeeIds })}
@@ -546,6 +577,14 @@ export function NewBookingDialog({
                 </div>
               </>
             )}
+            <FieldShell id={ids.address} label={t.bookings.address}>
+              <Input
+                id={ids.address}
+                value={address}
+                maxLength={300}
+                onChange={(e) => setAddress(e.target.value)}
+              />
+            </FieldShell>
             <FieldShell id={ids.comment} label={t.bookings.comment}>
               <Textarea
                 id={ids.comment}

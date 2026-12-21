@@ -22,7 +22,12 @@ import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
 import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
-import { type BookingSettingsView, busyStatuses, readBookingSettings } from "./common";
+import {
+  type BookingSettingsView,
+  busyStatuses,
+  lockSiteBookings,
+  readBookingSettings,
+} from "./common";
 
 /**
  * Booking setup of a site: the rules, the services customers book and the employees who
@@ -34,6 +39,7 @@ export type ServiceView = {
   name: string;
   description: string | null;
   durationMinutes: number;
+  arrivalWindowCapacity: number | null;
   bufferMinutes: number;
   price: string | null;
   confirmation: BookingService["confirmation"];
@@ -64,6 +70,7 @@ function serviceView(row: BookingService): ServiceView {
     name: row.name,
     description: row.description,
     durationMinutes: row.durationMinutes,
+    arrivalWindowCapacity: row.arrivalWindowCapacity,
     bufferMinutes: row.bufferMinutes,
     price: row.price,
     confirmation: row.confirmation,
@@ -156,6 +163,7 @@ export async function updateBookingSettings(
   const data = updateBookingSettingsInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   return deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
     await tx
       .insert(bookingSettings)
       .values({ siteId: site.id, ...data })
@@ -178,6 +186,7 @@ export const serviceInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   description: nullableText(500).optional(),
   durationMinutes: z.number().int().min(5).max(720),
+  arrivalWindowCapacity: z.number().int().min(1).max(50).nullable().optional(),
   bufferMinutes: z.number().int().min(0).max(240).optional(),
   price: nullableText(40).optional(),
   confirmation: z.enum(["automatic", "manual"]).optional(),
@@ -263,6 +272,7 @@ export async function updateService(
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(serviceId)) throw serviceNotFound();
   return deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
     const [row] = await tx
       .update(bookingServices)
       .set(data)
@@ -315,6 +325,7 @@ export async function deleteService(
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(serviceId)) throw serviceNotFound();
   await deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
     await refuseUpcoming(tx, site.id, bookings.serviceId, serviceId, deps.clock.now());
     const [row] = await tx
       .delete(bookingServices)
@@ -422,6 +433,7 @@ export async function updateEmployee(
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(employeeId)) throw employeeNotFound();
   return deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
     const [row] = await tx
       .update(bookingEmployees)
       .set({ ...data, ...(email !== undefined && { email: email?.toLowerCase() ?? null }) })
@@ -452,6 +464,7 @@ export async function deleteEmployee(
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(employeeId)) throw employeeNotFound();
   await deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
     await refuseUpcoming(tx, site.id, bookings.employeeId, employeeId, deps.clock.now());
     const [row] = await tx
       .delete(bookingEmployees)

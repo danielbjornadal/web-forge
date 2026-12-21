@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n";
 import { formatCalendarDate, formatTimeRange } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
 import { cx } from "../../ui/cx";
+import { Dialog } from "../../ui/dialog";
 import { Input } from "../../ui/field";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { Tabs } from "../../ui/tabs";
@@ -19,6 +20,7 @@ import {
   TimeOffDialog,
 } from "./booking-dialogs";
 import {
+  calendarGroups,
   dayRange,
   holdsTime,
   ownEmployee,
@@ -55,6 +57,9 @@ function Column({
   onRemoveBlock: (block: BookingBlock) => void;
 }) {
   const { t, locale } = useI18n();
+  const [selected, setSelected] = useState<string | null>(null);
+  const groups = calendarGroups(bookings);
+  const selection = groups.find(({ items }) => items[0].id === selected);
   /** Where something from `startIso` to `endIso` goes in the column, cut to the day shown. */
   const place = (startIso: string, endIso: string) => {
     const start = osloDateOf(new Date(startIso)) < date ? 0 : osloMinutesOf(new Date(startIso));
@@ -84,31 +89,53 @@ function Column({
             </div>
           );
         })}
-        {bookings.map((booking) => {
-          const { top, height } = place(booking.startsAt, booking.endsAt);
+        {groups.map(({ items, endsAt }) => {
+          const first = items[0];
+          const { top, height } = place(first.startsAt, endsAt);
+          const shared = items.length > 1;
           return (
             <button
-              key={booking.id}
+              key={first.id}
               type="button"
-              onClick={() => onOpen(booking)}
+              onClick={() => (shared ? setSelected(first.id) : onOpen(first))}
               className={cx(
-                "absolute inset-x-1 overflow-hidden rounded-md px-2 py-1 text-left text-xs ring-1",
-                booking.status === "requested"
+                "absolute inset-x-1 flex flex-col overflow-hidden rounded-md px-2 py-1 text-left text-xs ring-1",
+                items.some((b) => b.status === "requested")
                   ? "bg-warn-soft ring-warn/40"
-                  : holdsTime(booking.status)
+                  : items.some((b) => holdsTime(b.status))
                     ? "bg-brand-soft ring-brand/30"
                     : "bg-canvas text-ink-soft line-through ring-line",
               )}
               style={{ top, height }}
             >
-              <span className="block font-medium">{booking.customer.name}</span>
-              <span className="block">
-                {formatTimeRange(booking.startsAt, booking.endsAt, locale)} · {booking.service.name}
+              <span className="font-medium">
+                {shared ? t.bookings.bookingCount(items.length) : first.customer.name}
+              </span>
+              <span>
+                {formatTimeRange(first.startsAt, endsAt, locale)}
+                {items.every((b) => b.service.name === first.service.name) &&
+                  ` · ${first.service.name}`}
               </span>
             </button>
           );
         })}
       </div>
+      {selection && (
+        <Dialog
+          open
+          onClose={() => setSelected(null)}
+          closeLabel={t.common.close}
+          title={`${employee.name} · ${t.bookings.bookingCount(selection.items.length)}`}
+        >
+          <BookingList
+            bookings={selection.items}
+            onOpen={(booking) => {
+              setSelected(null);
+              onOpen(booking);
+            }}
+          />
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -127,7 +154,7 @@ function DayView({
   const { t } = useI18n();
   const toast = useToast();
   const range = dayRange(date);
-  const bookings = useBookings(siteId, range);
+  const bookings = useBookings(siteId, range, { allPages: true });
   const blocks = useBlocks(siteId, range);
   const actions = useBookingActions(siteId);
   if (bookings.isPending || blocks.isPending) return <Spinner label={t.common.loading} />;
@@ -234,6 +261,11 @@ function BookingList({
                     <span className="block truncate text-xs text-ink-soft">
                       {booking.service.name} · {booking.employee.name}
                     </span>
+                    {booking.address && (
+                      <span className="block truncate text-xs text-ink-soft">
+                        {booking.address}
+                      </span>
+                    )}
                   </span>
                   <Badge tone={statusTone[booking.status]}>
                     {t.bookings.statuses[booking.status]}

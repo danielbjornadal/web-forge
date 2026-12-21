@@ -13,6 +13,7 @@ import {
 } from "../../../test/support";
 import { AppError } from "../../errors";
 import { publishSite } from "../publish";
+import { listBookings, updateBooking } from "./bookings";
 import { bookingLinkToken } from "./links";
 import {
   cancelBookingByLink,
@@ -47,9 +48,13 @@ const outcomeOf = (promise: Promise<unknown>) =>
   );
 
 let visitor = 0;
-const book = (fields: Record<string, string>, ip = `203.0.113.${++visitor}`) =>
+const book = (
+  fields: Record<string, string>,
+  { sectionId = ref.sectionId, ip = `203.0.113.${++visitor}` } = {},
+) =>
   createPublicBooking(deps, {
     ...ref,
+    sectionId,
     pagePath: "/",
     ip,
     fields: {
@@ -73,18 +78,35 @@ beforeAll(async () => {
   const { siteId, homeId } = await seedSite(db, ids.workspace, "salong");
   await db
     .update(pages)
-    .set({ doc: { sections: [{ id: "booking", type: "booking", props: {} }] } })
+    .set({
+      doc: {
+        sections: [
+          { id: "booking", type: "booking", props: { commentInput: "hidden" } },
+          {
+            id: "visit",
+            type: "booking",
+            props: { addressInput: "required", commentInput: "required" },
+          },
+        ],
+      },
+    })
     .where(eq(pages.id, homeId));
   await db.update(sites).set({ status: "claimed", claimedAt: now }).where(eq(sites.id, siteId));
   const owner = keyPrincipal(ids.workspace, allScopes);
   const snapshot = await publishSite(testServices(db), owner, siteId);
   Object.assign(ref, { siteId, snapshotId: snapshot.id });
-  await db.insert(bookingSettings).values({ siteId, enabled: true, hours: weekdays });
+  await db.insert(bookingSettings).values({
+    siteId,
+    enabled: true,
+    hours: weekdays,
+    notifyEmail: "office@example.com",
+  });
   ids.quick = (await createService(deps, owner, siteId, { name: "Klipp", durationMinutes: 30 })).id;
   ids.manual = (
     await createService(deps, owner, siteId, {
-      name: "Farge",
-      durationMinutes: 60,
+      name: "Hjemmebesøk",
+      durationMinutes: 120,
+      arrivalWindowCapacity: 2,
       confirmation: "manual",
     })
   ).id;
@@ -150,7 +172,7 @@ it.each<{
       for (let hour = 10; hour < 15; hour++)
         await book(
           { startsAt: `2030-01-08T${hour}:00:00.000Z`, email: `v${hour}@example.com` },
-          "198.51.100.7",
+          { ip: "198.51.100.7" },
         );
     },
     fields: { startsAt: "2030-01-08T15:00:00.000Z" },
@@ -159,21 +181,107 @@ it.each<{
 ])("booking $name: $expected", async ({ fields = {}, arrange, expected }) => {
   await arrange?.();
   const ip = expected === "rate_limited" ? "198.51.100.7" : undefined;
-  expect(await outcomeOf(book(fields, ip))).toBe(expected);
+  expect(await outcomeOf(book(fields, { ip }))).toBe(expected);
 });
 
-it("books a visitor, waits for approval where the service asks, and e-mails everyone", async () => {
-  const quick = await book({});
-  const manual = await book({ serviceId: ids.manual, startsAt: "2030-01-07T11:00:00.000Z" });
+const visit = { address: "Testveien 14", comment: "Ring på bakdøren" };
 
-  expect([quick.status, manual.status]).toEqual(["confirmed", "requested"]);
+it("requires reselection if the chosen window length changed", async () => {
+  const request = book(
+    { ...visit, serviceId: ids.manual, windowMinutes: "60" },
+    { sectionId: "visit" },
+  );
+  expect(await outcomeOf(request)).toBe("slot_taken");
+});
+
+it("replies to a retried visit without holding two places or sending duplicate emails", async () => {
+  const fields = {
+    ...visit,
+    serviceId: ids.manual,
+    windowMinutes: "120",
+    submissionId: crypto.randomUUID(),
+  };
+  const submit = () => book(fields, { sectionId: "visit" });
+  const result = await submit();
+  const sent = mail.sent.length;
+  expect(await submit()).toEqual(result);
+  expect(mail.sent).toHaveLength(sent);
+  const other = { ...fields, submissionId: crypto.randomUUID(), email: "other@example.com" };
+  expect((await book(other, { sectionId: "visit" })).status).toBe("requested");
+});
+
+it("holds places for pending visits and releases them on decline, move and cancellation", async () => {
+  const staff = keyPrincipal(ids.workspace, ["bookings"]);
+  const request = (email: string, startsAt = "2030-01-07T09:00:00.000Z") =>
+    book(
+      { ...visit, serviceId: ids.manual, windowMinutes: "120", email, startsAt },
+      { sectionId: "visit" },
+    );
+  await request("one@example.com");
+  await request("two@example.com");
+  await request("three@example.com", "2030-01-07T11:00:00.000Z");
+  const { items } = await listBookings(deps, staff, ref.siteId, {});
+  const [first, second, later] = items;
+  if (!first || !second || !later) throw new Error("Missing requests");
+  const move = () => updateBooking(deps, staff, ref.siteId, later.id, { startsAt: first.startsAt });
+  expect(await outcomeOf(request("extra@example.com"))).toBe("slot_taken");
+  await updateBooking(deps, staff, ref.siteId, first.id, { status: "confirmed" });
+  expect(await outcomeOf(move())).toBe("slot_taken");
+  await updateBooking(deps, staff, ref.siteId, second.id, { status: "declined" });
+  await move();
+  await updateBooking(deps, staff, ref.siteId, first.id, { status: "cancelled" });
+  expect((await request("extra@example.com")).status).toBe("requested");
+});
+
+it.each([
+  { field: "address", value: " ", reason: "required" },
+  { field: "address", value: "x".repeat(301), reason: "too_long" },
+  { field: "comment", value: "", reason: "required" },
+])("refuses a visit with $field: $reason", async ({ field, value, reason }) => {
+  await expect(book({ ...visit, [field]: value }, { sectionId: "visit" })).rejects.toMatchObject({
+    code: "invalid_submission",
+    details: { issues: [{ field, reason }] },
+  });
+});
+
+it("ignores hidden visit details and confirms an appointment with a single start time", async () => {
+  const quick = await book(visit);
+  expect(quick).toMatchObject({ status: "confirmed", arrivalWindow: false });
+  const [row] = await db.select().from(bookings).where(eq(bookings.siteId, ref.siteId));
+  expect(row).toMatchObject({ address: null, comment: null });
   const customerMail = mail.sent.find((m) => m.to === "kari@example.com");
+  expect(customerMail?.text).toContain("10:00");
+  expect(customerMail?.text).not.toContain("10:30");
   expect(customerMail?.text).toMatch(
     /http:\/\/salong\.sites\.test\/#booking=[0-9a-f-]{36}\.[\w-]{43}/,
   );
-  expect(mail.sent.map((m) => m.to)).toEqual(
-    expect.arrayContaining(["kari@example.com", "anna@example.com"]),
+});
+
+it("keeps visit details private and sends the requested arrival window for approval", async () => {
+  const result = await book(
+    { ...visit, serviceId: ids.manual, windowMinutes: "120", startsAt: "2030-01-07T08:00:00.000Z" },
+    { sectionId: "visit" },
   );
+  expect(result).toMatchObject({
+    status: "requested",
+    arrivalWindow: true,
+    endsAt: "2030-01-07T10:00:00.000Z",
+  });
+  const [row] = await db.select().from(bookings).where(eq(bookings.siteId, ref.siteId));
+  if (!row) throw new Error("No booking");
+  expect(row).toMatchObject(visit);
+  const token = bookingLinkToken(deps.bookings.linkSecret, row.id);
+  const managed = await manageBooking(deps, { siteId: ref.siteId, token });
+  expect(managed).toMatchObject(result);
+  expect(mail.sent.map((m) => m.to)).toEqual(
+    expect.arrayContaining(["kari@example.com", "anna@example.com", "office@example.com"]),
+  );
+  for (const message of mail.sent) {
+    expect(message.text).toContain("09:00–11:00");
+    expect(message.html).toContain("09:00–11:00");
+  }
+  const exposed = JSON.stringify([result, managed, mail.sent]);
+  for (const value of Object.values(visit)) expect(exposed).not.toContain(value);
 });
 
 it("lets a link cancel only its own site's booking, and only until the cancellation notice", async () => {
@@ -198,5 +306,8 @@ it("lets a link cancel only its own site's booking, and only until the cancellat
 
 it("offers only services some active employee does", async () => {
   const info = await publicBookingInfo(deps, ref);
-  expect(info.open && info.services.map((s) => s.name)).toEqual(["Klipp", "Farge"]);
+  expect(info.open && info.services).toMatchObject([
+    { id: ids.quick, arrivalWindow: false, confirmation: "automatic" },
+    { id: ids.manual, arrivalWindow: true, confirmation: "manual" },
+  ]);
 });

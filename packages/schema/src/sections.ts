@@ -19,7 +19,7 @@ const heading = f.text({ label: "Heading", maxLength: 120 });
 const intro = f.text({ label: "Introduction", multiline: true, maxLength: 600 });
 const action = (label: string, help?: string) => f.link({ label, help });
 
-/** Whether a contact form shows an input, and whether visitors must fill it in. */
+/** Whether a form shows an input, and whether visitors must fill it in. */
 const formInput = <const D extends "required" | "optional" | "hidden">(
   label: string,
   fallback: D,
@@ -421,7 +421,7 @@ export const sectionTypes = {
   booking: defineSectionType({
     label: "Booking",
     description:
-      "Lets visitors book a time: they choose a service, an employee or anyone free, a day and a free time, and get an e-mail with a link to see or cancel the booking. Services, employees and hours are set up in the Studio's booking setup; until booking is switched on there, the section shows the business's phone and e-mail.",
+      "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. Until booking is switched on there, the section shows the business's phone and e-mail.",
     variants: [
       { id: "split", label: "Split", description: "The introduction beside the booking." },
       { id: "centered", label: "Centered", description: "Everything centred in one column." },
@@ -430,7 +430,10 @@ export const sectionTypes = {
       heading,
       intro,
       phoneInput: formInput("Phone field", "required"),
+      addressInput: formInput("Visit address field", "hidden"),
       commentInput: formInput("Comment field", "optional"),
+      commentLabel: f.text({ label: "Comment field label", maxLength: 120 }),
+      commentPrompt: f.text({ label: "Prompt above the comment box", maxLength: 300 }),
       consentText: f.text({
         label: "Consent text",
         multiline: true,
