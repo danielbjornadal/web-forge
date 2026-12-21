@@ -19,7 +19,7 @@ import {
   type Site,
   type SQL,
 } from "@forge/db";
-import type { SiteSettings } from "@forge/schema";
+import type { OpeningHours, SiteSettings } from "@forge/schema";
 import { addDays, daysBetween, osloInstant } from "@forge/schema";
 import { z } from "zod";
 import { authorizeSite } from "../../auth/authorize";
@@ -196,7 +196,11 @@ export async function employeesFor(
     .then((rows) => rows.map((r) => r.employee));
 }
 
-/** The free times of the service with the employees, from `from` to `to` (ISO dates). */
+/**
+ * The free times of the service with the employees, from `from` to `to` (ISO dates).
+ * `except` leaves out a booking being moved; `openingHours` replaces the published ones,
+ * for a draft preview.
+ */
 export async function slotsFor(
   db: DbOrTx,
   site: Site,
@@ -206,9 +210,13 @@ export async function slotsFor(
   range: { from: string; to: string },
   rules: SlotRules,
   now: Date,
-  except?: string,
+  options: { except?: string | undefined; openingHours?: OpeningHours | null } = {},
 ): Promise<DaySlots[]> {
-  const openingHours = await publishedOpeningHours(db, site);
+  const { except } = options;
+  const openingHours =
+    options.openingHours !== undefined
+      ? options.openingHours
+      : await publishedOpeningHours(db, site);
   const busy = await busyTimes(
     db,
     site.id,
@@ -284,7 +292,7 @@ export async function bookingSlots(
     { from: q.from, to: q.to },
     staffRules(settings),
     deps.clock.now(),
-    q.except,
+    { except: q.except },
   );
   return { days };
 }

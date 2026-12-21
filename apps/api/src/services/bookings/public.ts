@@ -17,6 +17,7 @@ import {
   emailAddressSchema,
   findBookingSection,
   hasControlCharacter,
+  type OpeningHours,
   osloDateOf,
   pagePathSchema,
   type SiteDocument,
@@ -205,6 +206,7 @@ async function freeSlots(
   site: Site,
   settings: BookingSettingsView,
   q: { serviceId: string; employeeId?: string | undefined; from: string; to: string },
+  openingHours?: OpeningHours | null,
 ): Promise<{ days: DaySlots[] }> {
   const service = await findService(deps.db, site.id, q.serviceId, true);
   const employees = await employeesFor(deps.db, site.id, service.id, q.employeeId);
@@ -217,6 +219,7 @@ async function freeSlots(
     { from: q.from, to: q.to },
     websiteRules(settings),
     deps.clock.now(),
+    openingHours === undefined ? {} : { openingHours },
   );
   return { days };
 }
@@ -260,14 +263,14 @@ export async function draftBookingInfo(
   return offer(deps.db, site, settings);
 }
 
-/** The free times of a draft's booking sections, as visitors will see them. */
+/** The free times of a draft's booking sections, with the draft's opening hours. */
 export async function draftSlots(
   deps: Pick<ServiceDeps, "db" | "clock">,
   input: DraftSlotsInput,
 ): Promise<{ days: DaySlots[] }> {
   const q = draftSlotsInputSchema.parse(input);
   const { site, settings } = await draftSite(deps.db, q.siteId);
-  return freeSlots(deps, site, settings, q);
+  return freeSlots(deps, site, settings, q, site.settings.business?.openingHours ?? null);
 }
 
 export const publicBookingInputSchema = sectionRefSchema.extend({

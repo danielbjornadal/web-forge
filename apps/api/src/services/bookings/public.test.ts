@@ -125,7 +125,7 @@ beforeEach(async () => {
   await db.delete(customers);
   await db
     .update(bookingSettings)
-    .set({ enabled: true })
+    .set({ enabled: true, hours: weekdays })
     .where(eq(bookingSettings.siteId, ref.siteId));
   mail.sent.length = 0;
 });
@@ -317,11 +317,22 @@ it("offers only services some active employee does", async () => {
 it("shows a draft what visitors will be offered while booking is switched off", async () => {
   await db
     .update(bookingSettings)
-    .set({ enabled: false })
+    .set({ enabled: false, hours: null })
     .where(eq(bookingSettings.siteId, ref.siteId));
+  const day = "2030-01-13";
+  const [site] = await db.select().from(sites).where(eq(sites.id, ref.siteId));
+  const settings = site?.settings;
+  if (!settings) throw new Error("The test site is missing");
+  const openingHours: OpeningHours = {
+    weekly: {},
+    exceptions: [{ date: day, intervals: [{ opens: "09:00", closes: "11:00" }] }],
+  };
+  await db
+    .update(sites)
+    .set({ settings: { ...settings, business: { ...settings.business, openingHours } } })
+    .where(eq(sites.id, ref.siteId));
   expect(await publicBookingInfo(deps, ref)).toEqual({ open: false });
   expect((await draftBookingInfo(deps, ref)).open).toBe(true);
-  const day = "2030-01-07";
   const { days } = await draftSlots(deps, {
     siteId: ref.siteId,
     serviceId: ids.quick,
