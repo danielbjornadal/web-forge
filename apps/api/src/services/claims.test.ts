@@ -172,7 +172,11 @@ it.each<RedeemRow>([
   const members = await db.select().from(siteMembers).where(eq(siteMembers.siteId, siteId));
   const { hostLabel } = await getSite(deps, principal, siteId);
   if (outcome === "redeemed") {
-    expect(site).toMatchObject({ status: "claimed", claimedAt: expect.any(Date) });
+    expect(site).toMatchObject({
+      status: "claimed",
+      claimedAt: expect.any(Date),
+      liveAt: expect.any(Date),
+    });
     expect(hostLabel).toBe(site?.slug);
     expect(members.map((m) => m.roles[0])).toEqual(["owner"]);
     const links = await listClaimLinks(deps, principal, siteId);

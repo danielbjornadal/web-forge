@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SiteDocument } from "@forge/schema";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createDb } from "./client";
 import { migrationsFolder } from "./migrate";
@@ -102,4 +102,45 @@ it("turns zone domains into custom ones and drops the certificate records", asyn
     { hostname: "www.a.no", kind: "custom", verification: { records: [routing], token: "t" } },
     { hostname: "zone.a.no", kind: "custom", verification: { records: [] } },
   ]);
+});
+
+it("makes the claimed sites live since they were claimed, archived ones included", async () => {
+  const [workspace] = await db
+    .insert(workspaces)
+    .values({ slug: "live-sites", name: "Live sites" })
+    .returning({ id: workspaces.id });
+  if (!workspace) throw new Error("No workspace");
+  const claimedAt = new Date("2026-12-01T10:00:00Z");
+  await db.insert(sites).values(
+    (
+      [
+        ["live-claimed", "claimed", claimedAt],
+        ["live-archived", "archived", claimedAt],
+        ["live-archived-draft", "archived", null],
+        ["live-draft", "draft", null],
+      ] as const
+    ).map(([slug, status, claimed]) => ({
+      workspaceId: workspace.id,
+      slug,
+      name: slug,
+      settings: {} as SiteDocument["site"],
+      previewToken: slug,
+      status,
+      claimedAt: claimed,
+    })),
+  );
+
+  const [, backfill] = statements("0021_live_sites.sql");
+  await db.execute(sql.raw(backfill ?? ""));
+
+  const rows = await db
+    .select({ slug: sites.slug, liveAt: sites.liveAt })
+    .from(sites)
+    .where(eq(sites.workspaceId, workspace.id));
+  expect(Object.fromEntries(rows.map((row) => [row.slug, row.liveAt]))).toEqual({
+    "live-claimed": claimedAt,
+    "live-archived": claimedAt,
+    "live-archived-draft": null,
+    "live-draft": null,
+  });
 });

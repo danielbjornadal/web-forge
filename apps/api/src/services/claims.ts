@@ -223,7 +223,8 @@ export async function getClaim(
 
 /**
  * Makes the signed-in person an owner of the link's site and uses the link up. A draft
- * site becomes claimed; the site's other unused links stop working.
+ * site becomes claimed, and live unless it is already; the site's other unused links stop
+ * working.
  */
 export async function redeemClaim(
   deps: Pick<ServiceDeps, "db" | "clock">,
@@ -246,7 +247,7 @@ export async function redeemClaim(
     const previousRoles = await grantMembership(tx, site.id, person.userId, ["owner"]);
     const claimed = await tx
       .update(sites)
-      .set({ status: "claimed", claimedAt: now })
+      .set({ status: "claimed", claimedAt: now, liveAt: site.liveAt ?? now })
       .where(and(eq(sites.id, site.id), eq(sites.status, "draft")))
       .returning({ id: sites.id });
     const revoked = await revokeUnused(tx, site.id, now);

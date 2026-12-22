@@ -1,0 +1,2 @@
+ALTER TABLE "sites" ADD COLUMN "live_at" timestamp with time zone;--> statement-breakpoint
+UPDATE "sites" SET "live_at" = coalesce("claimed_at", now()) WHERE "status" = 'claimed' OR "claimed_at" IS NOT NULL;

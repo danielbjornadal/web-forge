@@ -134,6 +134,11 @@ export const sites = pgTable(
     /** Random token in the hostname of an unclaimed site, `<slug>-<preview token>`. */
     previewToken: text("preview_token").notNull(),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    /**
+     * Since when the site is live: open to search engines on its own domain, sending its e-mail
+     * and taking bookings. Null keeps it private. An archived site keeps the value.
+     */
+    liveAt: timestamp("live_at", { withTimezone: true }),
     /** One of the site's own snapshots. */
     publishedSnapshotId: uuid("published_snapshot_id"),
     /** Incremented on every draft change; writers send the revision they read (optimistic locking). */
