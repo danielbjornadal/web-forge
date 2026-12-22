@@ -102,24 +102,25 @@ it.each<[string, Pick<Site, "status" | "liveAt">, { live: boolean; served: boole
   const { hostLabel, liveAt } = await getSite(deps, principal, siteId);
   expect({ onSlug: hostLabel === "salong", live: liveAt !== null }).toEqual({ onSlug: live, live });
 
-  const info = publicBookingInfo(deps, { siteId, snapshotId, sectionId: "booking" });
-  const submitted = receiveSubmission(
-    { ...deps, forms: { ipSalt, rateLimits: { perIp: 5, perSite: 5 } }, captcha: null },
-    {
-      siteId,
-      snapshotId,
-      sectionId: "contact",
-      pagePath: "/",
-      fields: { name: "Kari", email: "kari@example.no", message: "Hei" },
-    },
-  );
+  const info = () => publicBookingInfo(deps, { siteId, snapshotId, sectionId: "booking" });
+  const submit = () =>
+    receiveSubmission(
+      { ...deps, forms: { ipSalt, rateLimits: { perIp: 5, perSite: 5 } }, captcha: null },
+      {
+        siteId,
+        snapshotId,
+        sectionId: "contact",
+        pagePath: "/",
+        fields: { name: "Kari", email: "kari@example.no", message: "Hei" },
+      },
+    );
   if (!served) {
-    expect(await outcomeOf(info)).toMatch(/^booking_not_found/);
-    expect(await outcomeOf(submitted)).toMatch(/^form_not_found/);
+    expect(await outcomeOf(info())).toMatch(/^booking_not_found/);
+    expect(await outcomeOf(submit())).toMatch(/^form_not_found/);
     return;
   }
-  expect((await info).open).toBe(live);
-  expect((await submitted).mailStatus).toBe(live ? "sent" : "skipped");
+  expect((await info()).open).toBe(live);
+  expect((await submit()).mailStatus).toBe(live ? "sent" : "skipped");
   expect(mail.sent).toHaveLength(live ? 1 : 0);
 });
 
