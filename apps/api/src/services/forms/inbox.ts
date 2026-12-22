@@ -25,7 +25,7 @@ import type { SubmissionData } from "./message";
 
 export type SubmissionStatus = (typeof submissionStatuses)[number];
 
-const mailSkippedReasons = ["site_unclaimed", "no_recipient"] as const;
+const mailSkippedReasons = ["site_not_live", "no_recipient"] as const;
 type MailSkippedReason = (typeof mailSkippedReasons)[number];
 
 const isMailSkippedReason = (value: string | null): value is MailSkippedReason =>

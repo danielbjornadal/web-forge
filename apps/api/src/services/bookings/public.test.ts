@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
+  claimSite,
   keyPrincipal,
   seedSite,
   seedWorkspace,
@@ -93,7 +94,7 @@ beforeAll(async () => {
       },
     })
     .where(eq(pages.id, homeId));
-  await db.update(sites).set({ status: "claimed", claimedAt: now }).where(eq(sites.id, siteId));
+  await claimSite(db, siteId);
   const owner = keyPrincipal(ids.workspace, allScopes);
   const snapshot = await publishSite(testServices(db), owner, siteId);
   Object.assign(ref, { siteId, snapshotId: snapshot.id });

@@ -4,6 +4,7 @@ import {
   count,
   customers,
   eq,
+  isLive,
   type Site,
   type SQL,
   sites,
@@ -46,7 +47,7 @@ import type { DaySlots } from "./slots";
 /**
  * Booking on a published site, as the renderer forwards it from the booking section:
  * what the section offers, its free times, booking, and seeing or cancelling a booking
- * with the link from its e-mail. A site takes bookings once it is claimed and booking is
+ * with the link from its e-mail. A site takes bookings once it is live and booking is
  * switched on; the section must be in its published snapshot.
  */
 
@@ -104,7 +105,7 @@ async function section(db: ServiceDeps["db"], ref: SectionRef): Promise<OpenSect
     props: found.props,
     pagePath: found.page.path,
     settings,
-    open: row.site.status === "claimed" && settings.enabled,
+    open: isLive(row.site) && settings.enabled,
   };
 }
 
@@ -244,7 +245,7 @@ export type DraftSlotsInput = z.input<typeof draftSlotsInputSchema>;
 
 /**
  * The site of a draft preview, whose booking sections show what visitors will be offered
- * before the site is claimed and booking is switched on. The renderer has checked the
+ * before the site is live and booking is switched on. The renderer has checked the
  * preview token and that the draft holds the section; a draft never books.
  */
 async function draftSite(db: ServiceDeps["db"], siteId: string) {

@@ -3,12 +3,17 @@ import type { RendererSite } from "@forge/db/renderer";
 import { expect, it } from "vitest";
 import { createDbHostResolver, type HostQueries } from "./db";
 
-const site = (id: string, status: RendererSite["status"] = "claimed"): RendererSite => ({
+const site = (
+  id: string,
+  status: RendererSite["status"] = "claimed",
+  live = status === "claimed",
+): RendererSite => ({
   id,
   slug: id,
   status,
   previewToken: "k7m2xq4d",
   publishedSnapshotId: null,
+  liveAt: live ? new Date("2026-12-01T10:00:00Z") : null,
 });
 
 it.each<[string, string | null]>([
@@ -38,9 +43,12 @@ it.each<[string, string | null]>([
 });
 
 const bySlug = new Map(
-  [site("nilsen-elektro", "draft"), site("husfred", "claimed"), site("stengt", "archived")].map(
-    (s) => [s.slug, s],
-  ),
+  [
+    site("nilsen-elektro", "draft"),
+    site("husfred", "claimed"),
+    site("nisse", "draft", true),
+    site("stengt", "archived", true),
+  ].map((s) => [s.slug, s]),
 );
 
 it.each<[string, string, string | null]>([
@@ -49,6 +57,7 @@ it.each<[string, string, string | null]>([
   ["an unclaimed site by its slug alone", "nilsen-elektro", null],
   ["a claimed site with its token", "husfred-k7m2xq4d", "husfred:preview-token"],
   ["a claimed site by its slug", "husfred", "husfred:slug"],
+  ["a live site nobody has claimed by its slug", "nisse", "nisse:slug"],
   ["an archived site by its slug", "stengt", null],
   ["an unknown slug", "ukjent-k7m2xq4d", null],
 ])("%s (%s) resolves to %s", async (_name, label, expected) => {

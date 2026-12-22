@@ -19,12 +19,12 @@ function base32(bytes: Uint8Array): string {
   return out;
 }
 
-/** A 40-bit random token for the hostname of a site nobody has claimed: 8 lowercase characters. */
+/** A 40-bit random token for the hostname of a site that is not live: 8 lowercase characters. */
 export function newPreviewToken(): string {
   return base32(randomBytes(5));
 }
 
-/** The first label of the hostname a site nobody has claimed answers on: `<slug>-<preview token>`. */
+/** The first label of the hostname a site that is not live answers on: `<slug>-<preview token>`. */
 export function previewHostLabel(site: { slug: string; previewToken: string }): string {
   return `${site.slug}-${site.previewToken}`;
 }

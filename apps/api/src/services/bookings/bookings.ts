@@ -15,6 +15,7 @@ import {
   eq,
   gte,
   inArray,
+  isLive,
   lt,
   type Site,
   type SQL,
@@ -612,7 +613,7 @@ export type BookingMailKinds = {
 
 /**
  * Sends the customer, the employee and the business their e-mail about the booking, when
- * the site is claimed and they have an address. An employee is not told about their own
+ * the site is live and they have an address. An employee is not told about their own
  * change. A failed e-mail is logged with the booking's id and does not undo the change.
  */
 export async function sendBookingMails(
@@ -622,7 +623,7 @@ export async function sendBookingMails(
   customer: Customer,
   kinds: BookingMailKinds,
 ): Promise<void> {
-  if (site.status !== "claimed") return;
+  if (!isLive(site)) return;
   const facts = await mailFacts(deps, site, booking, customer);
   const messages = [];
   if (kinds.customer && customer.email)

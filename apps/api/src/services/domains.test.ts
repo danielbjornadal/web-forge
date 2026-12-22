@@ -4,6 +4,7 @@ import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   apiTestDatabaseUrl,
+  claimSite,
   keyPrincipal,
   seedSite,
   seedWorkspace,
@@ -72,7 +73,7 @@ async function seedPerson(): Promise<string> {
 /** A site with an owner and an editor, claimed unless `claimed` is false. */
 async function seedClaimedSite(claimed = true) {
   const { siteId } = await seedSite(db, workspaceId, `domains-${++siteCount}`);
-  if (claimed) await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, siteId));
+  if (claimed) await claimSite(db, siteId);
   const ownerId = await seedPerson();
   const editorId = await seedPerson();
   await db.insert(siteMembers).values([

@@ -47,7 +47,7 @@ export function newSectionId(): string {
 }
 
 /**
- * Slugs no site may have: a claimed site answers on `<slug>.<sites domain>`, so these
+ * Slugs no site may have: a live site answers on `<slug>.<sites domain>`, so these
  * names of common services stay free for the domain's own hostnames.
  */
 export const builtInReservedSlugs: readonly string[] = [

@@ -259,6 +259,15 @@ export async function seedSite(
   return { siteId: site.id, homeId: home.id };
 }
 
+/** Claims the site, which makes it live. */
+export async function claimSite(db: Database, siteId: string): Promise<void> {
+  const now = new Date();
+  await db
+    .update(sites)
+    .set({ status: "claimed", claimedAt: now, liveAt: now })
+    .where(eq(sites.id, siteId));
+}
+
 export function keyPrincipal(
   workspaceId: string,
   scopes: Scope[],

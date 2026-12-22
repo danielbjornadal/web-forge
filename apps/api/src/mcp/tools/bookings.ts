@@ -57,7 +57,7 @@ export function registerBookingTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Change the booking rules",
       description:
-        "Changes the fields sent: enabled (visitors book once the site is claimed and this is on), slotIntervalMinutes, minNoticeMinutes, horizonDays, cancelNoticeHours, reminderHours (0: none), notifyEmail and hours (opening hours as in the business details; null uses the published opening hours). Needs sites:write.",
+        "Changes the fields sent: enabled (visitors book once the site is live and this is on), slotIntervalMinutes, minNoticeMinutes, horizonDays, cancelNoticeHours, reminderHours (0: none), notifyEmail and hours (opening hours as in the business details; null uses the published opening hours). Needs sites:write.",
       input: updateBookingSettingsInputSchema.extend({ siteId }),
       output: z.looseObject({ settings: z.looseObject({}) }),
       annotations: annotations.update,

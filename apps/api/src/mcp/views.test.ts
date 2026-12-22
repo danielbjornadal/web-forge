@@ -66,6 +66,7 @@ const domain = (values: Partial<DomainView>): DomainView => ({
   ],
   ownershipVerified: false,
   createdAt: "2026-12-09T07:00:00Z",
+  siteLive: true,
   ...values,
 });
 
@@ -73,6 +74,7 @@ it.each<[Partial<DomainView>, DomainNextAction, boolean]>([
   [{}, "create_dns_records", true],
   [{ status: "active", ownershipVerified: true }, "make_primary", true],
   [{ status: "active", isPrimary: true }, "none", true],
+  [{ status: "active", isPrimary: true, siteLive: false }, "go_live", true],
   [{ kind: "external", status: "active", records: [] }, "make_primary", false],
   [{ status: "failed", failureReason: "ownership_not_verified" }, "add_again", false],
   [{ status: "failed", failureReason: "site_archived" }, "none", false],

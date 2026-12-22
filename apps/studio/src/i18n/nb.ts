@@ -107,6 +107,8 @@ export const nb: Messages = {
     lastPublished: (when: string) => `Sist publisert ${when}`,
     neverPublished: "Ikke publisert ennå",
     status: { draft: "Ikke tatt over", claimed: "Aktivt", archived: "Arkivert" },
+    live: "Live",
+    private: "Privat",
     search: "Søk etter navn eller adresse",
     filter: "Status",
     all: "Alle",
@@ -608,7 +610,7 @@ export const nb: Messages = {
     claim: {
       title: "Overlever nettstedet",
       intro:
-        "Ingen har tatt over dette nettstedet ennå. Den som åpner en eierlenke blir eier, og nettstedet begynner å sende meldinger og bestillinger på e-post.",
+        "Ingen har tatt over dette nettstedet ennå. Den som åpner en eierlenke blir eier, og nettstedet går live.",
       create: "Lag eierlenke",
       replace: "Lag en ny eierlenke",
       active: (email: string | null, when: string) =>
@@ -674,7 +676,16 @@ export const nb: Messages = {
     intro: "Legg nettstedet på bedriftens egen adresse, for eksempel www.bakeri.no.",
     siteAddress: "Nettstedets adresse",
     siteAddressHelp:
-      "Nettstedet kan alltid nås her. Når det er overtatt og har et hoveddomene, sendes besøkende her videre til det domenet.",
+      "Nettstedet kan alltid nås her. Når det er live og har et hoveddomene, sendes besøkende her videre til det domenet.",
+    live: "Live",
+    liveHelp: "Åpent for søkemotorer, sender e-post og tar imot bestillinger.",
+    goPrivateTitle: "Gjøre nettstedet privat?",
+    goPrivateText:
+      "Søkemotorer blir bedt om å holde seg unna, og nettstedet slutter å sende e-post og ta imot bestillinger. Adressen endres til en privat en.",
+    goPrivate: "Gjør privat",
+    wentLive: "Nettstedet er live.",
+    wentPrivate: "Nettstedet er privat.",
+    notLive: "Skjult for søkemotorer, fordi nettstedet ikke er live.",
     add: "Legg til domene",
     hostname: "Domene",
     hostnameHelp: "Bruk www-adressen, for eksempel www.bakeri.no.",
@@ -751,8 +762,8 @@ export const nb: Messages = {
     mailFailed: "E-posten om denne meldingen kunne ikke sendes til deg. Les den her.",
     mailSkipped:
       "Det ble ikke sendt e-post om denne meldingen: kontaktskjemaet har ingen adresse å sende til. Legg inn en i kontaktseksjonen eller i firmaopplysningene.",
-    mailBeforeClaim:
-      "Det ble ikke sendt e-post om denne meldingen: den kom før du tok over nettstedet. Les den her.",
+    mailNotLive:
+      "Det ble ikke sendt e-post om denne meldingen: nettstedet var ikke live da den kom. Les den her.",
     reply: "Svar på e-post",
     markRead: "Merk som lest",
     markUnread: "Merk som ulest",
@@ -897,7 +908,7 @@ export const nb: Messages = {
     intro: "Hva kundene kan bestille, hvem som utfører det og når.",
     onWebsite: "Bestilling på nettsiden",
     onWebsiteHelp: "Besøkende bestiller på sider med en bestillingsseksjon.",
-    notClaimed: "Besøkende kan bestille når nettstedet er tatt over.",
+    notLive: "Besøkende kan bestille når nettstedet er live.",
     interval: "Minutter mellom starttider",
     minNotice: "Minutters varsel",
     horizon: "Dager fram i tid",

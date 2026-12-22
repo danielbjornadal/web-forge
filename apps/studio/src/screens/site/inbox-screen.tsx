@@ -71,8 +71,8 @@ function MessageDetails({
       {submission.mailStatus === "failed" && <Notice tone="warn">{t.inbox.mailFailed}</Notice>}
       {submission.mailStatus === "skipped" && (
         <Notice tone="warn">
-          {submission.mailSkippedReason === "site_unclaimed"
-            ? t.inbox.mailBeforeClaim
+          {submission.mailSkippedReason === "site_not_live"
+            ? t.inbox.mailNotLive
             : t.inbox.mailSkipped}
         </Notice>
       )}

@@ -1,5 +1,16 @@
 import { createHmac } from "node:crypto";
-import { and, count, eq, formSubmissions, gt, type SQL, sites, snapshots, sql } from "@forge/db";
+import {
+  and,
+  count,
+  eq,
+  formSubmissions,
+  gt,
+  isLive,
+  type SQL,
+  sites,
+  snapshots,
+  sql,
+} from "@forge/db";
 import {
   type ContactFormProps,
   contactFormFields,
@@ -121,10 +132,10 @@ export function hashIp(ip: string | undefined, salt: string): string {
 
 /**
  * Stores a contact form submission the renderer received on a published site and e-mails
- * it to the site once its owner has claimed it. The form comes from the site's published
+ * it to the business when the site is live. The form comes from the site's published
  * snapshot, which `snapshotId` must name: only its inputs are kept. Refuses with
  * `form_not_found` (404), `invalid_submission` (422), `captcha_failed` (400) and
- * `rate_limited` (429). A submission that is not e-mailed, because the site is unclaimed,
+ * `rate_limited` (429). A submission that is not e-mailed, because the site is not live,
  * has no recipient or the e-mail fails, is kept with the reason on it.
  */
 export async function receiveSubmission(
@@ -166,7 +177,7 @@ export async function receiveSubmission(
   const now = deps.clock.now();
   const ipHash = hashIp(input.ip, deps.forms.ipSalt);
   const { perIp, perSite } = deps.forms.rateLimits;
-  const { id, claimed } = await deps.db.transaction(async (tx) => {
+  const { id, live } = await deps.db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`form_submissions:${input.siteId}`}, 0))`,
     );
@@ -200,22 +211,22 @@ export async function receiveSubmission(
       })
       .returning({ id: formSubmissions.id });
     if (!inserted) throw new Error("Insert returned no row");
-    // A claim that commits after this read came after the message, which then waits in the inbox.
+    // A site that goes live after this read did so after the message, which then waits in the inbox.
     const [site] = await tx
-      .select({ status: sites.status })
+      .select({ status: sites.status, liveAt: sites.liveAt })
       .from(sites)
       .where(eq(sites.id, input.siteId))
       .for("share");
-    return { id: inserted.id, claimed: site?.status === "claimed" };
+    return { id: inserted.id, live: site !== undefined && isLive(site) };
   });
 
   const logger = deps.logger.child({ submissionId: id, siteId: input.siteId });
   const to = form.props.recipient || row.document.site.business?.email;
   let mailStatus: "sent" | "failed" | "skipped";
   let mailError: string | null = null;
-  if (!claimed) {
+  if (!live) {
     mailStatus = "skipped";
-    mailError = "site_unclaimed";
+    mailError = "site_not_live";
   } else if (!to) {
     mailStatus = "skipped";
     mailError = "no_recipient";

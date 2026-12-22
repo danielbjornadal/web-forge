@@ -3,20 +3,21 @@ import { and, eq } from "drizzle-orm";
 import type { Database } from "./client";
 import { type Domain, domains, sites, snapshots } from "./schema";
 
+export { isLive } from "./live";
 export { previewHostLabel } from "./tokens";
 
 /**
  * Every query the renderer runs. The renderer's database role is granted
  * SELECT on exactly these tables and columns, and nothing else:
  *
- * - `sites`: id, slug, status, preview_token, published_snapshot_id
+ * - `sites`: id, slug, status, preview_token, published_snapshot_id, live_at
  * - `domains`: site_id, hostname, kind, status, is_primary
  * - `snapshots`: id, site_id, document
  *
  * A new query here must stay within that list, or the grant must grow with it.
  */
 export const rendererGrants = {
-  sites: ["id", "slug", "status", "preview_token", "published_snapshot_id"],
+  sites: ["id", "slug", "status", "preview_token", "published_snapshot_id", "live_at"],
   domains: ["site_id", "hostname", "kind", "status", "is_primary"],
   snapshots: ["id", "site_id", "document"],
 } as const;
@@ -27,6 +28,7 @@ const siteColumns = {
   status: sites.status,
   previewToken: sites.previewToken,
   publishedSnapshotId: sites.publishedSnapshotId,
+  liveAt: sites.liveAt,
 };
 
 export type RendererSite = {
@@ -35,6 +37,7 @@ export type RendererSite = {
   status: "draft" | "claimed" | "archived";
   previewToken: string;
   publishedSnapshotId: string | null;
+  liveAt: Date | null;
 };
 
 /** The site an active domain points to, with the domain's kind. */

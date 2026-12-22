@@ -54,7 +54,7 @@ export type BookingSettings = {
 };
 
 export type SiteAddressSettings = {
-  /** The sites domain, the host of `SITES_BASE_URL`: a claimed site answers on `<slug>.<domain>`. */
+  /** The sites domain, the host of `SITES_BASE_URL`: a live site answers on `<slug>.<domain>`. */
   domain: string;
   /** A site's address on the sites domain, `{hostLabel}` filled in from the site: `https://{hostLabel}.<domain>`. */
   urlTemplate: string;

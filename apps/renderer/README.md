@@ -22,27 +22,27 @@ The seeded demo site then answers on <http://demo.localhost:3200>. Browsers reso
 For a request on any host other than `PREVIEW_HOST`, the renderer finds the site in this order:
 
 1. An active row in `domains` with the hostname (custom domains, names of the sites domain a platform admin gave a site, and preview hostnames the API created). A domain at `<label>.<SITES_DOMAIN>` wins over a site whose slug is the label.
-2. `<slug>-<preview token>.<SITES_DOMAIN>`, such as `nilsen-elektro-k7m2xq4d.<SITES_DOMAIN>`: the site with the slug, when the last 8 characters are its preview token. This is the address of a site nobody has claimed yet: the token keeps it from being found by the business's name.
-3. `<slug>.<SITES_DOMAIN>` of a claimed site. With `RENDERER_SLUG_HOSTS=true` every site answers on its slug; that is meant for development and refused at start-up when `NODE_ENV=production`.
+2. `<slug>-<preview token>.<SITES_DOMAIN>`, such as `nilsen-elektro-k7m2xq4d.<SITES_DOMAIN>`: the site with the slug, when the last 8 characters are its preview token. This is the address of a private site, one that is not [live](../../README.md#live-and-private-sites): the token keeps it from being found by the business's name.
+3. `<slug>.<SITES_DOMAIN>` of a live site. With `RENDERER_SLUG_HOSTS=true` every site answers on its slug; that is meant for development and refused at start-up when `NODE_ENV=production`.
 
-An unknown hostname, a slug with another site's or a wrong token, and the bare slug of a site nobody has claimed get the same plain `404` page that tells nothing about any site. An archived site answers `410` on its `<slug>-<preview token>` address and `404` on its slug, and a site without a published snapshot `404`.
+An unknown hostname, a slug with another site's or a wrong token, and the bare slug of a private site get the same plain `404` page that tells nothing about any site. An archived site answers `410` on its `<slug>-<preview token>` address and `404` on its slug, and a site without a published snapshot `404`.
 
-A hostname with an active domain is looked up on every request, so a domain that is removed or moves to another site stops serving the old one at once. For the other hostnames only the site id is cached, for five seconds, and a hostname without a site is remembered as such for as long, so a new domain is served at most five seconds after it becomes active. The site's status and published snapshot are read on every request, so a publish shows on the next request. Documents are cached in memory by snapshot id, since snapshots never change, in a least-recently-used cache of `RENDERER_DOCUMENT_CACHE_MB`.
+A hostname with an active domain is looked up on every request, so a domain that is removed or moves to another site stops serving the old one at once. For the other hostnames only the site id is cached, for five seconds, and a hostname without a site is remembered as such for as long, so a new domain is served at most five seconds after it becomes active, and a slug at most five seconds after its site goes live. The site's status, whether it is live and its published snapshot are read on every request, so a publish, or making the site private, shows on the next request. Documents are cached in memory by snapshot id, since snapshots never change, in a least-recently-used cache of `RENDERER_DOCUMENT_CACHE_MB`.
 
-A site is indexable only when it is claimed and served on a row of `domains`. Every other answer carries `X-Robots-Tag: noindex, nofollow` and `<meta name="robots">`, and its `robots.txt` disallows everything, whatever domains the site has. Canonical and social addresses and the sitemap use the site's primary domain when it has one, and the request's host otherwise; with `NODE_ENV=production` they use `https`, otherwise the request's scheme and port.
+A site is indexable only when it is live and served on a row of `domains`. Every other answer carries `X-Robots-Tag: noindex, nofollow` and `<meta name="robots">`, and its `robots.txt` disallows everything, whatever domains the site has. Canonical and social addresses and the sitemap use the site's primary domain when it has one, and the request's host otherwise; with `NODE_ENV=production` they use `https`, otherwise the request's scheme and port.
 
-### Primary domain and the claimed site's address
+### Primary domain and the live site's address
 
-A site's canonical host is its active primary domain, and for a claimed site without one `<slug>.<SITES_DOMAIN>`. A request on another of its hostnames answers `301` to the same path and query on the canonical host, with `Cache-Control: public, max-age=3600`:
+A site's canonical host is its active primary domain, and for a live site without one `<slug>.<SITES_DOMAIN>`. A request on another of its hostnames answers `301` to the same path and query on the canonical host, with `Cache-Control: public, max-age=3600`:
 
-| Request host                             | Site has a primary domain                                    | Claimed site without a primary domain |
-| ---------------------------------------- | ------------------------------------------------------------ | ------------------------------------- |
-| The primary domain                       | Served                                                       | –                                     |
-| Another active custom domain of the site | `301` to the primary domain                                  | Served                                |
-| `<slug>-<preview token>.<SITES_DOMAIN>`  | `301` once the site is claimed; served with `noindex` before | `301` to `<slug>.<SITES_DOMAIN>`      |
-| `<slug>.<SITES_DOMAIN>`                  | `301` to the primary domain                                  | Served                                |
+| Request host                             | Site has a primary domain                                                             | Live site without a primary domain |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
+| The primary domain                       | Served                                                                                | –                                  |
+| Another active custom domain of the site | `301` to the primary domain                                                           | Served                             |
+| `<slug>-<preview token>.<SITES_DOMAIN>`  | `301` to the primary domain when the site is live; served with `noindex` when private | `301` to `<slug>.<SITES_DOMAIN>`   |
+| `<slug>.<SITES_DOMAIN>`                  | `301` to the primary domain when the site is live; `404` when private                 | Served                             |
 
-Without a primary domain, each active domain serves the site under its own host. An archived site answers `410` on every host but its slug. Which domain is primary is cached for five seconds.
+Without a primary domain, each active domain serves the site under its own host, as the `<slug>-<preview token>` address of a private site does. An archived site answers `410` on every host but its slug. Which domain is primary is cached for five seconds.
 
 ## Routes
 
@@ -124,7 +124,7 @@ A contact section with a form posts to `/_forge/forms/<sectionId>` on the site's
 2. **Body.** `application/x-www-form-urlencoded`, or a JSON object of strings, of at most 32 KB (`413` above, `400` for another type).
 3. **Honeypot.** A value in the hidden `website` input is a bot: the post is answered as sent and dropped.
 4. **Time stamp.** Every form carries `_ts`, `<unix seconds>.<HMAC>` signed with `FORMS_SIGNING_SECRET` for the site and section when the page was rendered. A post 0 to 3 seconds after that is answered as sent and dropped. A time stamp up to 60 seconds in the future, from a replica whose clock runs ahead, is accepted; a missing, forged, more than 24 hours old or further future time stamp answers `400`.
-5. **Forwarding.** The other values go to `POST ${API_INTERNAL_URL}/internal/forms/submissions` with `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`, with the site, snapshot, section and page path, the hostname it was sent to, the visitor's address, the user agent and the Turnstile answer. The API checks the values against the form, applies the rate limits, stores the submission and, once the site is claimed, e-mails it.
+5. **Forwarding.** The other values go to `POST ${API_INTERNAL_URL}/internal/forms/submissions` with `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`, with the site, snapshot, section and page path, the hostname it was sent to, the visitor's address, the user agent and the Turnstile answer. The API checks the values against the form, applies the rate limits, stores the submission and, when the site is live, e-mails it.
 
 **The visitor's address** is the header `CLIENT_IP_HEADER` when the connection comes from an address in `RENDERER_TRUSTED_PROXIES`, the proxies in front of the renderer: `X-Real-IP` by default, which a Traefik with a Cloudflare plugin sets from Cloudflare's `CF-Connecting-IP`, or `CF-Connecting-IP` itself where Cloudflare's header reaches the renderer unchanged. From any other peer the header is ignored and the peer's own address is used, so a visitor cannot pick the address the API rate-limits them by. Set `RENDERER_TRUSTED_PROXIES` to the ranges the proxies connect from, and keep the renderer unreachable except through them.
 
@@ -136,7 +136,7 @@ Logs carry the site and section ids of a dropped or refused post and its reason,
 
 ## Booking
 
-A booking section's page holds a form for the visitor's details, and a text for when the site takes no bookings, shown also without script. On pages with a booking section the renderer loads `booking.<hash>.js`, which says it is finding free times, asks the section's endpoint what it offers and, when the site takes bookings, builds the choice of service, employee, day and free time around the form. The endpoints are on the site's own host, like contact form posts:
+A booking section's page holds a form for the visitor's details, and a text for when the site takes no bookings, shown also without script. On pages with a booking section the renderer loads `booking.<hash>.js`, which says it is finding free times, asks the section's endpoint what it offers and, when the site takes bookings (it is live and booking is on), builds the choice of service, employee, day and free time around the form. The endpoints are on the site's own host, like contact form posts:
 
 | Request                                           | Forwarded to the API under `${API_INTERNAL_URL}/internal/sites/<siteId>/` | Answers                                                                                  |
 | ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -145,7 +145,7 @@ A booking section's page holds a form for the visitor's details, and a text for 
 | `POST /_forge/booking/<sectionId>`                | `POST snapshots/<snapshotId>/bookings/<sectionId>`                        | `{ ok: true, status, startsAt, endsAt, arrivalWindow, serviceName, employeeName }`       |
 | `POST …/manage`, `POST …/cancel` with `{ token }` | `POST bookings/manage`, `POST bookings/cancel`                            | The booking the token names, with `arrivalWindow` and `canCancel`                        |
 
-On `PREVIEW_HOST` the script reads the draft instead: `GET /_preview/<token>/_forge/booking/<sectionId>` and its `/slots` go to `GET draft/bookings` and `GET draft/bookings/slots`, uncached, when the draft holds the section. They answer before the site is claimed and while booking is off, so a preview shows the services, free times and the whole form. Sending the form in a preview only says that nothing was sent, and a `POST` to a booking endpoint on `PREVIEW_HOST` answers `403`.
+On `PREVIEW_HOST` the script reads the draft instead: `GET /_preview/<token>/_forge/booking/<sectionId>` and its `/slots` go to `GET draft/bookings` and `GET draft/bookings/slots`, uncached, when the draft holds the section. They answer whether or not the site is live and booking is on, so a preview shows the services, free times and the whole form. Sending the form in a preview only says that nothing was sent, and a `POST` to a booking endpoint on `PREVIEW_HOST` answers `403`.
 
 Each service gives `arrivalWindow` and `confirmation`. For an appointment the script shows the start time. For an arrival window it shows a range, using `durationMinutes` for the choices and the booking's `endsAt` on the customer's link. Slots list employees with a place left, not their capacity or other bookings. The starts in `full` are arrival windows without a place left, which the script shows as disabled buttons marked as fully booked among the free ones; a booked appointment is only left out. With `confirmation: "manual"` the form sends a request (`requested`), which holds a place pending approval.
 
@@ -202,7 +202,7 @@ The renderer validates its variables at start-up and exits with a list of every 
 | `S3_FORCE_PATH_STYLE`         | `true`                                                                 | `true`, `false`, `1` or `0`                                                                                           |
 | `SITES_DOMAIN`                | `localhost`                                                            | Domain of the `<slug>-<preview token>` and `<slug>` hostnames of sites                                                |
 | `PREVIEW_HOST`                | `preview.localhost`                                                    | Hostname of draft previews                                                                                            |
-| `RENDERER_SLUG_HOSTS`         | `false`                                                                | Serve `<slug>.<SITES_DOMAIN>` of sites nobody has claimed too; development only                                       |
+| `RENDERER_SLUG_HOSTS`         | `false`                                                                | Serve `<slug>.<SITES_DOMAIN>` of private sites too; development only                                                  |
 | `API_INTERNAL_URL`            | `http://localhost:3100`                                                | Address of the content API for draft documents, contact form posts and live data                                      |
 | `STUDIO_ORIGIN`               | `http://localhost:5173`                                                | Origin allowed to frame previews                                                                                      |
 | `RENDERER_DOCUMENT_CACHE_MB`  | `64`                                                                   | Size of the in-memory cache of published documents                                                                    |

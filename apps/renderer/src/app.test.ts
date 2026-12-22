@@ -114,12 +114,18 @@ const bilingualDocument: SiteDocument = {
   },
 };
 
-const site = (id: string, status: RendererSite["status"]): RendererSite => ({
+/** A site that is live when it is claimed, unless `live` says otherwise. */
+const site = (
+  id: string,
+  status: RendererSite["status"],
+  live = status === "claimed",
+): RendererSite => ({
   id,
   slug: id,
   status,
   previewToken: "abcd2345",
   publishedSnapshotId: `${id}-snapshot`,
+  liveAt: live ? new Date("2026-12-01T10:00:00Z") : null,
 });
 
 /** A claimed site per font family, on `font<n>.test`, whose theme sets the family for headings and text. */
@@ -138,7 +144,9 @@ const hostTable: Record<string, ResolvedHost> = {
     site: site("draft", "draft"),
     via: "preview-token",
   },
-  "closed.no": { site: site("archived", "archived"), via: "domain" },
+  "live-draft.no": { site: site("live-draft", "draft", true), via: "domain" },
+  "private.no": { site: site("private", "claimed", false), via: "domain" },
+  "closed.no": { site: site("archived", "archived", true), via: "domain" },
   "www.bakerietnordnes.no": { site: site("with-primary", "claimed"), via: "domain" },
   "bakerietnordnes.no": { site: site("with-primary", "claimed"), via: "domain" },
   "with-primary-abcd2345.sites.test": {
@@ -283,6 +291,20 @@ it.each<[string, string, string, number, Check?]>([
       expect(r.headers.get("x-robots-tag")).toBeNull();
       expect(body).not.toContain("noindex");
     },
+  ],
+  [
+    "a published page of a live site nobody has claimed",
+    "live-draft.no",
+    "/",
+    200,
+    (r) => expect(r.headers.get("x-robots-tag")).toBeNull(),
+  ],
+  [
+    "a published page of a claimed site made private",
+    "private.no",
+    "/",
+    200,
+    (r) => expect(r.headers.get("x-robots-tag")).toContain("noindex"),
   ],
   [
     "the published page of an unclaimed site on its preview hostname",

@@ -6,13 +6,13 @@ import {
   customers,
   eq,
   siteMembers,
-  sites,
   users,
 } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import {
   apiTestDatabaseUrl,
+  claimSite,
   keyPrincipal,
   seedSite,
   seedWorkspace,
@@ -60,7 +60,7 @@ beforeAll(async () => {
   ids.workspace = await seedWorkspace(db, "bookings");
   ids.site = (await seedSite(db, ids.workspace, "salong")).siteId;
   ids.other = (await seedSite(db, ids.workspace, "other")).siteId;
-  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, ids.site));
+  await claimSite(db, ids.site);
   for (const role of ["owner", "editor", "staff"] as const) {
     const email = `${role}@example.com`;
     const [user] = await db
@@ -159,7 +159,7 @@ it.each([
     create: () => createEmployee(deps, people.owner, ids.other, { name: "X" }),
   },
 ])("refuses a site's booking $what beyond $max", async ({ max, create }) => {
-  await db.update(sites).set({ status: "claimed" }).where(eq(sites.id, ids.other));
+  await claimSite(db, ids.other);
   const [owner] = await db.select().from(users).where(eq(users.email, "owner@example.com"));
   await db
     .insert(siteMembers)

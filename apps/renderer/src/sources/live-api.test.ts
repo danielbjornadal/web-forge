@@ -10,6 +10,7 @@ const site: RendererSite = {
   status: "claimed",
   previewToken: "abcd2345",
   publishedSnapshotId: "snapshot-1",
+  liveAt: new Date("2026-12-01T10:00:00Z"),
 };
 const document = {
   dataSources: [

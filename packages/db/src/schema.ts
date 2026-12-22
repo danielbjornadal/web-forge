@@ -131,7 +131,7 @@ export const sites = pgTable(
     name: text("name").notNull(),
     settings: jsonb("settings").$type<SiteSettings>().notNull(),
     status: text("status", { enum: siteStatuses }).notNull().default("draft"),
-    /** Random token in the hostname of an unclaimed site, `<slug>-<preview token>`. */
+    /** Random token in the hostname of a site that is not live, `<slug>-<preview token>`. */
     previewToken: text("preview_token").notNull(),
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     /**
@@ -514,7 +514,7 @@ export const bookingSettings = pgTable("booking_settings", {
   siteId: uuid("site_id")
     .primaryKey()
     .references((): AnyPgColumn => sites.id, { onDelete: "cascade" }),
-  /** Visitors can book on the site once it is claimed and this is on. */
+  /** Visitors can book on the site once it is live and this is on. */
   enabled: boolean("enabled").notNull().default(false),
   /** Minutes between the start times offered. */
   slotIntervalMinutes: integer("slot_interval_minutes").notNull().default(15),

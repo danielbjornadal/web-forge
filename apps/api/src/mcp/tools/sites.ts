@@ -20,6 +20,7 @@ import {
   listSites,
   restoreSite,
   type SiteView,
+  setSiteLive,
   updateSiteSettings,
 } from "../../services/sites";
 import { sectionProps, siteId } from "../inputs";
@@ -240,6 +241,31 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
   defineTool(
     server,
     ctx,
+    "forge_set_site_live",
+    {
+      title: "Make a site live or private",
+      description:
+        "With live true, makes the site live, whether or not the owner has claimed it: search engines may show it on its own domain, it answers on its slug, and it e-mails its messages and booking e-mails and takes bookings when booking is on. With live false, the site is private again: only its unguessable address and its domains answer, search engines are told to stay away, and it sends no e-mail and takes no bookings. Claiming makes a site live by itself. Publish first: a live site shows its published snapshot. Make a site live only when the business has agreed to use it. Needs the workspace:admin scope.",
+      input: z.strictObject({
+        siteId,
+        live: z.boolean().describe("true makes the site live; false makes it private."),
+      }),
+      output: siteOutput,
+      annotations: annotations.update,
+    },
+    async ({ siteId: id, live }) => {
+      const site = await setSiteLive(deps, principal, id, live);
+      const data = { site: located(site) };
+      const state = live ? "live" : "private";
+      const note =
+        live && !site.publishedSnapshotId ? " It shows nothing until it is published." : "";
+      return { summary: `${site.name} is ${state} on ${data.site.siteUrl}.${note}`, data };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
     "forge_archive_site",
     {
       title: "Archive a site",
@@ -262,7 +288,7 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Restore an archived site",
       description:
-        "Restores an archived site: it is served and can be changed again, as claimed when it was claimed. Domains the archive disconnected stay failed; remove them and add them again. Needs the workspace:admin scope.",
+        "Restores an archived site: it is served and can be changed again, as claimed when it was claimed and live when it was live. Domains the archive disconnected stay failed; remove them and add them again. Needs the workspace:admin scope.",
       input: z.strictObject({ siteId }),
       output: siteOutput,
       annotations: annotations.update,

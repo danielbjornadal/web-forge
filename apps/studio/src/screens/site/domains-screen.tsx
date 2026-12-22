@@ -2,15 +2,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../../api/endpoints";
-import type { DomainRecord, DomainStatus, DomainView } from "../../api/types";
+import type { DomainRecord, DomainStatus, DomainView, SiteView } from "../../api/types";
+import { useMe } from "../../auth/session";
 import { useI18n } from "../../i18n";
 import { formatDateTime } from "../../i18n/format";
 import { Button, IconButton } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { describedBy, FieldShell, Input, useFieldId } from "../../ui/field";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
+import { Switch } from "../../ui/switch";
 import { useToast } from "../../ui/toast";
-import { useLiveSiteUrl, useSite } from "./data";
+import { useLiveSiteUrl, useSetSite, useSite } from "./data";
 import { addDomainError, failureKey, useDomains } from "./domains-data";
 import { SiteScreen } from "./site-layout";
 
@@ -153,12 +155,71 @@ function DomainCard({
       {domain.kind === "custom" && domain.status === "pending" && !domain.ownershipVerified && (
         <Notice tone="warn">{t.domains.ownershipMissing}</Notice>
       )}
+      {domain.status === "active" && !domain.siteLive && (
+        <Notice tone="warn">{t.domains.notLive}</Notice>
+      )}
       {domain.kind === "external" && domain.status === "active" && (
         <p className="text-xs text-ink-soft">{t.domains.external}</p>
       )}
       {domain.status !== "active" && domain.records.length > 0 && (
         <RecordsTable records={domain.records} />
       )}
+    </Card>
+  );
+}
+
+/** Makes the site live, or private again after asking; for platform admins. */
+export function LiveCard({ site }: { site: SiteView }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const setSite = useSetSite();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const live = site.liveAt !== null;
+  const change = async (next: boolean) => {
+    setBusy(true);
+    try {
+      setSite(await api.setSiteLive(site.id, next));
+      toast.show({ tone: "success", message: next ? t.domains.wentLive : t.domains.wentPrivate });
+      void queryClient.invalidateQueries({ queryKey: ["domains", site.id] });
+      void queryClient.invalidateQueries({ queryKey: ["sites"] });
+    } catch {
+      toast.show({ tone: "error", message: t.common.somethingWrong });
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  };
+  return (
+    <Card className="flex items-start justify-between gap-4">
+      <div>
+        <h2 className="text-sm font-semibold">{t.domains.live}</h2>
+        <p className="mt-0.5 text-xs text-ink-soft">{t.domains.liveHelp}</p>
+      </div>
+      <Switch
+        label={t.domains.live}
+        checked={live}
+        disabled={busy || site.status === "archived"}
+        onChange={(next) => (next ? void change(true) : setAsking(true))}
+      />
+      <Dialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={t.domains.goPrivateTitle}
+        size="sm"
+        closeLabel={t.common.close}
+        footer={
+          <>
+            <Button onClick={() => setAsking(false)}>{t.common.cancel}</Button>
+            <Button variant="danger" disabled={busy} onClick={() => void change(false)}>
+              {t.domains.goPrivate}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">{t.domains.goPrivateText}</p>
+      </Dialog>
     </Card>
   );
 }
@@ -229,6 +290,7 @@ export function DomainsScreen() {
   const site = useSite(siteId);
   const domains = useDomains(siteId);
   const canManage = site.data?.actions.includes("manage_members") === true;
+  const isPlatformAdmin = useMe().data?.isPlatformAdmin === true;
   const [removing, setRemoving] = useState<DomainView | null>(null);
   const liveSiteUrl = useLiveSiteUrl();
   const address = site.data ? liveSiteUrl(site.data) : null;
@@ -274,6 +336,7 @@ export function DomainsScreen() {
             <p className="text-xs text-ink-soft">{t.domains.siteAddressHelp}</p>
           </Card>
         )}
+        {site.data && isPlatformAdmin && <LiveCard site={site.data} />}
         {domains.isPending ? (
           <Spinner label={t.common.loading} />
         ) : domains.isError ? (

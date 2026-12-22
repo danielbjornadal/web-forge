@@ -4,14 +4,15 @@ import {
   domains,
   eq,
   inArray,
+  isLive,
   like,
   media,
   newPreviewToken,
   or,
   pages,
-  previewHostLabel,
   type Site,
   type SQL,
+  siteHostLabel,
   siteMembers,
   sites,
   snapshots,
@@ -53,11 +54,16 @@ export type SiteView = {
   draftRevision: number;
   publishedSnapshotId: string | null;
   /**
-   * The first label of the site's hostname under the sites domain: the slug once the
-   * site is claimed, `<slug>-<preview token>` before.
+   * The first label of the site's hostname under the sites domain: the slug of a live
+   * site, `<slug>-<preview token>` of any other.
    */
   hostLabel: string;
   claimedAt: string | null;
+  /**
+   * Since when the site is live: open to search engines on its own domain, sending its
+   * e-mail and taking bookings. Null while it is private or archived.
+   */
+  liveAt: string | null;
   /** When the screenshot of the home page was taken; null when there is none. */
   thumbnailAt: string | null;
   createdAt: string;
@@ -75,8 +81,9 @@ export function siteView(row: Site): SiteView {
     settings: row.settings,
     draftRevision: row.draftRevision,
     publishedSnapshotId: row.publishedSnapshotId,
-    hostLabel: row.status === "claimed" ? row.slug : previewHostLabel(row),
+    hostLabel: siteHostLabel(row),
     claimedAt: row.claimedAt?.toISOString() ?? null,
+    liveAt: isLive(row) ? (row.liveAt?.toISOString() ?? null) : null,
     thumbnailAt: row.thumbnailAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -427,6 +434,42 @@ export async function updateSiteSettings(
 }
 
 /**
+ * Makes a site live, or private again. A live site is open to search engines on its own
+ * domain, answers on its slug, sends its e-mail and takes bookings, whether or not anyone has
+ * claimed it. Of people, only a platform admin may: a claim makes a site live by itself.
+ */
+export async function setSiteLive(
+  deps: Pick<ServiceDeps, "db" | "clock">,
+  principal: Principal,
+  siteId: string,
+  live: boolean,
+): Promise<SiteView> {
+  const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
+  if (principal.kind === "user" && !principal.isPlatformAdmin)
+    throw new AppError("forbidden", "Only a platform admin can make a site live or private", {
+      reason: "platform_admin_only",
+    });
+  return deps.db.transaction(async (tx) => {
+    const [current] = await tx.select().from(sites).where(eq(sites.id, site.id)).for("update");
+    if (!current) throw new AppError("not_found", "Site not found");
+    if ((current.liveAt !== null) === live) return siteView(current);
+    const [row] = await tx
+      .update(sites)
+      .set({ liveAt: live ? deps.clock.now() : null })
+      .where(eq(sites.id, site.id))
+      .returning();
+    if (!row) throw new AppError("not_found", "Site not found");
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: row.workspaceId,
+      siteId: row.id,
+      action: live ? "site.go_live" : "site.go_private",
+    });
+    return siteView(row);
+  });
+}
+
+/**
  * Archives a site: it stays readable, and every other action is refused. Its custom
  * domains fail with `site_archived`.
  */
@@ -459,8 +502,8 @@ export async function archiveSite(
 }
 
 /**
- * Restores an archived site: `claimed` when it was claimed, `draft` before. Its domains stay
- * disconnected; they are removed and added again.
+ * Restores an archived site: `claimed` when it was claimed, `draft` before, and live when it
+ * was live. Its domains stay disconnected; they are removed and added again.
  */
 export async function restoreSite(
   deps: Pick<ServiceDeps, "db">,

@@ -158,8 +158,8 @@ export const schemaNb: Record<string, string> = {
     "Åpningstider per ukedag og kommende avvik, hentet fra firmaopplysningene.",
   "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. Until booking is switched on there, the section says that online booking is not open.":
     "Besøkende kan bestille eller be om en time eller et ankomstvindu for et besøk. De får en e-post med en lenke for å se eller avbestille besøket. Sett opp tjenester, ansatte og tider under Oppsett av bestilling i Studio. Før du slår på bestilling der, står det i seksjonen at nettbestillingen ikke er åpen.",
-  "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are kept in the site's inbox and, once the owner has claimed the site, also e-mailed to the business.":
-    "Hvordan man når firmaet: adresse, telefon og e-post, og et kontaktskjema som lagrer meldingene i nettstedets innboks og, når eieren har overtatt nettstedet, også sender dem til firmaet på e-post.",
+  "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are kept in the site's inbox and, once the site is live, also e-mailed to the business.":
+    "Hvordan man når firmaet: adresse, telefon og e-post, og et kontaktskjema som lagrer meldingene i nettstedets innboks og, når nettstedet er live, også sender dem til firmaet på e-post.",
   "An embedded map pointing to an address, by default the site's business address.":
     "Et kart som viser en adresse, som standard firmaets adresse.",
   "An embedded YouTube or Vimeo video with an optional heading and caption.":

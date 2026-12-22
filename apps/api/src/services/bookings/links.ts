@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, type Booking, domains, eq, previewHostLabel, type Site, snapshots } from "@forge/db";
+import { and, type Booking, domains, eq, type Site, siteHostLabel, snapshots } from "@forge/db";
 import { bookingPagePath, type SiteDocument } from "@forge/schema";
 import { type DbOrTx, isUuid } from "../db";
 import type { BookingSettings } from "../deps";
@@ -42,8 +42,7 @@ async function siteOrigin(db: DbOrTx, site: Site, sitesBaseUrl: string): Promise
     .limit(1);
   if (primary) return `https://${primary.hostname}`;
   const base = new URL(sitesBaseUrl);
-  const label = site.status === "claimed" ? site.slug : previewHostLabel(site);
-  return `${base.protocol}//${label}.${base.host}`;
+  return `${base.protocol}//${siteHostLabel(site)}.${base.host}`;
 }
 
 /**

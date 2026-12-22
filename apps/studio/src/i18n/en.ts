@@ -104,6 +104,8 @@ export const en = {
     lastPublished: (when: string) => `Last published ${when}`,
     neverPublished: "Not published yet",
     status: { draft: "Not taken over", claimed: "Active", archived: "Archived" },
+    live: "Live",
+    private: "Private",
     search: "Search by name or address",
     filter: "Status",
     all: "All",
@@ -599,7 +601,7 @@ export const en = {
     claim: {
       title: "Hand over the site",
       intro:
-        "Nobody has claimed this site yet. Whoever opens a claim link becomes its owner, and the site starts e-mailing its messages and bookings.",
+        "Nobody has claimed this site yet. Whoever opens a claim link becomes its owner, and the site goes live.",
       create: "Create claim link",
       replace: "Create a new claim link",
       active: (email: string | null, when: string) =>
@@ -666,7 +668,16 @@ export const en = {
     intro: "Put the site on the business's own address, such as www.bakeri.no.",
     siteAddress: "The site's address",
     siteAddressHelp:
-      "The site is always reachable here. Once it is claimed and has a primary domain, visitors here are sent on to that domain.",
+      "The site is always reachable here. When it is live and has a primary domain, visitors here are sent on to that domain.",
+    live: "Live",
+    liveHelp: "Open to search engines, sends its e-mails and takes bookings.",
+    goPrivateTitle: "Make the site private?",
+    goPrivateText:
+      "Search engines are told to stay away, and the site stops sending e-mails and taking bookings. Its address changes to a private one.",
+    goPrivate: "Make private",
+    wentLive: "The site is live.",
+    wentPrivate: "The site is private.",
+    notLive: "Hidden from search engines, because the site is not live.",
     add: "Add domain",
     hostname: "Domain",
     hostnameHelp: "Use the www. address, such as www.bakeri.no.",
@@ -743,8 +754,8 @@ export const en = {
     mailFailed: "The e-mail about this message could not be sent to you. Read it here.",
     mailSkipped:
       "No e-mail was sent about this message: the contact form has no address to send to. Add one to the contact section or the business details.",
-    mailBeforeClaim:
-      "No e-mail was sent about this message: it arrived before you took over the site. Read it here.",
+    mailNotLive:
+      "No e-mail was sent about this message: the site was not live when it arrived. Read it here.",
     reply: "Reply by e-mail",
     markRead: "Mark as read",
     markUnread: "Mark as unread",
@@ -888,7 +899,7 @@ export const en = {
     intro: "What customers can book, who does it and when.",
     onWebsite: "Booking on the website",
     onWebsiteHelp: "Visitors book on pages with a booking section.",
-    notClaimed: "Visitors can book once the site is taken over.",
+    notLive: "Visitors can book once the site is live.",
     interval: "Minutes between start times",
     minNotice: "Minutes of notice",
     horizon: "Days ahead",

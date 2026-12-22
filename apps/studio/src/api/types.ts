@@ -74,9 +74,11 @@ export type SiteView = {
   settings: SiteSettings;
   draftRevision: number;
   publishedSnapshotId: string | null;
-  /** The first label of the site's hostname under the sites domain: the slug once claimed, `<slug>-<preview token>` before. */
+  /** The first label of the site's hostname under the sites domain: the slug of a live site, `<slug>-<preview token>` of any other. */
   hostLabel: string;
   claimedAt: string | null;
+  /** Since when the site is live; null while it is private or archived. */
+  liveAt: string | null;
   /** When the screenshot of the home page was taken; null when there is none. */
   thumbnailAt: string | null;
   createdAt: string;
@@ -228,6 +230,8 @@ export type DomainView = {
   createdAt: string;
   checkedAt?: string;
   failureReason?: string;
+  /** Whether the site is live; search engines are kept out of one that is not. */
+  siteLive: boolean;
 };
 
 /** Why a data source could not be read; `reason` is machine-readable (`not_json`, `timeout` …). */
@@ -272,7 +276,7 @@ export type Submission = {
   /** Whether the e-mail about it reached the site's address. */
   mailStatus: "pending" | "sent" | "failed" | "skipped";
   /** Why a `skipped` message was not e-mailed. */
-  mailSkippedReason?: "site_unclaimed" | "no_recipient";
+  mailSkippedReason?: "site_not_live" | "no_recipient";
 };
 
 export type BookingStatus =

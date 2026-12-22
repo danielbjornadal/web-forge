@@ -123,6 +123,10 @@ function SiteCard({
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
           <Badge tone={statusTone[site.status]}>{t.sites.status[site.status]}</Badge>
+          {site.status === "draft" && site.liveAt && <Badge tone="ok">{t.sites.live}</Badge>}
+          {site.status === "claimed" && !site.liveAt && (
+            <Badge tone="warn">{t.sites.private}</Badge>
+          )}
           <span>
             {site.publishedAt
               ? t.sites.lastPublished(formatDateTime(site.publishedAt, locale))

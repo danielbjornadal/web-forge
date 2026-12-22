@@ -20,6 +20,7 @@ export {
 } from "drizzle-orm";
 export { createDb, type Database, type DbHandle, pingDatabase } from "./client";
 export { loadDbConfig } from "./config";
+export { isLive, siteHostLabel } from "./live";
 export { migrationsFolder, runMigrations } from "./migrate";
 export * from "./schema";
 export { newPreviewToken, newVerificationToken, previewHostLabel } from "./tokens";

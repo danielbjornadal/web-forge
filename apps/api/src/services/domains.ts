@@ -9,10 +9,12 @@ import {
   domains,
   eq,
   inArray,
+  isLive,
   ne,
   newVerificationToken,
   or,
   previewHostLabel,
+  type Site,
   sites,
   sql,
 } from "@forge/db";
@@ -86,6 +88,8 @@ export type DomainView = {
   checkedAt?: string;
   /** Why a domain failed: `ownership_not_verified` or `site_archived`. */
   failureReason?: string;
+  /** Whether the site is live; search engines are kept out of a site that is not, on every domain. */
+  siteLive: boolean;
 };
 
 function verificationOf(row: Domain): Verification {
@@ -93,7 +97,7 @@ function verificationOf(row: Domain): Verification {
   return { ...v, records: Array.isArray(v.records) ? v.records : [] };
 }
 
-export function domainView(row: Domain): DomainView {
+export function domainView(row: Domain, site: Pick<Site, "status" | "liveAt">): DomainView {
   const v = verificationOf(row);
   return {
     id: row.id,
@@ -106,6 +110,7 @@ export function domainView(row: Domain): DomainView {
     createdAt: row.createdAt.toISOString(),
     ...(v.checkedAt && { checkedAt: v.checkedAt }),
     ...(row.status === "failed" && v.failureReason && { failureReason: v.failureReason }),
+    siteLive: isLive(site),
   };
 }
 
@@ -219,7 +224,7 @@ export async function listDomains(
     .from(domains)
     .where(eq(domains.siteId, site.id))
     .orderBy(asc(domains.createdAt), asc(domains.id));
-  return { domains: rows.map(domainView) };
+  return { domains: rows.map((row) => domainView(row, site)) };
 }
 
 /**
@@ -336,7 +341,7 @@ export async function addDomain(
     token,
     pendingSince: deps.clock.now().toISOString(),
   });
-  return domainView(row);
+  return domainView(row, site);
 }
 
 /**
@@ -408,7 +413,7 @@ async function reserveDomain(
 
 /**
  * Whether `label`, a first label under the sites domain, is another site's address: its
- * slug, which it answers on once claimed, or its `<slug>-<preview token>`. The renderer
+ * slug, which it answers on when live, or its `<slug>-<preview token>`. The renderer
  * resolves a domain before a slug, so a domain there would hide that site.
  */
 async function isOtherSiteAddress(db: DbOrTx, siteId: string, label: string): Promise<boolean> {
@@ -456,7 +461,7 @@ async function addExternalDomain(
     { records: [] },
     { active: true },
   );
-  return domainView(row);
+  return domainView(row, site);
 }
 
 /**
@@ -473,8 +478,8 @@ export async function refreshDomain(
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
   deps.limits?.take(principal, "domain");
   const row = await siteDomain(deps.db, site.id, domainId);
-  if (row.kind !== "custom" || row.status !== "pending") return domainView(row);
-  return domainView(await checkDomain(deps, principal, row));
+  if (row.kind !== "custom" || row.status !== "pending") return domainView(row, site);
+  return domainView(await checkDomain(deps, principal, row), site);
 }
 
 /** Makes an active domain of either kind the site's primary one; the site's former primary stops being it. */
@@ -492,7 +497,7 @@ export async function setPrimaryDomain(
       throw new AppError("conflict", "Only an active domain can be primary", {
         reason: "domain_not_active",
       });
-    if (row.isPrimary) return domainView(row);
+    if (row.isPrimary) return domainView(row, site);
     const previous = await tx
       .update(domains)
       .set({ isPrimary: false })
@@ -511,7 +516,7 @@ export async function setPrimaryDomain(
       action: "domain.set_primary",
       details: { domainId: row.id, hostname: row.hostname, previousId: previous[0]?.id ?? null },
     });
-    return domainView(updated);
+    return domainView(updated, site);
   });
 }
 
@@ -525,7 +530,7 @@ export async function unsetPrimaryDomain(
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
   return deps.db.transaction(async (tx) => {
     const row = await siteDomain(tx, site.id, domainId, true);
-    if (!row.isPrimary) return domainView(row);
+    if (!row.isPrimary) return domainView(row, site);
     const [updated] = await tx
       .update(domains)
       .set({ isPrimary: false })
@@ -539,7 +544,7 @@ export async function unsetPrimaryDomain(
       action: "domain.unset_primary",
       details: { domainId: row.id, hostname: row.hostname },
     });
-    return domainView(updated);
+    return domainView(updated, site);
   });
 }
 

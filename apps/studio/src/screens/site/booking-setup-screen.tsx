@@ -90,11 +90,11 @@ function NumberField({
 function RulesCard({
   siteId,
   settings,
-  claimed,
+  live,
 }: {
   siteId: string;
   settings: BookingSettings;
-  claimed: boolean;
+  live: boolean;
 }) {
   const { t } = useI18n();
   const save = useSetupSaver(siteId);
@@ -130,7 +130,7 @@ function RulesCard({
             onChange={(enabled) => setValue({ ...value, enabled })}
           />
         </div>
-        {value.enabled && !claimed && <Notice tone="warn">{t.bookingSetup.notClaimed}</Notice>}
+        {value.enabled && !live && <Notice tone="warn">{t.bookingSetup.notLive}</Notice>}
         <div className="grid gap-3 sm:grid-cols-2">
           <NumberField
             label={t.bookingSetup.interval}
@@ -570,7 +570,7 @@ export function BookingSetupScreen() {
             key={JSON.stringify(setup.data.settings)}
             siteId={siteId}
             settings={setup.data.settings}
-            claimed={site.data?.status === "claimed"}
+            live={Boolean(site.data?.liveAt)}
           />
           <HoursCard
             key={JSON.stringify(setup.data.settings.hours)}

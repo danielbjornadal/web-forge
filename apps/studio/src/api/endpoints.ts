@@ -75,6 +75,12 @@ export const api = {
     request<{ site: SiteView }>(`${site(siteId)}/restore`, { method: "POST", body: {} }).then(
       (r) => r.site,
     ),
+  /** Makes the site live, or private again; platform admins only. */
+  setSiteLive: (siteId: string, live: boolean) =>
+    request<{ site: SiteView }>(`${site(siteId)}/live`, {
+      method: live ? "POST" : "DELETE",
+      ...(live && { body: {} }),
+    }).then((r) => r.site),
   deleteSite: (siteId: string) =>
     request<void>(site(siteId), { method: "DELETE", timeoutMs: 120_000 }),
   /** The screenshot of the home page; `thumbnailAt` in the address keeps a cached copy current. */

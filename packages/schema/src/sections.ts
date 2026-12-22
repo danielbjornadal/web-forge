@@ -355,7 +355,7 @@ export const sectionTypes = {
   contact: defineSectionType({
     label: "Contact",
     description:
-      "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are kept in the site's inbox and, once the owner has claimed the site, also e-mailed to the business.",
+      "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are kept in the site's inbox and, once the site is live, also e-mailed to the business.",
     variants: [
       { id: "split", label: "Split", description: "Contact details beside the text." },
       { id: "centered", label: "Centered", description: "Everything centred in one column." },

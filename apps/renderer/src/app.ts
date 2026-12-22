@@ -1,3 +1,4 @@
+import { isLive } from "@forge/db/renderer";
 import type { RenderContextValue } from "@forge/kit";
 import {
   type Issue,
@@ -67,7 +68,7 @@ export type AppDeps = {
   readiness: Record<string, ReadinessCheck>;
   /** Hostname of draft previews: `/_preview/<token>/…`. */
   previewHost: string;
-  /** Domain of the hostnames of sites without a primary domain; a claimed site's own is `<slug>.<sitesDomain>`. */
+  /** Domain of the hostnames of sites without a primary domain; a live site's own is `<slug>.<sitesDomain>`. */
   sitesDomain: string;
   /** Origin allowed to frame previews. */
   studioOrigin: string;
@@ -350,10 +351,10 @@ export function createApp(deps: AppDeps) {
     const { site, via } = resolved;
     if (site.status === "archived") return errorResponse(410);
 
+    const live = isLive(site);
     const primary = await deps.hosts.primaryHostname(site.id);
     const canonical =
-      primary ??
-      (site.status === "claimed" && via !== "domain" ? `${site.slug}.${deps.sitesDomain}` : null);
+      primary ?? (live && via !== "domain" ? `${site.slug}.${deps.sitesDomain}` : null);
     const scheme = deps.https ? "https:" : url.protocol;
     const port = deps.https ? "" : (/:\d{1,5}$/.exec(host.host)?.[0] ?? "");
     const origin = canonical ? `${scheme}//${canonical}${port}` : `${scheme}//${host.host}`;
@@ -362,7 +363,7 @@ export function createApp(deps: AppDeps) {
       !bookingAction &&
       canonical &&
       canonical !== host.hostname &&
-      (via === "domain" || site.status === "claimed")
+      (via === "domain" || live)
     )
       return new Response(null, {
         status: 301,
@@ -405,7 +406,7 @@ export function createApp(deps: AppDeps) {
           })
         : c.json({ ok: false, code: "closed" }, 404, { "Cache-Control": "no-store" });
 
-    const noindex = !(site.status === "claimed" && via === "domain");
+    const noindex = !(live && via === "domain");
     const urls: SiteUrls = { origin, basePath: "", linkQuery: "" };
 
     const siteFile = await serveSiteFile(deps.media, document, path, { published: true });

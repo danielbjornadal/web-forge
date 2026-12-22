@@ -28,7 +28,7 @@ const PURGE_LOCK_KEY = 7_241_806_002;
 type JobDeps = Pick<ServiceDeps, "db" | "mailer" | "logger"> & { bookings: LinkSettings };
 
 /**
- * Sends the reminder of every confirmed booking of a claimed site that starts within its
+ * Sends the reminder of every confirmed booking of a live site that starts within its
  * site's `reminderHours`. Each booking is marked in the statement that claims it, right
  * before its e-mail, so two processes never send the same reminder and a booking changed
  * meanwhile is skipped; a reminder whose e-mail fails is unmarked and tried again on the
@@ -42,7 +42,8 @@ export async function sendBookingReminders(deps: JobDeps, now: Date): Promise<{ 
     and ${bookings.reminderSentAt} is null
     and ${bookings.startsAt} > ${at}
     and ${bookings.startsAt} <= ${at} + make_interval(hours => ${reminderHours})
-    and exists (select 1 from ${sites} where ${sites.id} = ${bookings.siteId} and ${sites.status} = 'claimed')
+    and exists (select 1 from ${sites} where ${sites.id} = ${bookings.siteId}
+      and ${sites.liveAt} is not null and ${sites.status} <> 'archived')
     and exists (select 1 from ${customers} where ${customers.id} = ${bookings.customerId} and ${customers.email} is not null)`;
   const due = await deps.db
     .select({ id: bookings.id })

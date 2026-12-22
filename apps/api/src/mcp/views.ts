@@ -38,6 +38,7 @@ export function siteSummary(site: SiteView) {
     slug: site.slug,
     name: site.name,
     status: site.status,
+    liveAt: site.liveAt,
     templateId: site.templateId,
     locale: site.settings.locale,
     draftRevision: site.draftRevision,
@@ -81,7 +82,12 @@ export function mediaSummary(media: MediaView) {
 }
 
 /** What an agent does next about a domain; `steps` say how, in order. */
-export type DomainNextAction = "create_dns_records" | "add_again" | "make_primary" | "none";
+export type DomainNextAction =
+  | "create_dns_records"
+  | "add_again"
+  | "make_primary"
+  | "go_live"
+  | "none";
 
 const recordNotes: Record<DomainRecord["purpose"], { required: boolean; note: string }> = {
   routing: { required: true, note: "Sends visitors to the site" },
@@ -136,13 +142,17 @@ function nextSteps(domain: DomainView): { action: DomainNextAction; steps: strin
     };
 
   const served = [`The site answers on ${domain.hostname} once its DNS leads to Web Forge.`];
+  if (!domain.siteLive)
+    served.push(
+      "The site is private: search engines are told to stay away on this domain too, and it sends no e-mail and takes no bookings. Make it live with forge_set_site_live when the business is to use it.",
+    );
   if (domain.kind === "custom")
     served.push("Keep the routing record; the ownership record may now be removed.");
   if (domain.kind === "external")
     served.push("Web Forge only stores this domain; its DNS is set up outside Web Forge.");
   if (domain.isPrimary)
     return {
-      action: "none",
+      action: domain.siteLive ? "none" : "go_live",
       steps: [
         ...served,
         "It is the primary domain: the site's other addresses send visitors to it.",

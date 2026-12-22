@@ -14,6 +14,7 @@ import {
   getSite,
   listSites,
   restoreSite,
+  setSiteLive,
   type UpdateSettingsInput,
   updateSiteSettings,
 } from "../../services/sites";
@@ -54,6 +55,12 @@ export function siteRoutes(deps: ServiceDeps) {
     )
     .post("/sites/:siteId/restore", async (c) =>
       c.json({ site: await restoreSite(deps, c.get("principal"), c.req.param("siteId")) }),
+    )
+    .post("/sites/:siteId/live", async (c) =>
+      c.json({ site: await setSiteLive(deps, c.get("principal"), c.req.param("siteId"), true) }),
+    )
+    .delete("/sites/:siteId/live", async (c) =>
+      c.json({ site: await setSiteLive(deps, c.get("principal"), c.req.param("siteId"), false) }),
     )
     .get("/sites/:siteId/thumbnail", async (c) => {
       const image = await openSiteThumbnail(deps, c.get("principal"), c.req.param("siteId"));
