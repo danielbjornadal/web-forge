@@ -5,6 +5,7 @@ import {
   domains,
   eq,
   formSubmissions,
+  heartbeats,
   type OutgoingEmail,
   outgoingEmails,
   sites,
@@ -127,6 +128,17 @@ describe("what needs attention", () => {
       },
       { kind: "hidden", site: site(ids.hidden, "hidden"), hostname: "www.hidden.no" },
     ]);
+  });
+
+  it("lists a job that has not succeeded within its own time", async () => {
+    await db.insert(heartbeats).values([
+      { name: "late", lastAt: hoursAgo(3), maxAgeMinutes: 120 },
+      { name: "in time", lastAt: hoursAgo(1), maxAgeMinutes: 120 },
+    ]);
+    expect(await listAttention(db, now)).toEqual([
+      { kind: "job", site: null, name: "late", since: hoursAgo(3).toISOString() },
+    ]);
+    await db.delete(heartbeats);
   });
 
   it("counts e-mail that has not gone out until nobody misses it", async () => {

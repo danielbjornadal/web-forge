@@ -41,6 +41,10 @@ function line(item: AttentionItem, studioUrl: string): { text: string; link?: st
       ];
       return { text: `${name}: ${parts.join(", ")}.`, ...link() };
     }
+    case "job":
+      return {
+        text: `${name}: the job ${item.name} has not succeeded since ${osloDateTime(new Date(item.since), "en-GB")}.`,
+      };
     case "requests":
       return {
         text: `${name}: ${plural(item.waiting, "booking request has", "booking requests have")} waited for an answer since ${osloDateTime(new Date(item.since), "en-GB")}.`,

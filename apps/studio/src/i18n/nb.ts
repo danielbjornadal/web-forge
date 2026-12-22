@@ -147,6 +147,7 @@ export const nb: Messages = {
     mailFailed: (n: number) => `${antall(n, "e-post", "e-poster")} ble ikke sendt.`,
     mailRetrying: (n: number) => `${antall(n, "e-post", "e-poster")} prøves på nytt.`,
     requests: (n: number) => `${antall(n, "forespørsel", "forespørsler")} om bestilling venter`,
+    job: (name: string) => `Jobben ${name} har ikke lyktes`,
   },
   site: {
     archived: "Dette nettstedet er arkivert. Du kan se, men ikke endre noe.",

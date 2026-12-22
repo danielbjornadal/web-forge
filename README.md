@@ -310,8 +310,16 @@ Every e-mail goes through the table `outgoing_emails` and from there through `SM
 | `hidden`      | A published site has an active domain and is [private](#live-and-private-sites), so search engines are kept out                                                                                                                                                                                                                                                           | `hostname`           |
 | `mail`        | [E-mail](#e-mail) was given up in the last 7 days, is being tried again or has waited 15 minutes. E-mail about a booking that has started or a message somebody has read does not count, and `site` is null for e-mail to the platform admins                                                                                                                             | `failed`, `retrying` |
 | `requests`    | Booking requests have waited a day for an answer, or two hours when the booking starts within a day                                                                                                                                                                                                                                                                       | `waiting`            |
+| `job`         | A job outside the API has not succeeded within its own time, as its row in `heartbeats` says; `site` is null                                                                                                                                                                                                                                                              | `name`               |
 
 From 07:00 in Norwegian time the addresses in `PLATFORM_ADMIN_EMAILS` get the list by e-mail, once a day and only when something is on it.
+
+**Jobs outside the API**, such as a backup, report each success by writing their own row, and are not reported on before their first one:
+
+```sql
+INSERT INTO heartbeats (name, last_at, max_age_minutes) VALUES ('postgres-backup', now(), 180)
+ON CONFLICT (name) DO UPDATE SET last_at = excluded.last_at, max_age_minutes = excluded.max_age_minutes;
+```
 
 **Uptime monitor.** An e-mail cannot report that e-mail is down, and the API cannot report that it is down itself. Point a monitor outside the cluster at `GET /v1/status`. It answers `200` with `{ "status": "ok", "checks": { "database": "ok", "email": "ok" } }`, and `503` with `failing` and the failed check when the database does not answer, or when an e-mail has waited for 30 minutes, not because it is refused itself, and none has gone out since it was last tried.
 

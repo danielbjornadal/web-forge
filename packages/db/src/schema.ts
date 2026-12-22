@@ -785,6 +785,20 @@ export const outgoingEmails = pgTable(
   ],
 );
 
+/**
+ * When a job outside the API, such as a backup, last succeeded. The job writes its own row;
+ * one that has not for longer than `max_age_minutes` needs attention.
+ */
+export const heartbeats = pgTable(
+  "heartbeats",
+  {
+    name: text("name").primaryKey(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull(),
+    maxAgeMinutes: integer("max_age_minutes").notNull(),
+  },
+  (t) => [check("heartbeats_max_age_check", sql`${t.maxAgeMinutes} > 0`)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Site = typeof sites.$inferSelect;

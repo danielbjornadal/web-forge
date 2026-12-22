@@ -7,6 +7,7 @@ import {
   eq,
   formSubmissions,
   gt,
+  heartbeats,
   isNotNull,
   isNull,
   lt,
@@ -62,12 +63,22 @@ export type AttentionItem =
       retrying: number;
       since: string;
     }
-  | { kind: "requests"; site: SiteRef; waiting: number; since: string };
+  | { kind: "requests"; site: SiteRef; waiting: number; since: string }
+  /** A job outside the API, such as a backup, that has not succeeded for too long. */
+  | { kind: "job"; site: null; name: string; since: string };
 
 /** What needs attention now, in the order to deal with it. */
 export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionItem[]> {
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const site = { id: sites.id, name: sites.name };
+
+  const jobs = await db
+    .select({ name: heartbeats.name, since: heartbeats.lastAt })
+    .from(heartbeats)
+    .where(
+      sql`${heartbeats.lastAt} + make_interval(mins => ${heartbeats.maxAgeMinutes}) < ${now.toISOString()}::timestamptz`,
+    )
+    .orderBy(heartbeats.lastAt);
 
   const hidden = await db
     .select({ site, hostname: domains.hostname })
@@ -168,6 +179,12 @@ export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionIte
       site: row.site,
       hostname: row.hostname,
       reason: row.reason ?? "no_answer",
+      since: iso(row.since),
+    })),
+    ...jobs.map((row) => ({
+      kind: "job" as const,
+      site: null,
+      name: row.name,
       since: iso(row.since),
     })),
     ...hidden.map((row) => ({ kind: "hidden" as const, ...row })),

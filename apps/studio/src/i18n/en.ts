@@ -144,6 +144,7 @@ export const en = {
     mailRetrying: (n: number) => `${plural(n, "e-mail is", "e-mails are")} being tried again.`,
     requests: (n: number) =>
       plural(n, "booking request is waiting", "booking requests are waiting"),
+    job: (name: string) => `The job ${name} has not succeeded`,
   },
   site: {
     archived: "This site is archived. You can look, but not change anything.",

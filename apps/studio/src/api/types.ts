@@ -59,7 +59,9 @@ export type AttentionItem =
       retrying: number;
       since: string;
     }
-  | { kind: "requests"; site: { id: string; name: string }; waiting: number; since: string };
+  | { kind: "requests"; site: { id: string; name: string }; waiting: number; since: string }
+  /** A job outside the API, such as a backup, that has not succeeded for too long. */
+  | { kind: "job"; site: null; name: string; since: string };
 
 export type SiteStatus = "draft" | "claimed" | "archived";
 

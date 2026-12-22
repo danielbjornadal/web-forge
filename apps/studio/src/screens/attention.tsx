@@ -44,6 +44,8 @@ function describe(item: AttentionItem, t: Messages, when: (iso: string) => strin
         detail: a.since(when(item.since)),
         screen: "",
       };
+    case "job":
+      return { title: a.job(item.name), detail: a.since(when(item.since)), screen: "" };
     case "requests":
       return {
         title: a.requests(item.waiting),
@@ -86,7 +88,7 @@ export function AttentionScreen() {
                 const { title, detail, screen } = describe(item, t, (iso) =>
                   formatDateTime(iso, locale),
                 );
-                const key = `${item.kind}:${item.site?.id}:${"hostname" in item ? item.hostname : ""}`;
+                const key = `${item.kind}:${item.site?.id}:${"hostname" in item ? item.hostname : "name" in item ? item.name : ""}`;
                 return (
                   <li key={key} className="flex items-center gap-3 px-4 py-3">
                     <Icon name="alert" className="text-warn" />
