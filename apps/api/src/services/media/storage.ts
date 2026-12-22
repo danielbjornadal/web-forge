@@ -29,7 +29,7 @@ export type MediaStorage = {
  * files (`build`) gets a folder of its own below it, so it never overwrites files that
  * published snapshots refer to.
  */
-function mediaFolder(siteId: string, mediaId: string, build: string | undefined): string {
+export function mediaFolder(siteId: string, mediaId: string, build?: string): string {
   const folder = `sites/${siteId}/media/${mediaId}`;
   return build ? `${folder}/${build}` : folder;
 }

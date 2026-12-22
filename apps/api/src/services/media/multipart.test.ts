@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { readMultipart } from "./multipart";
+import { failWhenStalled } from "./stall";
 
 const boundary = "----forge-boundary";
 const file = Buffer.from(`line one\r\n--${"-".repeat(4)}not the boundary\r\nline three`);
@@ -46,3 +47,20 @@ it.each([1, 2, 7, 33, 64, body.length])(
     expect(result.file?.bytes.equals(file)).toBe(true);
   },
 );
+
+it("gives up an upload that stops bringing bytes, and passes on one that does not", async () => {
+  const bytes = (last: "ends" | "stalls") =>
+    failWhenStalled(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2]));
+          if (last === "ends") controller.close();
+        },
+      }),
+      20,
+    );
+  expect(await new Response(bytes("ends")).arrayBuffer()).toHaveProperty("byteLength", 2);
+  await expect(new Response(bytes("stalls")).arrayBuffer()).rejects.toMatchObject({
+    code: "bad_request",
+  });
+});

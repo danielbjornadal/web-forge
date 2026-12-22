@@ -141,6 +141,7 @@ const schema = z
     MEDIA_MAX_DOCUMENT_BYTES: bytes(50 * MB),
     MEDIA_MAX_AUDIO_BYTES: bytes(50 * MB),
     MEDIA_MAX_VIDEO_BYTES: bytes(200 * MB),
+    MEDIA_MAX_WORKSPACE_BYTES: bytes(10 * 1024 * MB),
     MEDIA_MAX_IMAGE_PIXELS: z.coerce.number().int().min(1).default(100_000_000),
     MEDIA_FETCH_TIMEOUT_MS: z.coerce.number().int().min(1000).default(20_000),
     MEDIA_FETCH_ALLOWED_PORTS: portList,
@@ -370,6 +371,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
         audio: c.MEDIA_MAX_AUDIO_BYTES,
         video: c.MEDIA_MAX_VIDEO_BYTES,
       },
+      maxWorkspaceBytes: c.MEDIA_MAX_WORKSPACE_BYTES,
       maxImagePixels: c.MEDIA_MAX_IMAGE_PIXELS,
       fetch: {
         timeoutMs: c.MEDIA_FETCH_TIMEOUT_MS,

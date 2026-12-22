@@ -25,11 +25,12 @@ import { recordAudit } from "../audit";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { MediaKindLimits, ServiceDeps } from "../deps";
 import { touchDraft } from "../draft";
+import { workSlots } from "../work-slots";
 import { SVG_MIME } from "./detect";
 import { discardBody, fetchPublicUrl, nodeFetchTransport } from "./fetch-url";
 import { type ProcessedImage, processImage } from "./images";
 import { type IngestedFile, ingestStream } from "./ingest";
-import { type MediaStorage, originalKey, variantKey } from "./storage";
+import { type MediaStorage, mediaFolder, originalKey, variantKey } from "./storage";
 
 export type MediaView = {
   id: string;
@@ -81,6 +82,48 @@ export function cleanFilename(name: string | undefined): string | undefined {
   });
   const clean = printable.join("").trim().slice(0, 255);
   return clean || undefined;
+}
+
+/**
+ * Uploads, imports and rebuilds at once, over all workspaces and of one. Each keeps its files
+ * in the temporary directory until they are stored, so more at once could fill it.
+ */
+const intakeSlots = workSlots({ max: 8, perOwner: 2, maxWaiting: 60, maxWaitingPerOwner: 20 });
+
+const sizeOf = (byteSize: number, variants: MediaVariant[]) =>
+  variants.reduce((sum, variant) => sum + variant.byteSize, byteSize);
+
+/** Refuses `added` more bytes when the media of the site's workspace would then take more than they may. */
+async function requireRoom(
+  db: DbOrTx,
+  settings: Pick<ServiceDeps, "media">["media"],
+  site: SiteRow,
+  added: number,
+): Promise<void> {
+  if (added <= 0) return;
+  const maxBytes = settings.maxWorkspaceBytes;
+  const [row] = await db
+    .select({
+      bytes: sql<string>`coalesce(sum(${media.byteSize} + ${media.retainedBytes} + (
+        select coalesce(sum((v->>'byteSize')::bigint), 0) from jsonb_array_elements(${media.variants}) v
+      )), 0)`,
+    })
+    .from(media)
+    .innerJoin(sites, eq(sites.id, media.siteId))
+    .where(eq(sites.workspaceId, site.workspaceId));
+  if (Number(row?.bytes ?? 0) + added > maxBytes)
+    throw new AppError("conflict", `A workspace's media may take at most ${maxBytes} bytes`, {
+      reason: "storage_limit",
+      maxBytes,
+    });
+}
+
+/** `requireRoom` for a file about to be recorded, one at a time per workspace until `tx` ends. */
+async function claimRoom(tx: DbOrTx, settings: ServiceDeps["media"], site: SiteRow, added: number) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`forge:workspace-media:${site.workspaceId}`}))`,
+  );
+  await requireRoom(tx, settings, site, added);
 }
 
 export type MediaMeta = { filename?: string | undefined; alt?: string | undefined };
@@ -164,6 +207,7 @@ async function storeMedia(
     }
 
     const row = await deps.db.transaction(async (tx) => {
+      await claimRoom(tx, deps.media, site, sizeOf(byteSize, variants));
       const [inserted] = await tx
         .insert(media)
         .values({
@@ -220,7 +264,8 @@ export type ReceiveUpload = (
 /**
  * Stores a file sent by the caller. The site is authorised before `receive` reads a
  * byte; `receive` streams the body through `ingest`, which types it by content and
- * enforces the byte cap. Images are re-encoded without metadata and get variants.
+ * enforces the byte cap. Images are re-encoded without metadata and get variants. Refused
+ * with `storage_limit` when the workspace's media take what they may.
  * Bytes the site already has return the existing media (`created: false`).
  */
 export async function uploadMedia(
@@ -231,6 +276,16 @@ export async function uploadMedia(
 ): Promise<{ media: MediaView; created: boolean }> {
   const site = await authorizeSite(deps.db, principal, siteId, "media");
   deps.limits?.take(principal, "media");
+  await requireRoom(deps.db, deps.media, site, 1);
+  return intakeSlots.run(new Set([site.workspaceId]), () => takeIn(deps, principal, site, receive));
+}
+
+async function takeIn(
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media">,
+  principal: Principal,
+  site: SiteRow,
+  receive: ReceiveUpload,
+): Promise<{ media: MediaView; created: boolean }> {
   const limits = deps.media.maxBytes;
   // A body can fail after its file was taken in, such as a later part of a malformed form.
   const ingested: IngestedFile[] = [];
@@ -289,6 +344,16 @@ export async function importMediaFromUrl(
   const data = importMediaInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "media");
   deps.limits?.take(principal, "media");
+  await requireRoom(deps.db, deps.media, site, 1);
+  return intakeSlots.run(new Set([site.workspaceId]), () => download(deps, principal, site, data));
+}
+
+async function download(
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media" | "fetchTransport">,
+  principal: Principal,
+  site: SiteRow,
+  data: z.output<typeof importMediaInputSchema>,
+): Promise<{ media: MediaView; created: boolean }> {
   const limits = deps.media.maxBytes;
   const signal = AbortSignal.timeout(deps.media.fetch.timeoutMs);
   const { url, response } = await fetchPublicUrl(
@@ -435,8 +500,8 @@ const uncapped = {
  * the row is updated in place, keeping its id, alt text and file name. The draft is
  * touched, so the next publish refers to the new files.
  *
- * The old files stay in storage: published snapshots refer to them by key, and the live
- * site serves them until the next publish.
+ * The old files stay in storage while a snapshot refers to them, as the live site serves
+ * them until the next publish; files no snapshot refers to are removed.
  */
 export async function reprocessMedia(
   deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media" | "limits">,
@@ -446,13 +511,43 @@ export async function reprocessMedia(
 ): Promise<MediaView> {
   const site = await authorizeSite(deps.db, principal, siteId, "media");
   deps.limits?.take(principal, "media");
-  const row = await findMedia(deps.db, siteId, mediaId);
-  if (row.kind !== "image" || row.mime === SVG_MIME)
-    throw new AppError(
-      "validation_failed",
-      "Only raster images (JPEG, PNG, WebP, AVIF, GIF) can be reprocessed",
-      { kind: row.kind, mime: row.mime },
-    );
+  return intakeSlots.run(new Set([site.workspaceId]), async () => {
+    const row = await findMedia(deps.db, siteId, mediaId);
+    if (row.kind !== "image" || row.mime === SVG_MIME)
+      throw new AppError(
+        "validation_failed",
+        "Only raster images (JPEG, PNG, WebP, AVIF, GIF) can be reprocessed",
+        { kind: row.kind, mime: row.mime },
+      );
+    return rebuild(deps, principal, site, row);
+  });
+}
+
+/** The files of an item with their sizes, by key. */
+const filesOf = (row: Pick<Media, "storageKey" | "byteSize" | "variants">) =>
+  new Map([
+    [row.storageKey, row.byteSize],
+    ...row.variants.map((v) => [v.storageKey, v.byteSize] as const),
+  ]);
+
+/** Whether a snapshot of the site refers to the file. */
+async function inSnapshot(db: DbOrTx, siteId: string, key: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: snapshots.id })
+    .from(snapshots)
+    .where(and(eq(snapshots.siteId, siteId), sql`strpos(${snapshots.document}::text, ${key}) > 0`))
+    .limit(1);
+  return row !== undefined;
+}
+
+async function rebuild(
+  deps: Pick<ServiceDeps, "db" | "storage" | "logger" | "media">,
+  principal: Principal,
+  site: SiteRow,
+  row: Media,
+): Promise<MediaView> {
+  const siteId = site.id;
+  const mediaId = row.id;
   const object = await deps.storage.get(row.storageKey);
   if (!object) throw new AppError("not_found", "The media file is missing");
   const file = await ingestStream(object.body, uncapped);
@@ -479,11 +574,28 @@ export async function reprocessMedia(
       height: image.original.height,
       variants,
     };
-    const updated = await deps.db.transaction(async (tx) => {
+    const present = filesOf(changes);
+    const replaced = [...filesOf(row)].filter(([file]) => !present.has(file));
+    const { updated, unused } = await deps.db.transaction(async (tx) => {
       await touchDraft(tx, siteId);
+      const current = await findMedia(tx, siteId, mediaId);
+      if (![...filesOf(current).keys()].every((file) => filesOf(row).has(file)))
+        throw new AppError("conflict", "The image was rebuilt meanwhile", {
+          reason: "media_changed",
+        });
+      // A snapshot holds every file of an item or none, so one of them tells.
+      const [first] = replaced;
+      const shown = first !== undefined && (await inSnapshot(tx, siteId, first[0]));
+      const retained = shown ? replaced.reduce((sum, [, bytes]) => sum + bytes, 0) : 0;
+      await claimRoom(
+        tx,
+        deps.media,
+        site,
+        sizeOf(changes.byteSize, variants) + retained - sizeOf(row.byteSize, row.variants),
+      );
       const [updated] = await tx
         .update(media)
-        .set(changes)
+        .set({ ...changes, retainedBytes: current.retainedBytes + retained })
         .where(and(eq(media.siteId, siteId), eq(media.id, row.id)))
         .returning();
       if (!updated) throw mediaNotFound();
@@ -501,7 +613,10 @@ export async function reprocessMedia(
           previousByteSize: row.byteSize,
         },
       });
-      return updated;
+      return { updated, unused: shown ? [] : replaced.map(([file]) => file) };
+    });
+    await deps.storage.delete(unused).catch((err: unknown) => {
+      deps.logger.warn({ err, mediaId }, "Could not remove the files a rebuild replaced");
     });
     return mediaView(updated);
   } catch (error) {
@@ -577,7 +692,7 @@ export async function mediaUsage(
 }
 
 /**
- * Deletes a media item and its files. Refused with `media_in_use`, listing where, while
+ * Deletes a media item and its files, those of earlier rebuilds too. Refused with `media_in_use`, listing where, while
  * the draft or the published snapshot refers to it.
  */
 export async function deleteMedia(
@@ -604,10 +719,12 @@ export async function deleteMedia(
     });
     return row;
   });
-  const keys = [removed.storageKey, ...removed.variants.map((v) => v.storageKey)];
-  await deps.storage.delete(keys).catch((err: unknown) => {
+  try {
+    const folder = mediaFolder(removed.siteId, removed.id);
+    await deps.storage.delete(await deps.storage.list(`${folder}/`));
+  } catch (err) {
     deps.logger.warn({ err, mediaId }, "Could not remove the files of deleted media");
-  });
+  }
 }
 
 export type MediaContent = {

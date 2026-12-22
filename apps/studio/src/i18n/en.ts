@@ -282,6 +282,8 @@ export const en = {
     usedInCollection: "In a collection",
     usedLive: "On the published site (publish without it first)",
     tooLarge: "The file is too large.",
+    storageFull: "There is no more space for files. Delete some you do not use.",
+    busy: "Many files are being uploaded. Try again in a moment.",
     unsupported: "This file type is not supported.",
     urlNotAllowed: "Files cannot be fetched from this address.",
     fetchFailed: "The file could not be fetched. Check the address.",

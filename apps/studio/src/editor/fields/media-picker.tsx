@@ -38,6 +38,8 @@ export function useMediaErrorText() {
   const { t } = useI18n();
   return (error: unknown): string => {
     if (isApiError(error, "payload_too_large")) return t.media.tooLarge;
+    if (isApiError(error, "conflict")) return t.media.storageFull;
+    if (isApiError(error, "rate_limited")) return t.media.busy;
     if (isApiError(error, "unsupported_media_type")) return t.media.unsupported;
     if (isApiError(error, "url_not_allowed")) return t.media.urlNotAllowed;
     if (isApiError(error, "fetch_failed")) return t.media.fetchFailed;

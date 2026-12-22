@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { createDb, eq, media as mediaTable, sites } from "@forge/db";
+import { createDb, eq, media as mediaTable, sites, snapshots } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { mediaRefSchema } from "@forge/schema";
 import sharp from "sharp";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
@@ -248,6 +248,13 @@ it("rebuilds an image stored without its full-size variant, keeping its id and o
     alt: "Salongen",
     variants: [{ format: "webp", width: 480, height: 249, byteSize: 4, storageKey: old.variant }],
   });
+  // A published version shows the image as it was.
+  await db.insert(snapshots).values({
+    siteId,
+    number: 1,
+    document: { media: [{ id, storageKey: old.original }] } as never,
+    createdBy: "test",
+  });
   const revision = async () =>
     (await db.select().from(sites).where(eq(sites.id, siteId)))[0]?.draftRevision ?? 0;
   const before = await revision();
@@ -270,6 +277,71 @@ it("rebuilds an image stored without its full-size variant, keeping its id and o
   const [row] = await db.select().from(mediaTable).where(eq(mediaTable.id, id));
   if (!row) throw new Error("The media row is gone");
   expect(mediaRefSchema.safeParse(mediaRef(row)).error?.issues).toBeUndefined();
+
+  const [withRetained] = await db.select().from(mediaTable).where(eq(mediaTable.id, id));
+  expect(withRetained?.retainedBytes).toBe(png.length + 4);
+
+  const [again, overlapping] = await Promise.allSettled([
+    reprocessMedia(deps, principal, siteId, id),
+    reprocessMedia(deps, principal, siteId, id),
+  ]).then((results) =>
+    results
+      .sort((a, b) => a.status.localeCompare(b.status))
+      .map((r) => ("value" in r ? r.value : r.reason)),
+  );
+  expect(overlapping).toMatchObject({ code: "conflict", details: { reason: "media_changed" } });
+  const files = await storage.list(`sites/${siteId}/media/${id}/`);
+  expect(files.sort()).toEqual(
+    [
+      old.original,
+      old.variant,
+      again.storageKey,
+      ...again.variants.map((v: { storageKey: string }) => v.storageKey),
+    ].sort(),
+  );
+
+  await deleteMedia(deps, principal, siteId.toUpperCase(), id.toUpperCase());
+  expect(await storage.list(`sites/${siteId}/media/${id}/`)).toEqual([]);
+});
+
+it("stores no more for a workspace than it may, over all its sites", async () => {
+  const workspaceId = await seedWorkspace(db, "full");
+  const key = keyPrincipal(workspaceId, allScopes);
+  const first = (await seedSite(db, workspaceId, "full-1")).siteId;
+  const second = (await seedSite(db, workspaceId, "full-2")).siteId;
+  const limited = { ...deps, media: { ...deps.media, maxWorkspaceBytes: 100 } };
+  const upload = (site: string, length: number) =>
+    uploadMediaBytes(limited, key, site, {
+      bytes: Buffer.from("x".repeat(length)),
+      filename: "notes.txt",
+    }).then(() => "stored", codeOf);
+  expect(await upload(first, 60)).toBe("stored");
+  expect(await upload(second, 41)).toBe("conflict");
+  expect(await storage.list(`sites/${second}/`)).toEqual([]);
+  expect(await upload(second, 40)).toBe("stored");
+});
+
+it("takes in two files of a workspace at once and leaves room for other workspaces", async () => {
+  const started: string[] = [];
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const upload = (by: Principal, site: string, name: string) =>
+    uploadMedia(deps, by, site, async (ingest) => {
+      started.push(name);
+      await released;
+      return { file: await ingest([Buffer.from(name)], `${name}.txt`) };
+    });
+  const otherWorkspace = await seedWorkspace(db, "other-uploads");
+  const otherSite = (await seedSite(db, otherWorkspace, "other-uploads")).siteId;
+  const uploads = ["a1", "a2", "a3"].map((name) => upload(principal, siteId, name));
+  await vi.waitFor(() => expect(started).toHaveLength(2));
+  uploads.push(upload(keyPrincipal(otherWorkspace, allScopes), otherSite, "b1"));
+  await vi.waitFor(() => expect(started).toContain("b1"));
+  expect(started).toHaveLength(3);
+  release();
+  expect((await Promise.all(uploads)).every(({ created }) => created)).toBe(true);
 });
 
 it("refuses to delete media the draft uses, saying where", async () => {

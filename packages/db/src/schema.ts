@@ -252,6 +252,8 @@ export const media = pgTable(
     sourceUrl: text("source_url"),
     /** Resized copies of an image, in the shape site documents carry them. */
     variants: jsonb("variants").$type<MediaVariant[]>().notNull().default([]),
+    /** The size of the files of earlier rebuilds, kept because a snapshot shows them. */
+    retainedBytes: bigint("retained_bytes", { mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

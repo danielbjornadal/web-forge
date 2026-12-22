@@ -184,6 +184,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
         audio: 1024 * 1024,
         video: 1024 * 1024,
       },
+      maxWorkspaceBytes: 1024 * 1024 * 1024,
       maxImagePixels: 10_000_000,
       fetch: { timeoutMs: 5000, extraPorts: [], allowPrivate: false },
     },

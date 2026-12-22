@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { MediaVariantFormat } from "@forge/schema";
 import sharp, { type Metadata, type Sharp } from "sharp";
 import { AppError } from "../../errors";
+import { workSlots } from "../work-slots";
 import type { DetectedType } from "./detect";
 
 /** Widths of the resized copies; see `variantWidthsFor` for the ones an image gets. */
@@ -88,28 +89,16 @@ export function processImage(
   maxPixels: number,
   options: { keepLossyOriginal?: boolean } = {},
 ): Promise<ProcessedImage> {
-  return withImageSlot(() => encodeImage(input, type, dir, maxPixels, options));
+  return imageSlots.run(new Set([undefined]), () =>
+    encodeImage(input, type, dir, maxPixels, options),
+  );
 }
 
 /**
  * Images processed at once. Each one decodes up to `maxPixels` about nine times, so more at
  * once would take the API's CPU and memory from every other request; the rest wait their turn.
  */
-const IMAGE_SLOTS = 2;
-let busySlots = 0;
-const waiting: (() => void)[] = [];
-
-async function withImageSlot<T>(task: () => Promise<T>): Promise<T> {
-  if (busySlots < IMAGE_SLOTS) busySlots++;
-  else await new Promise<void>((resolve) => waiting.push(resolve));
-  try {
-    return await task();
-  } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else busySlots--;
-  }
-}
+const imageSlots = workSlots({ max: 2 });
 
 async function encodeImage(
   input: string,

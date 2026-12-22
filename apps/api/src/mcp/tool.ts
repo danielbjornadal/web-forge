@@ -118,6 +118,8 @@ const hints: Partial<Record<string, string>> = {
 const reasonHints: Partial<Record<string, string>> = {
   "conflict:hostname_taken":
     "Another site uses this hostname. Check the site and the hostname; never remove another site's domain to free it.",
+  "conflict:storage_limit":
+    "The workspace's media take all the space they may (details.maxBytes). Delete media no site uses with forge_delete_media, or ask the operator for more.",
   "conflict:domain_limit":
     "The site has the most domains it may have (details.max). Remove one with forge_remove_domain first.",
   "conflict:domain_not_active":

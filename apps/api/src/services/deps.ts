@@ -22,6 +22,8 @@ export type MediaKindLimits = { image: number; document: number; audio: number; 
 export type MediaSettings = {
   /** Largest accepted file per media kind, in bytes. */
   maxBytes: MediaKindLimits;
+  /** The most bytes the media of one workspace may take, resized copies included. */
+  maxWorkspaceBytes: number;
   /** Largest accepted image, in pixels (width × height × frames). */
   maxImagePixels: number;
   fetch: {

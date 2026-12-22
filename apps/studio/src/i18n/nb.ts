@@ -287,6 +287,8 @@ export const nb: Messages = {
     usedInCollection: "I en samling",
     usedLive: "På det publiserte nettstedet (publiser uten den først)",
     tooLarge: "Filen er for stor.",
+    storageFull: "Det er ikke plass til flere filer. Slett noen dere ikke bruker.",
+    busy: "Mange filer lastes opp nå. Prøv igjen om litt.",
     unsupported: "Denne filtypen støttes ikke.",
     urlNotAllowed: "Filer kan ikke hentes fra denne adressen.",
     fetchFailed: "Filen kunne ikke hentes. Sjekk adressen.",

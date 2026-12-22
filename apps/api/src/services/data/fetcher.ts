@@ -8,6 +8,7 @@ import {
   nodeFetchTransport,
   type UrlFetchTransport,
 } from "../media/fetch-url";
+import { workSlots } from "../work-slots";
 
 /** Why a data source could not be read; `reason` is machine-readable (`too_large`, `not_json`, `private_address` …). */
 export type DataFetchError = { code: ErrorCode; reason: string; message: string };
@@ -118,66 +119,12 @@ export function createDataFetcher(
   const entries = new Map<string, Entry>();
   const owners = new Map<string, number>();
   let total = 0;
-  const maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
-  const maxPerOwner = options.maxPerOwner ?? DEFAULT_MAX_PER_OWNER;
-  let running = 0;
-  const runningOf = new Map<string, number>();
-  /** The fetches waiting for a slot, by address in order, each with the workspaces that read it. */
-  const queued = new Map<
-    string,
-    { owners: Set<string | undefined>; start: (owner: string | undefined) => void }
-  >();
-
-  const hasSlot = (owner: string | undefined) =>
-    running < maxConcurrent && (owner === undefined || (runningOf.get(owner) ?? 0) < maxPerOwner);
-
-  const occupy = (owner: string | undefined, sign: 1 | -1) => {
-    running += sign;
-    if (owner === undefined) return;
-    const fetches = (runningOf.get(owner) ?? 0) + sign;
-    if (fetches > 0) runningOf.set(owner, fetches);
-    else runningOf.delete(owner);
-  };
-
-  /** Starts the first waiting fetch that one of its readers has a slot for, on that reader's account. */
-  const startNext = () => {
-    for (const [url, { owners, start }] of queued)
-      for (const owner of owners) {
-        if (!hasSlot(owner)) continue;
-        queued.delete(url);
-        occupy(owner, 1);
-        start(owner);
-        return;
-      }
-  };
-
-  /** Lets another workspace that reads a waiting address start its fetch. */
-  const joinQueued = (url: string, owner: string | undefined) => {
-    const waiting = queued.get(url);
-    if (!waiting) return;
-    waiting.owners.add(owner);
-    startNext();
-  };
-
-  /** Runs `task`, the fetch of `url`, once one of its readers has a slot. */
-  async function inSlot<T>(
-    url: string,
-    owner: string | undefined,
-    task: () => Promise<T>,
-  ): Promise<T> {
-    let holder = owner;
-    if (hasSlot(owner)) occupy(owner, 1);
-    else
-      holder = await new Promise<string | undefined>((start) =>
-        queued.set(url, { owners: new Set([owner]), start }),
-      );
-    try {
-      return await task();
-    } finally {
-      occupy(holder, -1);
-      startNext();
-    }
-  }
+  const slots = workSlots({
+    max: options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
+    perOwner: options.maxPerOwner ?? DEFAULT_MAX_PER_OWNER,
+  });
+  /** The workspaces that read an address whose fetch waits for a slot; any of them may start it. */
+  const waitingReaders = new Map<string, Set<string | undefined>>();
 
   const account = (entry: Entry, sign: 1 | -1) => {
     total += sign * entry.size;
@@ -283,7 +230,12 @@ export function createDataFetcher(
     owner: string | undefined,
   ): Promise<DataRead> {
     try {
-      const { value, length } = await inSlot(url, owner, () => fetchJson(url));
+      const readers = new Set([owner]);
+      waitingReaders.set(url, readers);
+      const { value, length } = await slots.run(readers, () => {
+        waitingReaders.delete(url);
+        return fetchJson(url);
+      });
       const fetchedAt = now();
       const dataValue: DataValue = { value, fetchedAt: new Date(fetchedAt).toISOString() };
       store(url, {
@@ -342,7 +294,8 @@ export function createDataFetcher(
     read(url, refreshSeconds, readOptions = {}) {
       const entry = entries.get(url);
       if (entry?.pending) {
-        joinQueued(url, readOptions.owner ?? entry.owner);
+        waitingReaders.get(url)?.add(readOptions.owner ?? entry.owner);
+        slots.startNext();
         return within(entry.pending, entry, readOptions.waitMs);
       }
       const at = now();

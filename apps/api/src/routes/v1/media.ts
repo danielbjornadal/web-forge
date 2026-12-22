@@ -13,6 +13,7 @@ import {
   updateMedia,
   uploadMedia,
 } from "../../services/media/service";
+import { failWhenStalled } from "../../services/media/stall";
 import { readJson } from "./http";
 
 const MAX_FORM_FIELD_BYTES = 64 * 1024;
@@ -34,14 +35,15 @@ export function mediaRoutes(deps: ServiceDeps) {
        * or as the raw body, with `?filename=` and `?alt=` in the query.
        */
       .post(base, async (c) => {
-        const body = c.req.raw.body;
-        if (!body) throw new AppError("validation_failed", "Send the file in the request body");
+        const sent = c.req.raw.body;
+        if (!sent) throw new AppError("validation_failed", "Send the file in the request body");
         const boundary = multipartBoundary(c.req.header("content-type"));
         const result = await uploadMedia(
           deps,
           c.get("principal"),
           c.req.param("siteId"),
           async (ingest, limits) => {
+            const body = failWhenStalled(sent);
             const largest = Math.max(limits.image, limits.document, limits.audio, limits.video);
             const declared = Number(c.req.header("content-length"));
             if (Number.isFinite(declared) && declared > largest + MAX_FORM_FIELD_BYTES * 4)
