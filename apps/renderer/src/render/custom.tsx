@@ -43,7 +43,8 @@ function rewriteSrcset(value: string, urls: SiteUrls): string {
 }
 
 const tagPattern = /<[A-Za-z][^>]*>/g;
-const urlAttributePattern = /(\s(?:href|src|srcset)=")([^"]*)"/g;
+/** One whole attribute with its value, so text inside a value is never read as an attribute. */
+const attributePattern = /(\s+)([^\s"=<>]+)="([^"]*)"/g;
 
 /**
  * Puts root-relative `href`, `src` and `srcset` addresses of custom section HTML under
@@ -53,10 +54,10 @@ const urlAttributePattern = /(\s(?:href|src|srcset)=")([^"]*)"/g;
 export function rewriteRootRelativeUrls(html: string, urls: SiteUrls): string {
   if (urls.basePath === "" && urls.linkQuery === "") return html;
   return html.replace(tagPattern, (tag) =>
-    tag.replace(urlAttributePattern, (_match, start: string, value: string) => {
-      const name = start.trim().slice(0, -2);
-      const rewritten = name === "srcset" ? rewriteSrcset(value, urls) : rewriteUrl(value, urls);
-      return `${start}${rewritten}"`;
+    tag.replace(attributePattern, (attribute, space: string, name: string, value: string) => {
+      if (name === "srcset") return `${space}srcset="${rewriteSrcset(value, urls)}"`;
+      if (name === "href" || name === "src") return `${space}${name}="${rewriteUrl(value, urls)}"`;
+      return attribute;
     }),
   );
 }

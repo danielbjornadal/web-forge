@@ -23,7 +23,7 @@ import type {
 const seeded = validateSiteDocument(demoDocument({ home: "page-home", about: "page-about" }));
 if (!seeded.ok) throw new Error("The seeded document is invalid");
 const boardHtml =
-  '<section id="board"><a href="/om-oss">Om oss</a><img src="/_media/logo-svg/original" srcset="/_media/logo-svg/w480.webp 480w, /_media/logo-svg/w960.webp 960w" alt=""></section>';
+  '<section id="board"><a href="/om-oss">Om oss</a><img src="/_media/logo-svg/original" srcset="/_media/logo-svg/w480.webp 480w, /_media/logo-svg/w960.webp 960w" alt=""><p title=" srcset=" class="note">Merk</p></section>';
 const document: SiteDocument = {
   ...seeded.document,
   pages: seeded.document.pages.map((page) =>
@@ -321,6 +321,7 @@ it.each<[string, string, string, number, Check?]>([
       expect(body).toContain(
         `srcset="${prefix}/_media/logo-svg/w480.webp 480w, ${prefix}/_media/logo-svg/w960.webp 960w"`,
       );
+      expect(body).toContain('<p title=" srcset=" class="note">Merk</p>');
       expect(body).toContain('data-section-id="unrendered"');
     },
   ],

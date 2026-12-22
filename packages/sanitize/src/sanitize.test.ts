@@ -20,6 +20,11 @@ const cases: Array<[string, string, string]> = [
     "<p>b</p>",
   ],
   ["drops on* handlers", '<div onclick="alert(1)" class="x">c</div>', '<div class="x">c</div>'],
+  [
+    "drops an aria attribute whose name holds more than letters",
+    '<a aria-label="b" aria-,onmouseover="alert(1)">c</a>',
+    '<a aria-label="b">c</a>',
+  ],
   ["drops javascript: href", '<a href="javascript:alert(1)">d</a>', "<a>d</a>"],
   [
     "drops entity-encoded javascript: href",

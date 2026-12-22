@@ -159,7 +159,7 @@ const svgTagSet = new Set(svgTags);
 function attributeAllowed(tag: string, name: string): boolean {
   return (
     globalAttributes.includes(name) ||
-    name.startsWith("aria-") ||
+    /^aria-[a-z]+$/.test(name) ||
     (tagAttributes[tag]?.includes(name) ?? false)
   );
 }
