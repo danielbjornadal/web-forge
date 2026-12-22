@@ -175,6 +175,10 @@ export type BookingView = {
   employee: { id: string | null; name: string };
   customer: { id: string; name: string; email: string | null; phone: string | null };
   comment: string | null;
+  /** The name and phone the visitor gave, where the customer's record has others. */
+  given: { name: string | null; phone: string | null };
+  /** The consent text the visitor accepted. */
+  consent: string | null;
   reminderSentAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -197,6 +201,8 @@ export function bookingView(
     employee: { id: row.employeeId, name: row.employeeName },
     customer,
     comment: row.comment,
+    given: { name: row.givenName, phone: row.givenPhone },
+    consent: row.consent,
     reminderSentAt: row.reminderSentAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

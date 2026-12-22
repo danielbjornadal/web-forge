@@ -1,5 +1,5 @@
 import type { BlockList } from "node:net";
-import { findBookingSection, type SiteDocument } from "@forge/schema";
+import { findBookingSection, type SiteDocument, type SiteLocale } from "@forge/schema";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AppEnv } from "../app";
@@ -112,6 +112,8 @@ export async function bookingRequest(
     /** The hostname the request was sent to. */
     hostname: string;
     document: SiteDocument;
+    /** The further language of the page the section is on; absent for the main language. */
+    locale?: SiteLocale | undefined;
     sectionId: string;
     action: BookingAction;
     settings: BookingSettings;
@@ -177,6 +179,7 @@ export async function bookingRequest(
       pagePath: found.page.path,
       fields,
       hostname: input.hostname,
+      ...(input.locale && { locale: input.locale }),
       ...(ip && { ip }),
       ...(turnstileToken && { turnstileToken }),
     },

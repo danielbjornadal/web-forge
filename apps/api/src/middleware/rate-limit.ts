@@ -1,11 +1,11 @@
 import { isIP } from "node:net";
+import { addressKey, tokenBuckets } from "@forge/config/rate-limit";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import ipaddr from "ipaddr.js";
 import type { AppEnv } from "../env";
 import { AppError } from "../errors";
-import { tokenBuckets } from "../services/rate-limit";
 
 /** Ranges whose peers are the proxies and services in front of the API, whose visitor header is believed. */
 const proxyRanges = new Set(["private", "loopback", "uniqueLocal", "linkLocal"]);
@@ -30,13 +30,9 @@ function peerAddress(c: Context<AppEnv>): string | undefined {
 export function clientKey(c: Context<AppEnv>, clientIpHeader: string): string {
   const peer = peerAddress(c);
   if (!peer) return "unknown";
-  let ip = ipaddr.process(peer);
-  if (proxyRanges.has(ip.range())) {
-    const real = c.req.header(clientIpHeader)?.trim();
-    if (real && ipaddr.isValid(real)) ip = ipaddr.process(real);
-  }
-  if (ip.kind() === "ipv4") return ip.toString();
-  return `${(ip as ipaddr.IPv6).parts.slice(0, 4).join(":")}::/64`;
+  const behindProxy = proxyRanges.has(ipaddr.process(peer).range());
+  const visitor = behindProxy ? addressKey(c.req.header(clientIpHeader)?.trim()) : null;
+  return visitor ?? addressKey(peer) ?? "unknown";
 }
 
 /**

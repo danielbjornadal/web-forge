@@ -6,6 +6,8 @@ import {
   customerNotes,
   customers,
   eq,
+  isNotNull,
+  lt,
   sites,
   sql,
 } from "@forge/db";
@@ -129,9 +131,25 @@ export async function purgeCustomers(
   });
 }
 
+/** Clears the hashed visitor addresses of bookings made over a day ago, which no rate limit counts any more. */
+export async function forgetVisitorAddresses(
+  db: ServiceDeps["db"],
+  now: Date,
+): Promise<{ cleared: number }> {
+  const cleared = await db
+    .update(bookings)
+    // The booking itself is unchanged: its `updatedAt` decides how long the customer is kept.
+    .set({ ipHash: null, updatedAt: sql`${bookings.updatedAt}` })
+    .where(
+      and(isNotNull(bookings.ipHash), lt(bookings.createdAt, new Date(now.getTime() - DAY_MS))),
+    )
+    .returning({ id: bookings.id });
+  return { cleared: cleared.length };
+}
+
 /**
- * Sends due reminders every five minutes and purges old customers a minute after start and
- * then once a day. Returns a function that stops both.
+ * Sends due reminders every five minutes, and a minute after start and then once a day
+ * purges old customers and clears old visitor addresses. Returns a function that stops both.
  */
 export function scheduleBookingJobs(
   deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "clock" | "bookings">,
@@ -152,6 +170,10 @@ export function scheduleBookingJobs(
     }).then(
       (result) => deps.logger.info(result, "Customer retention ran"),
       (error: unknown) => deps.logger.error({ err: error }, "Customer retention failed"),
+    );
+    forgetVisitorAddresses(deps.db, deps.clock.now()).then(
+      (result) => deps.logger.info(result, "Visitor addresses of bookings cleared"),
+      (error: unknown) => deps.logger.error({ err: error }, "Clearing visitor addresses failed"),
     );
   };
   const reminders = setInterval(remind, REMINDER_INTERVAL_MS);

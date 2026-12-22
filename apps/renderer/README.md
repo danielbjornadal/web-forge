@@ -136,7 +136,7 @@ Logs carry the site and section ids of a dropped or refused post and its reason,
 
 ## Booking
 
-A booking section's page holds a form for the visitor's details, and a text for when the site takes no bookings, shown also without script. On pages with a booking section the renderer loads `booking.<hash>.js`, which says it is finding free times, asks the section's endpoint what it offers and, when the site takes bookings (it is live and booking is on), builds the choice of service, employee, day and free time around the form. The endpoints are on the site's own host, like contact form posts:
+A booking section's page holds a form for the visitor's details, and a text for when the site takes no bookings, shown also without script. On pages with a booking section the renderer loads `booking.<hash>.js`, which says it is finding free times, asks the section's endpoint what it offers and, when the site takes bookings (it is live and booking is on), builds the choice of service, employee, day and free time around the form. The endpoints are on the site's own host, like contact form posts, and on a page in a further language under its prefix (`/en/_forge/booking/<sectionId>`), which the API then gets as `locale`:
 
 | Request                                           | Forwarded to the API under `${API_INTERNAL_URL}/internal/sites/<siteId>/` | Answers                                                                                  |
 | ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -154,6 +154,10 @@ The script sends `windowMinutes` for an arrival window. If the window length or 
 The published section controls whether the form asks for a visit address (`addressInput`) and a comment (`commentInput`), with an optional `commentLabel` and `commentPrompt`. The API ignores hidden fields. The submitted `address` and `comment` stay on the booking for staff; neither is in the public booking, manage or cancel responses or in booking e-mails.
 
 Every call carries `Authorization: Bearer <FORMS_INTERNAL_TOKEN>`. A booking is checked like a contact form post: the origin (`403` with `invalid`), the body, the honeypot `website`, the signed `_ts` (bound to the booking section) and the visitor's address behind `RENDERER_TRUSTED_PROXIES`; a dropped one is answered `{ ok: true, status: "requested" }`. A refusal answers `{ ok: false, code }`, with `code` `closed` (`404`: no such booking section, or the site takes no bookings), `slot_taken` (`409`), `invalid` (`422`, with `issues`, or `400`), `captcha_failed` (`400`), `rate_limited` (`429`), `link_invalid` (`404`), `too_late` (`409`: too late to cancel with the link), `not_held` (`409`: the booking is already cancelled, declined or over) or `unavailable` (`502`). The link in a booking e-mail ends in `#booking=<token>`; the script reads it from the address fragment, which browsers never send to a server, removes it from the address bar and shows the booking with a button to cancel it. With `TURNSTILE_SITE_KEY` set, the booking form shows the Turnstile widget as contact forms do.
+
+## Rate limits
+
+A visitor may send 300 requests a minute to `/_forge/forms/…` and `/_forge/booking/…`, over every site and the previews together, with bursts up to that many. Beyond it the renderer answers `429` with `{ ok: false, code: "rate_limited" }` and `Retry-After`, without asking the API. It counts in memory, per process, by the visitor's address behind `RENDERER_TRUSTED_PROXIES`; an IPv6 address counts by its /64. The API holds accepted messages and bookings to [lower limits](../../README.md#contact-forms).
 
 ## Media delivery
 

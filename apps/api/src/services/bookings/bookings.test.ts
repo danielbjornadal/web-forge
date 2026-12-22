@@ -5,6 +5,7 @@ import {
   customerNotes,
   customers,
   eq,
+  formSubmissions,
   siteMembers,
   users,
 } from "@forge/db";
@@ -26,13 +27,14 @@ import type { ServiceDeps } from "../deps";
 import { createBooking, listBookings, updateBooking } from "./bookings";
 import {
   createCustomer,
+  deleteCustomer,
   exportCustomers,
   type ListCustomersQuery,
   listCustomerFields,
   listCustomers,
   listCustomerTags,
 } from "./customers";
-import { purgeCustomers, sendBookingReminders } from "./jobs";
+import { forgetVisitorAddresses, purgeCustomers, sendBookingReminders } from "./jobs";
 import {
   createEmployee,
   createService,
@@ -395,4 +397,49 @@ it("purges only customers nothing has touched within the retention period", asyn
   const left = (await db.select({ id: customers.id }).from(customers)).map((c) => c.id);
   expect(left.sort()).toEqual([booked, noted].sort());
   expect(left).not.toContain(untouched);
+});
+
+it("deletes a customer with the site's messages from their address", async () => {
+  const email = "kari@example.com";
+  const { id } = await createCustomer(deps, people.staff, ids.site, { name: "Kari", email });
+  await db.delete(formSubmissions);
+  const message = (siteId: string, from: string) => ({
+    siteId,
+    pagePath: "/",
+    sectionId: "contact",
+    data: { email: from, message: "Hei" },
+  });
+  await db
+    .insert(formSubmissions)
+    .values([
+      message(ids.site, "Kari@Example.com"),
+      message(ids.site, "ola@example.com"),
+      message(ids.other, email),
+    ]);
+  const bookingsKey = keyPrincipal(ids.workspace, ["bookings"]);
+  expect(await outcomeOf(deleteCustomer(deps, bookingsKey, ids.site, id))).toBe("forbidden");
+  await deleteCustomer(deps, people.staff, ids.site, id);
+  const left = await db.select().from(formSubmissions);
+  expect(left.map((m) => [m.siteId, m.data.email]).sort()).toEqual(
+    [
+      [ids.site, "ola@example.com"],
+      [ids.other, email],
+    ].sort(),
+  );
+});
+
+it("clears the visitor's address of a booking after a day without touching the booking", async () => {
+  const made = new Date("2026-12-20T10:00:00Z");
+  const { id } = await book(people.staff, nextStart());
+  await db
+    .update(bookings)
+    .set({ ipHash: "a".repeat(32), createdAt: made, updatedAt: made })
+    .where(eq(bookings.id, id));
+  const hashAt = async (now: string) => {
+    await forgetVisitorAddresses(db, new Date(now));
+    const [row] = await db.select().from(bookings).where(eq(bookings.id, id));
+    return row;
+  };
+  expect((await hashAt("2026-12-21T09:59:00Z"))?.ipHash).toBe("a".repeat(32));
+  expect(await hashAt("2026-12-21T10:01:00Z")).toMatchObject({ ipHash: null, updatedAt: made });
 });

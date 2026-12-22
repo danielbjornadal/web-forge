@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { addressKey } from "@forge/config/rate-limit";
 import {
   and,
   count,
@@ -25,7 +26,6 @@ import {
   siteLocales,
   translateDocument,
 } from "@forge/schema";
-import ipaddr from "ipaddr.js";
 import { z } from "zod";
 import { AppError } from "../../errors";
 import type { Logger } from "../../logger";
@@ -115,19 +115,14 @@ export function parseSubmissionFields(
 }
 
 /**
- * The part of an address that names a visitor: the whole IPv4 address, the /64 of IPv6.
- * Visitors without a valid address share the key `unknown`, so they share one rate limit.
+ * HMAC-SHA256 of the visitor's address with `FORMS_IP_SALT`, cut to 32 hex digits. Visitors
+ * without a valid address share the key `unknown`, so they share one rate limit.
  */
-function addressKey(ip: string | undefined): string {
-  if (!ip || !(ipaddr.IPv4.isValidFourPartDecimal(ip) || ipaddr.IPv6.isValid(ip))) return "unknown";
-  const address = ipaddr.process(ip);
-  if (address.kind() === "ipv4") return address.toString();
-  return `${(address as ipaddr.IPv6).parts.slice(0, 4).join(":")}::/64`;
-}
-
-/** HMAC-SHA256 of the visitor's address with `FORMS_IP_SALT`, cut to 32 hex digits. */
 export function hashIp(ip: string | undefined, salt: string): string {
-  return createHmac("sha256", salt).update(addressKey(ip)).digest("hex").slice(0, 32);
+  return createHmac("sha256", salt)
+    .update(addressKey(ip) ?? "unknown")
+    .digest("hex")
+    .slice(0, 32);
 }
 
 /**

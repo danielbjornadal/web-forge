@@ -162,6 +162,13 @@
       "when": 1797965954291,
       "tag": "0023_domain_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797965954292,
+      "tag": "0025_booking_details",
+      "breakpoints": true
     }
   ]
 }

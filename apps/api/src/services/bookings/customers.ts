@@ -160,13 +160,15 @@ const emailTaken = (customerId?: string) =>
 
 /**
  * The customer a booking with these details belongs to: the one with the same e-mail
- * address, whose phone is filled in only when it has none, or a new one. Run under the
- * site's booking lock, so two bookings of a new address make one customer.
+ * address, or a new one. Staff fill in the phone of a customer without one; a visitor, whose
+ * address nobody has checked, changes nothing. Run under the site's booking lock, so two
+ * bookings of a new address make one customer.
  */
 export async function customerForBooking(
   tx: DbOrTx,
   siteId: string,
   details: ContactDetails,
+  by: "staff" | "visitor",
 ): Promise<Customer> {
   const email = details.email?.toLowerCase() || null;
   const phone = details.phone?.trim() || null;
@@ -177,7 +179,7 @@ export async function customerForBooking(
       .where(and(eq(customers.siteId, siteId), eq(customers.email, email)))
       .for("update");
     if (existing) {
-      if (existing.phone || !phone) return existing;
+      if (by === "visitor" || existing.phone || !phone) return existing;
       const [updated] = await tx
         .update(customers)
         .set({ phone })
@@ -344,6 +346,10 @@ async function findCustomer(db: DbOrTx, siteId: string, customerId: string): Pro
   return row;
 }
 
+/** The site's contact form messages from `email`, which is lowercase. */
+const sentFrom = (siteId: string, email: string) =>
+  and(eq(formSubmissions.siteId, siteId), sql`lower(${formSubmissions.data}->>'email') = ${email}`);
+
 const EXCERPT_LENGTH = 300;
 /** The most bookings, notes and messages of a customer shown, the newest. */
 const HISTORY_LIMIT = 200;
@@ -379,12 +385,7 @@ export async function getCustomer(
     ? await deps.db
         .select()
         .from(formSubmissions)
-        .where(
-          and(
-            eq(formSubmissions.siteId, site.id),
-            sql`lower(${formSubmissions.data}->>'email') = ${customer.email}`,
-          ),
-        )
+        .where(sentFrom(site.id, customer.email))
         .orderBy(desc(formSubmissions.createdAt))
         .limit(HISTORY_LIMIT)
     : [];
@@ -501,7 +502,7 @@ export async function updateCustomer(
   return customerView(row);
 }
 
-/** Deletes the customer with their bookings and notes. */
+/** Deletes the customer with their bookings and notes, and the contact form messages from their address. */
 export async function deleteCustomer(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
@@ -518,14 +519,22 @@ export async function deleteCustomer(
     const [row] = await tx
       .delete(customers)
       .where(and(eq(customers.id, customerId), eq(customers.siteId, site.id)))
-      .returning({ id: customers.id });
+      .returning({ email: customers.email });
     if (!row) throw customerNotFound();
+    const messages = row.email
+      ? await tx
+          .delete(formSubmissions)
+          .where(sentFrom(site.id, row.email))
+          .returning({ id: formSubmissions.id })
+      : [];
+    // Deleting messages takes the right to handle them; a refusal undoes the whole deletion.
+    if (messages.length > 0) await authorizeSite(tx, principal, siteId, "inbox");
     await recordAudit(tx, {
       actor: principal,
       workspaceId: site.workspaceId,
       siteId: site.id,
       action: "customer.delete",
-      details: { customerId, bookings: booked?.n ?? 0 },
+      details: { customerId, bookings: booked?.n ?? 0, messages: messages.length },
     });
   });
 }

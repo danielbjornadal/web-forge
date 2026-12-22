@@ -1,3 +1,4 @@
+import { addressKey, tokenBuckets } from "@forge/config/rate-limit";
 import { isLive } from "@forge/db/renderer";
 import type { RenderContextValue } from "@forge/kit";
 import {
@@ -17,7 +18,7 @@ import {
   bookingRequest,
   previewBookingRequest,
 } from "./booking/route";
-import { crossOriginPost, type FormSettings, receiveFormPost } from "./forms/route";
+import { clientIp, crossOriginPost, type FormSettings, receiveFormPost } from "./forms/route";
 import { signFormToken } from "./forms/token";
 import { contentSecurityPolicy, htmlHeaders } from "./headers";
 import type { Logger } from "./logger";
@@ -29,7 +30,7 @@ import { escapeHtml } from "./render/html";
 import { inLanguage, languageOfPath, pageLanguages } from "./render/languages";
 import { notFoundPage, pageHasForm, renderPage } from "./render/page";
 import { faviconMedia } from "./render/seo";
-import { mediaPath as mediaFilePath, type SiteUrls, sitePath } from "./render/urls";
+import { bookingPath, mediaPath as mediaFilePath, type SiteUrls, sitePath } from "./render/urls";
 import { routePath } from "./routing";
 import type { DocumentSource, HostResolver, LiveContent, LiveOverlay, MediaStore } from "./sources";
 
@@ -39,9 +40,14 @@ const previewPath = /^\/_preview\/([A-Za-z0-9._~-]{16,512})(\/.*)?$/;
 const mediaPath = /^\/_media\/([^/]+)\/([^/]+)$/;
 const formPath = /^(?:\/([a-z]{2}))?\/_forge\/forms\/([A-Za-z0-9_-]{1,64})$/;
 const previewFormPath = /^\/_preview\/[^/]+(?:\/[a-z]{2})?\/_forge\/forms\/[^/]+$/;
-const bookingPath = /^\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(?:\/(slots|manage|cancel))?$/;
-const previewBookingPath = /^\/_preview\/[^/]+\/_forge\/booking\//;
-const draftBookingPath = /^\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(\/slots)?$/;
+const bookingRequestPath =
+  /^(?:\/([a-z]{2}))?\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(?:\/(slots|manage|cancel))?$/;
+const previewBookingPath = /^\/_preview\/[^/]+(?:\/[a-z]{2})?\/_forge\/booking\//;
+/** The requests that go on to the API: contact form posts and the booking sections' requests. */
+const forwardedPath = /^(?:\/_preview\/[^/]+)?(?:\/[a-z]{2})?\/_forge\/(?:forms|booking)\//;
+/** Forwarded requests of one visitor per minute, over every site. */
+const FORWARDED_PER_MINUTE = 300;
+const draftBookingPath = /^(?:\/[a-z]{2})?\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(\/slots)?$/;
 
 export type AppEnv = { Variables: { requestId: string; logger: Logger } };
 
@@ -185,6 +191,23 @@ export function createApp(deps: AppDeps) {
     ...(deps.forms.turnstileSiteKey && { turnstileSiteKey: deps.forms.turnstileSiteKey }),
   });
 
+  const visitors = tokenBuckets({
+    burst: FORWARDED_PER_MINUTE,
+    windowMs: 60_000,
+    now: () => now().getTime(),
+  });
+  app.use(async (c, next) => {
+    if (!forwardedPath.test(c.req.path)) return next();
+    const { trustedProxies, clientIpHeader } = deps.forms;
+    const visitor = addressKey(clientIp(c, trustedProxies, clientIpHeader)) ?? "unknown";
+    const wait = visitors.take(visitor);
+    if (wait === null) return next();
+    return c.json({ ok: false, code: "rate_limited" }, 429, {
+      "Cache-Control": "no-store",
+      "Retry-After": String(Math.ceil(wait / 1000)),
+    });
+  });
+
   app.get("/_forge/healthz", (c) => c.json({ status: "ok" }));
   app.get("/_forge/readyz", async (c) => {
     const report = await checkReadiness(deps.readiness, READINESS_TIMEOUT_MS);
@@ -227,7 +250,6 @@ export function createApp(deps: AppDeps) {
       issues?: Issue[];
       headers: Record<string, string>;
       form: NonNullable<RenderContextValue["form"]>;
-      booking?: NonNullable<RenderContextValue["booking"]>;
     },
   ): Response {
     const { locale, rest } = languageOfPath(input.requestPath, input.served);
@@ -252,7 +274,9 @@ export function createApp(deps: AppDeps) {
       now: now(),
       form: input.form,
       languages: pageLanguages(input.document, input.served, page.id, locale, input.urls),
-      ...(input.booking && { booking: input.booking }),
+      ...(deps.bookings && {
+        booking: { action: (sectionId: string) => bookingPath(urls, sectionId) },
+      }),
     });
     const headers: Record<string, string> = { ...input.headers };
     if (input.mode === "published" && input.form.turnstileSiteKey && pageHasForm(page))
@@ -315,12 +339,6 @@ export function createApp(deps: AppDeps) {
       issues: result.issues,
       headers: previewHeaders,
       form: formContext(result.siteId),
-      ...(deps.bookings && {
-        booking: {
-          action: (sectionId: string) =>
-            `/_preview/${token}/_forge/booking/${encodeURIComponent(sectionId)}`,
-        },
-      }),
     });
   }
 
@@ -328,8 +346,8 @@ export function createApp(deps: AppDeps) {
     const url = new URL(c.req.url);
     const path = url.pathname;
     const formPost = c.req.method === "POST" ? formPath.exec(path) : null;
-    const booking = bookingPath.exec(path);
-    const bookingAction = booking ? bookingActionOf(c.req.method, booking[2]) : null;
+    const booking = bookingRequestPath.exec(path);
+    const bookingAction = booking ? bookingActionOf(c.req.method, booking[3]) : null;
     if (booking && !bookingAction)
       return new Response("Method not allowed", { status: 405, headers: noStoreHeaders });
     if (c.req.method !== "GET" && c.req.method !== "HEAD" && !formPost && !bookingAction) {
@@ -376,10 +394,11 @@ export function createApp(deps: AppDeps) {
     const document = await deps.documents.published(site);
     if (!document || !site.publishedSnapshotId) return errorResponse(404);
     const served = siteLanguages(document, "published");
+    // The language of the page a form or booking section is on.
+    const prefix = formPost?.[1] ?? booking?.[1];
+    const locale = prefix === undefined ? undefined : localeOfPrefix(prefix);
+    if (prefix !== undefined && (!locale || !served.includes(locale))) return errorResponse(404);
     if (formPost?.[2]) {
-      const prefix = formPost[1];
-      const locale = prefix === undefined ? undefined : localeOfPrefix(prefix);
-      if (prefix !== undefined && (!locale || !served.includes(locale))) return errorResponse(404);
       return receiveFormPost(c, {
         siteId: site.id,
         snapshotId: site.publishedSnapshotId,
@@ -392,14 +411,15 @@ export function createApp(deps: AppDeps) {
         errorResponse,
       });
     }
-    if (booking?.[1] && bookingAction)
+    if (booking?.[2] && bookingAction)
       return deps.bookings
         ? bookingRequest(c, {
             siteId: site.id,
             snapshotId: site.publishedSnapshotId,
             hostname: host.hostname,
             document,
-            sectionId: booking[1],
+            locale,
+            sectionId: booking[2],
             action: bookingAction,
             settings: deps.bookings,
             now: now(),
@@ -473,11 +493,6 @@ export function createApp(deps: AppDeps) {
       noindex,
       headers: publishedHeaders,
       form: formContext(site.id, sent === "1" ? "sent" : sent === "error" ? "error" : undefined),
-      ...(deps.bookings && {
-        booking: {
-          action: (sectionId: string) => `/_forge/booking/${encodeURIComponent(sectionId)}`,
-        },
-      }),
     });
   });
 

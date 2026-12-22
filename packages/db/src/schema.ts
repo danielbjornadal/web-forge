@@ -695,11 +695,16 @@ export const bookings = pgTable(
     address: text("address"),
     /** What the customer wrote when booking. */
     comment: text("comment"),
+    /** The name and phone a website visitor gave, where the customer's record has others. */
+    givenName: text("given_name"),
+    givenPhone: text("given_phone"),
+    /** The consent text the visitor accepted when booking on the website. */
+    consent: text("consent"),
     /** The page of the booking section a website booking was made on, where its link leads. */
     pagePath: text("page_path"),
     /** One visitor submission, including retries after a lost reply. */
     submissionId: uuid("submission_id"),
-    /** HMAC of the visitor's address of a website booking, for the rate limits. */
+    /** HMAC of the visitor's address of a website booking, for the rate limits; cleared after a day. */
     ipHash: text("ip_hash"),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
     createdBy: text("created_by").notNull(),

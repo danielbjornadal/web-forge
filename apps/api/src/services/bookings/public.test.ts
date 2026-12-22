@@ -1,4 +1,13 @@
-import { bookingSettings, bookings, createDb, customers, eq, pages, sites } from "@forge/db";
+import {
+  bookingSettings,
+  bookings,
+  createDb,
+  customers,
+  eq,
+  pages,
+  sites,
+  siteTranslations,
+} from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import type { OpeningHours } from "@forge/schema";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
@@ -32,6 +41,7 @@ const mail = testMailer();
 /** Monday 07.01.2030 07:00 in Norway. */
 let now = new Date("2030-01-07T06:00:00Z");
 let deps: PublicBookingDeps;
+const consent = "Dere kan lagre det jeg skriver";
 const ref = { siteId: "", snapshotId: "", sectionId: "booking" };
 const ids = { quick: "", manual: "", employee: "", workspace: "" };
 
@@ -53,13 +63,18 @@ const outcomeOf = (promise: Promise<unknown>) =>
 let visitor = 0;
 const book = (
   fields: Record<string, string>,
-  { sectionId = ref.sectionId, ip = `203.0.113.${++visitor}` } = {},
+  {
+    sectionId = ref.sectionId,
+    ip = `203.0.113.${++visitor}`,
+    locale,
+  }: { sectionId?: string; ip?: string | undefined; locale?: "en-GB" } = {},
 ) =>
   createPublicBooking(deps, {
     ...ref,
     sectionId,
     pagePath: "/",
     ip,
+    ...(locale && { locale }),
     fields: {
       serviceId: ids.quick,
       startsAt: "2030-01-07T09:00:00.000Z",
@@ -88,12 +103,28 @@ beforeAll(async () => {
           {
             id: "visit",
             type: "booking",
-            props: { addressInput: "required", commentInput: "required" },
+            props: {
+              addressInput: "required",
+              commentInput: "required",
+              consentText: consent,
+            },
           },
         ],
       },
     })
     .where(eq(pages.id, homeId));
+  const [seeded] = await db.select().from(sites).where(eq(sites.id, siteId));
+  if (!seeded) throw new Error("No site");
+  await db
+    .update(sites)
+    .set({ settings: { ...seeded.settings, languages: [{ locale: "en-GB", live: true }] } })
+    .where(eq(sites.id, siteId));
+  await db.insert(siteTranslations).values({
+    siteId,
+    locale: "en-GB",
+    texts: [{ source: consent, value: "You may store what I write", slots: [] }],
+    paths: {},
+  });
   await claimSite(db, siteId);
   const owner = keyPrincipal(ids.workspace, allScopes);
   const snapshot = await publishSite(testServices(db), owner, siteId);
@@ -181,13 +212,64 @@ it.each<{
     fields: { startsAt: "2030-01-08T15:00:00.000Z" },
     expected: "rate_limited",
   },
+  {
+    name: "a visitor's 21st booking in a day",
+    arrange: async () => {
+      for (let i = 0; i < 20; i++) {
+        const startsAt = `2030-01-${String(8 + Math.floor(i / 8)).padStart(2, "0")}T${String(8 + (i % 8)).padStart(2, "0")}:00:00.000Z`;
+        await book({ startsAt, email: `day${i}@example.com` }, { ip: "198.51.100.7" });
+        await db.update(bookings).set({ createdAt: new Date(Date.now() - 2 * 3_600_000) });
+      }
+    },
+    fields: { startsAt: "2030-01-10T14:00:00.000Z" },
+    expected: "rate_limited",
+  },
+  {
+    name: "an address with ten bookings ahead",
+    arrange: async () => {
+      for (let i = 0; i < 10; i++)
+        await book({
+          startsAt: `2030-01-${i < 5 ? "08" : "09"}T${String(8 + (i % 5)).padStart(2, "0")}:00:00.000Z`,
+        });
+    },
+    fields: { startsAt: "2030-01-10T10:00:00.000Z", email: "Kari@example.com" },
+    expected: "rate_limited",
+  },
 ])("booking $name: $expected", async ({ fields = {}, arrange, expected }) => {
   await arrange?.();
   const ip = expected === "rate_limited" ? "198.51.100.7" : undefined;
   expect(await outcomeOf(book(fields, { ip }))).toBe(expected);
 });
 
-const visit = { address: "Testveien 14", comment: "Ring på bakdøren" };
+const visit = { address: "Testveien 14", comment: "Ring på bakdøren", consent: "yes" };
+
+it.each<{ locale?: "en-GB"; accepted: string }>([
+  { accepted: consent },
+  { locale: "en-GB", accepted: "You may store what I write" },
+])("keeps the consent in the language it was shown in: $accepted", async ({ locale, accepted }) => {
+  await book(
+    { ...visit, serviceId: ids.manual, windowMinutes: "120" },
+    { sectionId: "visit", ...(locale && { locale }) },
+  );
+  const [row] = await db.select({ consent: bookings.consent }).from(bookings);
+  expect(row?.consent).toBe(accepted);
+});
+
+it("keeps what a visitor gave on the booking and leaves the customer as recorded", async () => {
+  await db
+    .insert(customers)
+    .values({ siteId: ref.siteId, name: "Kari N.", email: "kari@example.com" });
+  await book({ ...visit, serviceId: ids.manual, windowMinutes: "120" }, { sectionId: "visit" });
+  const [row] = await db
+    .select({ booking: bookings, customer: customers })
+    .from(bookings)
+    .innerJoin(customers, eq(customers.id, bookings.customerId));
+  expect(row?.customer).toMatchObject({ name: "Kari N.", phone: null });
+  expect(row?.booking).toMatchObject({
+    givenName: "Kari Nordmann",
+    givenPhone: "+47 900 00 000",
+  });
+});
 
 it("requires reselection if the chosen window length changed", async () => {
   const request = book(
@@ -272,7 +354,8 @@ it("keeps visit details private and sends the requested arrival window for appro
   });
   const [row] = await db.select().from(bookings).where(eq(bookings.siteId, ref.siteId));
   if (!row) throw new Error("No booking");
-  expect(row).toMatchObject(visit);
+  const { address, comment } = visit;
+  expect(row).toMatchObject({ address, comment });
   const token = bookingLinkToken(deps.bookings.linkSecret, row.id);
   const managed = await manageBooking(deps, { siteId: ref.siteId, token });
   expect(managed).toMatchObject(result);
@@ -284,7 +367,7 @@ it("keeps visit details private and sends the requested arrival window for appro
     expect(message.html).toContain("09:00–11:00");
   }
   const exposed = JSON.stringify([result, managed, mail.sent]);
-  for (const value of Object.values(visit)) expect(exposed).not.toContain(value);
+  for (const value of [address, comment]) expect(exposed).not.toContain(value);
 });
 
 it("lets a link cancel only its own site's booking, and only until the cancellation notice", async () => {

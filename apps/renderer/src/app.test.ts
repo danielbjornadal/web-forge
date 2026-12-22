@@ -820,6 +820,15 @@ it.each<{
     },
   },
   {
+    name: "a booking on a page in a further language with its language",
+    host: "bilingual.no",
+    path: "/en/_forge/booking/home-booking",
+    body: () => form({ ...booking, _ts: renderedAgo(60, "home-booking", "bilingual") }),
+    status: 200,
+    forwarded: true,
+    check: () => expect(bookingCalls.at(-1)).toMatchObject({ body: { locale: "en-GB" } }),
+  },
+  {
     name: "a filled-in honeypot as booked, without forwarding it",
     body: () => form({ ...booking, website: "x", _ts: renderedAgo(60, "home-booking") }),
     status: 200,
@@ -898,4 +907,16 @@ it("loads the booking script on pages with a booking section, in previews agains
     `data-endpoint="/_preview/${previewToken}/_forge/booking/home-booking"`,
   );
   expect(await previewPage("om-oss")).not.toContain("booking.a.js");
+});
+
+it("holds a visitor to 300 forwarded requests a minute, apart from other visitors", async () => {
+  const send = (visitor: string) =>
+    post("bakeri.no", "/_forge/forms/home-hours", "", true, "10.0.0.5", {
+      "cf-connecting-ip": visitor,
+    });
+  for (let i = 0; i < 300; i++) await send("203.0.113.200");
+  const refused = await send("203.0.113.200");
+  expect(refused.status).toBe(429);
+  expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+  expect((await send("203.0.113.201")).status).not.toBe(429);
 });

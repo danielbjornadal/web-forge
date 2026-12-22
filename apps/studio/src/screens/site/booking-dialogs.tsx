@@ -300,6 +300,12 @@ export function BookingDialog({
                 </span>
               ))}
             </dd>
+            {(booking.given.name || booking.given.phone) && (
+              <>
+                <dt className="text-ink-soft">{t.bookings.given}</dt>
+                <dd>{[booking.given.name, booking.given.phone].filter(Boolean).join(", ")}</dd>
+              </>
+            )}
             {booking.address && (
               <>
                 <dt className="text-ink-soft">{t.bookings.address}</dt>
@@ -310,6 +316,12 @@ export function BookingDialog({
               <>
                 <dt className="text-ink-soft">{t.bookings.comment}</dt>
                 <dd className="whitespace-pre-wrap">{booking.comment}</dd>
+              </>
+            )}
+            {booking.consent && (
+              <>
+                <dt className="text-ink-soft">{t.bookings.consent}</dt>
+                <dd>{booking.consent}</dd>
               </>
             )}
           </dl>

@@ -28,6 +28,8 @@ const visit = (id: string): BookingView => ({
   customer: { id: `customer-${id}`, name: "Same name", email: "same@example.com", phone: null },
   address: `${id} street`,
   comment: null,
+  given: { name: null, phone: null },
+  consent: null,
   reminderSentAt: null,
   createdAt: "2099-12-01T10:00:00.000Z",
   updatedAt: "2099-12-01T10:00:00.000Z",

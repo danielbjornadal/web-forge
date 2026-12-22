@@ -70,11 +70,23 @@ export type DaySlots = {
   full: string[];
 };
 
-/** The intervals of `date`: its exception when it has one, else its weekday's. */
+/**
+ * The intervals of `date` in minutes of the day, its exception's when it has one, else its
+ * weekday's; overlapping ones as one.
+ */
 function intervalsOn(hours: OpeningHours | null, date: string) {
   if (!hours) return [];
   const exception = hours.exceptions?.find((e) => e.date === date);
-  return exception ? exception.intervals : (hours.weekly[weekdayOf(date)] ?? []);
+  const intervals = (exception ? exception.intervals : (hours.weekly[weekdayOf(date)] ?? []))
+    .map(({ opens, closes }) => ({ opens: minutesOf(opens), closes: minutesOf(closes) }))
+    .sort((a, b) => a.opens - b.opens);
+  const merged: typeof intervals = [];
+  for (const interval of intervals) {
+    const last = merged.at(-1);
+    if (last && interval.opens < last.closes) last.closes = Math.max(last.closes, interval.closes);
+    else merged.push(interval);
+  }
+  return merged;
 }
 
 /**
@@ -107,18 +119,22 @@ export function freeSlots(query: SlotQuery): DaySlots[] {
     };
     for (const employee of query.employees) {
       const busy = busyOf(employee.id);
-      for (const interval of intervalsOn(employee.hours, date)) {
-        const closes = minutesOf(interval.closes);
+      for (const { opens, closes } of intervalsOn(employee.hours, date)) {
+        const opensAt = instant(opens);
+        const holdsUntil = instant(closes) + query.service.bufferMinutes * 60_000;
+        const near = busy.filter(
+          (b) => b.startsAt.getTime() < holdsUntil && b.endsAt.getTime() > opensAt,
+        );
         for (
-          let minute = minutesOf(interval.opens);
+          let minute = opens;
           minute + query.service.durationMinutes <= closes;
           minute += query.intervalMinutes
         ) {
           const start = instant(minute);
           if (start < earliest) continue;
           if (start + durationMs > instant(closes)) continue;
-          if (!hasCapacity(busy, query.service, start, start + durationMs, start + busyMs)) {
-            if (holdsVisit(busy, query.service, start)) booked.add(start);
+          if (!hasCapacity(near, query.service, start, start + durationMs, start + busyMs)) {
+            if (holdsVisit(near, query.service, start)) booked.add(start);
             continue;
           }
           free.set(start, [...(free.get(start) ?? []), employee.id]);

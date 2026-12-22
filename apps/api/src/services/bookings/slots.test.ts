@@ -84,6 +84,29 @@ it.each<{ name: string; query: Partial<SlotQuery>; expected: Record<string, stri
     },
   },
   {
+    name: "overlapping intervals as one",
+    query: {
+      intervalMinutes: 60,
+      employees: [
+        {
+          id: "anna",
+          hours: {
+            weekly: {
+              monday: [
+                { opens: "09:30", closes: "11:00" },
+                { opens: "09:00", closes: "10:30" },
+              ],
+            },
+          },
+        },
+      ],
+    },
+    expected: {
+      "2026-12-07T08:00:00.000Z": ["anna"],
+      "2026-12-07T09:00:00.000Z": ["anna"],
+    },
+  },
+  {
     name: "none overlapping a booking",
     query: { busy: [busy("anna", "2026-12-07T09:00:00Z", "2026-12-07T09:30:00Z")] },
     expected: { "2026-12-07T08:00:00.000Z": ["anna"] },

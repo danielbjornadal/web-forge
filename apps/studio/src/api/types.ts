@@ -351,6 +351,10 @@ export type BookingView = {
   customer: BookingContact;
   address: string | null;
   comment: string | null;
+  /** The name and phone the visitor gave, where the customer's record has others. */
+  given: { name: string | null; phone: string | null };
+  /** The consent text the visitor accepted. */
+  consent: string | null;
   reminderSentAt: string | null;
   createdAt: string;
   updatedAt: string;

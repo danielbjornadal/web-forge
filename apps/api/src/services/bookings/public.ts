@@ -4,6 +4,8 @@ import {
   count,
   customers,
   eq,
+  gt,
+  inArray,
   isLive,
   type Site,
   type SQL,
@@ -23,12 +25,15 @@ import {
   pagePathSchema,
   type SiteDocument,
   sectionIdSchema,
+  siteLanguages,
+  siteLocales,
+  translateDocument,
 } from "@forge/schema";
 import { z } from "zod";
 import type { Actor } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
-import { isUuid } from "../db";
+import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
 import { hashIp } from "../forms/submissions";
 import type { CaptchaVerifier } from "../forms/turnstile";
@@ -54,7 +59,12 @@ import type { DaySlots } from "./slots";
 /** The windows of the rate limits, counted on the database's clock like `created_at`. */
 const IP_WINDOW_MS = 10 * 60_000;
 const SITE_WINDOW_MS = 60 * 60_000;
-const MAX_SLOT_DAYS = 42;
+const DAY_MS = 86_400_000;
+/** Bookings of one visitor on a site per day. */
+const MAX_PER_IP_AND_DAY = 20;
+/** Website bookings one e-mail address may have ahead on a site. */
+const MAX_UPCOMING_PER_EMAIL = 10;
+const MAX_SLOT_DAYS = 14;
 
 export type PublicBookingDeps = Pick<
   ServiceDeps,
@@ -81,6 +91,7 @@ type SectionRef = z.infer<typeof sectionRefSchema>;
 
 type OpenSection = {
   site: Site;
+  document: SiteDocument;
   props: BookingProps;
   pagePath: string;
   settings: BookingSettingsView;
@@ -97,11 +108,12 @@ async function section(db: ServiceDeps["db"], ref: SectionRef): Promise<OpenSect
     .where(and(eq(sites.id, ref.siteId), eq(sites.publishedSnapshotId, ref.snapshotId)))
     .limit(1);
   if (!row || row.site.status === "archived") throw notFound();
-  const found = findBookingSection(row.document as SiteDocument, ref.sectionId);
+  const found = findBookingSection(row.document, ref.sectionId);
   if (!found) throw notFound();
   const settings = await readBookingSettings(db, row.site.id);
   return {
     site: row.site,
+    document: row.document,
     props: found.props,
     pagePath: found.page.path,
     settings,
@@ -279,6 +291,8 @@ export const publicBookingInputSchema = sectionRefSchema.extend({
   fields: z
     .record(z.string().max(64), z.string().max(5_000))
     .refine((fields) => Object.keys(fields).length <= 30, "At most 30 fields"),
+  /** The further language of the page the visitor booked on; absent for the main language. */
+  locale: z.enum(siteLocales).optional(),
   ip: z.string().max(64).optional(),
   /** The hostname the visitor posted to, which a Turnstile token must have been solved on. */
   hostname: z.string().max(253).optional(),
@@ -337,8 +351,13 @@ function parseBookingFields(props: BookingProps, fields: Record<string, string>)
     contact: { name: data.name ?? "", email: data.email ?? null, phone: data.phone ?? null },
     address: data.address ?? null,
     comment: data.comment ?? null,
+    consent: props.consentText || null,
   };
 }
+
+/** What the visitor gave, when the customer's record has something else. */
+const unlessSame = (given: string | null, recorded: string | null) =>
+  given && given.toLowerCase() !== recorded?.toLowerCase() ? given : null;
 
 export type PublicBookingResult = {
   status: "requested" | "confirmed";
@@ -348,6 +367,25 @@ export type PublicBookingResult = {
   serviceName: string;
   employeeName: string;
 };
+
+/** The website bookings of the address that hold a time from `now` on. */
+async function upcomingOf(tx: DbOrTx, siteId: string, email: string | null, now: Date) {
+  if (!email) return 0;
+  const [row] = await tx
+    .select({ n: count() })
+    .from(bookings)
+    .innerJoin(customers, eq(customers.id, bookings.customerId))
+    .where(
+      and(
+        eq(bookings.siteId, siteId),
+        eq(bookings.source, "website"),
+        inArray(bookings.status, [...busyStatuses]),
+        gt(bookings.startsAt, now),
+        eq(customers.email, email.toLowerCase()),
+      ),
+    );
+  return row?.n ?? 0;
+}
 
 /**
  * Books a visitor at a free time the section offers: with the employee they chose, or the
@@ -363,8 +401,15 @@ export async function createPublicBooking(
   const input = publicBookingInputSchema.parse(rawInput);
   const found = await openSection(deps.db, input);
   if (found.pagePath !== input.pagePath) throw notFound();
-  const { issues, choice, contact, address, comment, submissionId } = parseBookingFields(
-    found.props,
+  const { locale } = input;
+  if (locale && !siteLanguages(found.document, "published").includes(locale)) throw notFound();
+  // The consent the visitor accepted is in the page's language.
+  const shown = locale
+    ? findBookingSection(translateDocument(found.document, locale), input.sectionId)
+    : found;
+  if (!shown) throw notFound();
+  const { issues, choice, contact, address, comment, consent, submissionId } = parseBookingFields(
+    shown.props,
     input.fields,
   );
   if (issues.length > 0)
@@ -422,7 +467,9 @@ export async function createPublicBooking(
     const { perIp, perSite } = deps.bookings.rateLimits;
     if (
       (await recent(IP_WINDOW_MS, eq(bookings.ipHash, ipHash))) >= perIp ||
-      (await recent(SITE_WINDOW_MS)) >= perSite
+      (await recent(DAY_MS, eq(bookings.ipHash, ipHash))) >= MAX_PER_IP_AND_DAY ||
+      (await recent(SITE_WINDOW_MS)) >= perSite ||
+      (await upcomingOf(tx, site.id, contact.email, deps.clock.now())) >= MAX_UPCOMING_PER_EMAIL
     )
       throw new AppError("rate_limited", "Too many bookings; try again later");
     const service = await findService(tx, site.id, choice.serviceId, true);
@@ -445,7 +492,7 @@ export async function createPublicBooking(
     const slot = offered?.slots.find((s) => s.startsAt === choice.startsAt.toISOString());
     const employee = employees.find((e) => slot?.employeeIds.includes(e.id));
     if (!employee) throw new AppError("slot_taken", "The time is no longer free");
-    const customer = await customerForBooking(tx, site.id, contact);
+    const customer = await customerForBooking(tx, site.id, contact, "visitor");
     const booking = await insertBooking(tx, site.id, {
       service,
       employee,
@@ -456,9 +503,14 @@ export async function createPublicBooking(
       address,
       comment,
       createdBy: "system:website",
-      pagePath: found.pagePath,
-      submissionId,
-      ipHash,
+      website: {
+        pagePath: found.pagePath,
+        submissionId: submissionId ?? null,
+        ipHash,
+        givenName: unlessSame(contact.name, customer.name),
+        givenPhone: unlessSame(contact.phone, customer.phone),
+        consent,
+      },
     });
     await recordAudit(tx, {
       actor: website,

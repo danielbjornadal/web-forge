@@ -78,6 +78,7 @@ export function useCustomerActions(siteId: string) {
         after(api.updateCustomer(siteId, customerId, details)),
       remove: async (customerId: string) => {
         await api.deleteCustomer(siteId, customerId);
+        await queryClient.invalidateQueries({ queryKey: ["form-submissions", siteId] });
         await refresh();
         await queryClient.invalidateQueries({ queryKey: ["bookings", siteId] });
       },

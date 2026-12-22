@@ -347,10 +347,11 @@ export type NewBooking = {
   address: string | null;
   comment: string | null;
   createdBy: string;
-  /** For a website booking: the page it was made on and the visitor's hashed address. */
-  pagePath?: string;
-  submissionId?: string;
-  ipHash?: string;
+  /** For a website booking: where and by whom it was made, and what they gave and accepted. */
+  website?: Pick<
+    Booking,
+    "pagePath" | "submissionId" | "ipHash" | "givenName" | "givenPhone" | "consent"
+  >;
 };
 
 /** Stores a booking once the time is free; run under the site's booking lock. */
@@ -375,9 +376,7 @@ export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBookin
       address: input.address,
       comment: input.comment,
       createdBy: input.createdBy,
-      pagePath: input.pagePath ?? null,
-      submissionId: input.submissionId ?? null,
-      ipHash: input.ipHash ?? null,
+      ...input.website,
     })
     .returning();
   if (!row) throw new Error("Insert returned no row");
@@ -386,13 +385,14 @@ export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBookin
 
 /** A booking staff make for a customer: confirmed at once, at a free time of the employee. */
 export async function createBooking(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings">,
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings" | "limits">,
   principal: Principal,
   siteId: string,
   input: CreateBookingInput,
 ): Promise<BookingView> {
   const data = createBookingInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  deps.limits?.take(principal, "booking_change");
   const { booking, customer } = await deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
     const service = await findService(tx, site.id, data.serviceId, false);
@@ -403,7 +403,7 @@ export async function createBooking(
       ]);
     const customer = data.customerId
       ? await customerById(tx, site.id, data.customerId)
-      : await customerForBooking(tx, site.id, data.customer as ContactDetails);
+      : await customerForBooking(tx, site.id, data.customer as ContactDetails, "staff");
     const booking = await insertBooking(tx, site.id, {
       service,
       employee,
@@ -466,7 +466,7 @@ const customerKindFor: Partial<Record<BookingStatus, CustomerMailKind>> = {
 
 /** Changes a booking's status, or moves it to another start or employee. */
 export async function updateBooking(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings">,
+  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings" | "limits">,
   principal: Principal,
   siteId: string,
   bookingId: string,
@@ -474,6 +474,7 @@ export async function updateBooking(
 ): Promise<BookingView> {
   const data = updateBookingInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  deps.limits?.take(principal, "booking_change");
   const result = await deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
     const { booking, customer } = await findBooking(tx, site.id, bookingId, true);

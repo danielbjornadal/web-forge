@@ -26,6 +26,12 @@ export function formPath(urls: SiteUrls, sectionId: string): string {
   return `${urls.basePath}${prefix}/_forge/forms/${encodeURIComponent(sectionId)}`;
 }
 
+/** The address a booking section's script asks and books at: under the base path and the language prefix. */
+export function bookingPath(urls: SiteUrls, sectionId: string): string {
+  const prefix = urls.locale ? `/${localeInfo[urls.locale].prefix}` : "";
+  return `${urls.basePath}${prefix}/_forge/booking/${encodeURIComponent(sectionId)}`;
+}
+
 /** The file name of a media variant in its address: `w800.avif`, or `original`. */
 export function mediaFileName(variant?: Pick<MediaVariant, "width" | "format">): string {
   return variant ? `w${variant.width}.${variant.format}` : "original";
