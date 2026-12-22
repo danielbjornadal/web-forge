@@ -69,6 +69,7 @@ function MessageDetails({
         <Badge tone={statusTone[submission.status]}>{t.inbox.statuses[submission.status]}</Badge>
       </div>
       {submission.mailStatus === "failed" && <Notice tone="warn">{t.inbox.mailFailed}</Notice>}
+      {submission.mailRetrying && <Notice tone="warn">{t.inbox.mailRetrying}</Notice>}
       {submission.mailStatus === "skipped" && (
         <Notice tone="warn">
           {submission.mailSkippedReason === "site_not_live"

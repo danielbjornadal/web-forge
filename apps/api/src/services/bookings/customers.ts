@@ -23,6 +23,7 @@ import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { ServiceDeps } from "../deps";
+import { bookingMailProblems } from "../mail/queue";
 import { type BookingView, bookingView } from "./common";
 
 /**
@@ -375,6 +376,10 @@ export async function getCustomer(
     .where(eq(bookings.customerId, customer.id))
     .orderBy(desc(bookings.startsAt))
     .limit(HISTORY_LIMIT);
+  const problems = await bookingMailProblems(
+    deps.db,
+    booked.map((b) => b.id),
+  );
   const notes = await deps.db
     .select()
     .from(customerNotes)
@@ -393,7 +398,7 @@ export async function getCustomer(
     ...booked.map((b) => ({
       kind: "booking" as const,
       at: b.startsAt.toISOString(),
-      booking: bookingView(b, contact),
+      booking: bookingView(b, contact, problems.get(b.id)),
     })),
     ...notes.map((n) => ({
       kind: "note" as const,

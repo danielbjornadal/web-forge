@@ -18,7 +18,7 @@ import {
   keyPrincipal,
   seedSite,
   seedWorkspace,
-  testMailer,
+  testMail,
   testServices,
 } from "../../../test/support";
 import { AppError } from "../../errors";
@@ -37,9 +37,9 @@ import {
 import { createEmployee, createService } from "./setup";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 3 });
-const mail = testMailer();
 /** Monday 07.01.2030 07:00 in Norway. */
 let now = new Date("2030-01-07T06:00:00Z");
+const mail = testMail(db, () => now);
 let deps: PublicBookingDeps;
 const consent = "Dere kan lagre det jeg skriver";
 const ref = { siteId: "", snapshotId: "", sectionId: "booking" };
@@ -88,7 +88,7 @@ const book = (
 beforeAll(async () => {
   await truncateAll(db);
   deps = {
-    ...testServices(db, { mailer: mail.mailer, clock: { now: () => now } }),
+    ...testServices(db, { clock: { now: () => now } }),
     ipSalt: "test-ip-salt-0123456789abcdef0123456789",
     captcha: null,
   };
@@ -288,9 +288,9 @@ it("replies to a retried visit without holding two places or sending duplicate e
   };
   const submit = () => book(fields, { sectionId: "visit" });
   const result = await submit();
-  const sent = mail.sent.length;
+  await mail.deliver();
   expect(await submit()).toEqual(result);
-  expect(mail.sent).toHaveLength(sent);
+  expect(await mail.deliver()).toEqual({ sent: 0, failed: 0 });
   const other = { ...fields, submissionId: crypto.randomUUID(), email: "other@example.com" };
   expect((await book(other, { sectionId: "visit" })).status).toBe("requested");
 });
@@ -334,6 +334,7 @@ it("ignores hidden visit details and confirms an appointment with a single start
   expect(quick).toMatchObject({ status: "confirmed", arrivalWindow: false });
   const [row] = await db.select().from(bookings).where(eq(bookings.siteId, ref.siteId));
   expect(row).toMatchObject({ address: null, comment: null });
+  await mail.deliver();
   const customerMail = mail.sent.find((m) => m.to === "kari@example.com");
   expect(customerMail?.text).toContain("10:00");
   expect(customerMail?.text).not.toContain("10:30");
@@ -359,6 +360,7 @@ it("keeps visit details private and sends the requested arrival window for appro
   const token = bookingLinkToken(deps.bookings.linkSecret, row.id);
   const managed = await manageBooking(deps, { siteId: ref.siteId, token });
   expect(managed).toMatchObject(result);
+  await mail.deliver();
   expect(mail.sent.map((m) => m.to)).toEqual(
     expect.arrayContaining(["kari@example.com", "anna@example.com", "office@example.com"]),
   );

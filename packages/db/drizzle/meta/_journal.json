@@ -169,6 +169,13 @@
       "when": 1797965954292,
       "tag": "0025_booking_details",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797968160296,
+      "tag": "0026_outgoing_emails",
+      "breakpoints": true
     }
   ]
 }

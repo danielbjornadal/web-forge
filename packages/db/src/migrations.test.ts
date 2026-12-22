@@ -144,3 +144,13 @@ it("makes the claimed sites live since they were claimed, archived ones included
     "live-draft": null,
   });
 });
+
+it("lists the migrations by rising time, since one older than the last applied is skipped", () => {
+  const journal = JSON.parse(
+    readFileSync(join(migrationsFolder, "meta/_journal.json"), "utf8"),
+  ) as { entries: { tag: string; when: number }[] };
+  const skipped = journal.entries.filter(
+    ({ when }, i) => when <= Math.max(0, ...journal.entries.slice(0, i).map((e) => e.when)),
+  );
+  expect(skipped.map((entry) => entry.tag)).toEqual([]);
+});

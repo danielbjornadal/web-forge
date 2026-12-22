@@ -18,7 +18,7 @@ import {
   keyPrincipal,
   seedSite,
   seedWorkspace,
-  testMailer,
+  testMail,
   testServices,
   userPrincipal,
 } from "../../test/support";
@@ -30,8 +30,8 @@ import { publishSite } from "./publish";
 import { getSite, setSiteLive } from "./sites";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
-const mail = testMailer();
-const deps = testServices(db, { mailer: mail.mailer });
+const mail = testMail(db);
+const deps = testServices(db);
 const ipSalt = "test-ip-salt-0123456789abcdef0123456789";
 let principal: Principal;
 let owner: Principal;
@@ -120,7 +120,8 @@ it.each<[string, Pick<Site, "status" | "liveAt">, { live: boolean; served: boole
     return;
   }
   expect((await info()).open).toBe(live);
-  expect((await submit()).mailStatus).toBe(live ? "sent" : "skipped");
+  expect((await submit()).mailStatus).toBe(live ? "pending" : "skipped");
+  await mail.deliver();
   expect(mail.sent).toHaveLength(live ? 1 : 0);
 });
 

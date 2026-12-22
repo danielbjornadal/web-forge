@@ -39,6 +39,8 @@ export type SubmissionView = {
   status: SubmissionStatus;
   data: SubmissionData;
   mailStatus: FormSubmission["mailStatus"];
+  /** Set while the e-mail about a `pending` submission has failed and is tried again. */
+  mailRetrying?: true;
   /** Why a `skipped` submission was not e-mailed. */
   mailSkippedReason?: MailSkippedReason;
   /** Platform admins only. */
@@ -56,6 +58,7 @@ function view(row: FormSubmission, principal: Principal): SubmissionView {
     status: row.status,
     data: row.data as SubmissionData,
     mailStatus: row.mailStatus,
+    ...(row.mailStatus === "pending" && row.mailError !== null && { mailRetrying: true as const }),
     ...(row.mailStatus === "skipped" &&
       isMailSkippedReason(row.mailError) && { mailSkippedReason: row.mailError }),
     ...(principal.kind === "user" &&

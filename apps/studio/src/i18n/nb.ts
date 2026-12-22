@@ -761,6 +761,7 @@ export const nb: Messages = {
     received: "Mottatt",
     page: "Sendt fra",
     mailFailed: "E-posten om denne meldingen kunne ikke sendes til deg. Les den her.",
+    mailRetrying: "E-posten om denne meldingen er ikke sendt ennå. Vi fortsetter å prøve.",
     mailSkipped:
       "Det ble ikke sendt e-post om denne meldingen: kontaktskjemaet har ingen adresse å sende til. Legg inn en i kontaktseksjonen eller i firmaopplysningene.",
     mailNotLive:
@@ -839,6 +840,18 @@ export const nb: Messages = {
       no_show: "Møtte ikke",
     },
     sources: { website: "Bestilt på nettsiden", studio: "Bestilt her" },
+    mailNotSent: "E-post ikke sendt",
+    mailTo: {
+      customer: "kunden",
+      employee: "den ansatte",
+      business: "bedriften",
+      operator: "Web Forge",
+    },
+    mailProblem: {
+      retrying: (who: string) => `E-posten til ${who} er ikke sendt ennå. Vi fortsetter å prøve.`,
+      failed: (who: string) =>
+        `E-posten til ${who} kunne ikke sendes. Gi beskjed på en annen måte.`,
+    },
     noEmployees:
       "Ingen ansatte tar imot bestillinger ennå. Legg dem inn under Oppsett av bestilling.",
     noServices: "Ingen tjenester kan bestilles ennå. Legg dem inn under Oppsett av bestilling.",

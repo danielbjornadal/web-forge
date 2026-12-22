@@ -16,6 +16,7 @@ import {
 } from "@forge/db";
 import type { OpeningHours } from "@forge/schema";
 import type { DbOrTx } from "../db";
+import type { MailProblem } from "../mail/queue";
 import type { BusyTime } from "./slots";
 
 /** How a site takes bookings; a site that never set them up has these. */
@@ -180,6 +181,8 @@ export type BookingView = {
   /** The consent text the visitor accepted. */
   consent: string | null;
   reminderSentAt: string | null;
+  /** The e-mails about the booking that have failed and not gone out. */
+  mailProblems: MailProblem[];
   createdAt: string;
   updatedAt: string;
 };
@@ -187,6 +190,7 @@ export type BookingView = {
 export function bookingView(
   row: Booking,
   customer: { id: string; name: string; email: string | null; phone: string | null },
+  mailProblems: MailProblem[] = [],
 ): BookingView {
   return {
     id: row.id,
@@ -204,6 +208,7 @@ export function bookingView(
     given: { name: row.givenName, phone: row.givenPhone },
     consent: row.consent,
     reminderSentAt: row.reminderSentAt?.toISOString() ?? null,
+    mailProblems,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

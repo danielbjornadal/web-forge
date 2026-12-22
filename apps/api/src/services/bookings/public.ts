@@ -37,7 +37,7 @@ import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
 import { hashIp } from "../forms/submissions";
 import type { CaptchaVerifier } from "../forms/turnstile";
-import { employeesFor, findService, insertBooking, sendBookingMails, slotsFor } from "./bookings";
+import { employeesFor, findService, insertBooking, queueBookingMails, slotsFor } from "./bookings";
 import {
   type BookingSettingsView,
   busyStatuses,
@@ -66,10 +66,7 @@ const MAX_PER_IP_AND_DAY = 20;
 const MAX_UPCOMING_PER_EMAIL = 10;
 const MAX_SLOT_DAYS = 14;
 
-export type PublicBookingDeps = Pick<
-  ServiceDeps,
-  "db" | "clock" | "logger" | "mailer" | "bookings"
-> & {
+export type PublicBookingDeps = Pick<ServiceDeps, "db" | "clock" | "mail" | "bookings"> & {
   /** Key of the HMAC that turns a visitor's address into `ip_hash`: FORMS_IP_SALT. */
   ipSalt: string;
   /** Set when Turnstile is configured: every booking must carry a token it accepts. */
@@ -391,8 +388,8 @@ async function upcomingOf(tx: DbOrTx, siteId: string, email: string | null, now:
  * Books a visitor at a free time the section offers: with the employee they chose, or the
  * first free one. A service set to wait for approval is booked as `requested`. Refuses with
  * `booking_not_found` (404), `invalid_submission` (422), `captcha_failed` (400),
- * `rate_limited` (429) and `slot_taken` (409). The customer, the employee and the business
- * are e-mailed once it is stored.
+ * `rate_limited` (429) and `slot_taken` (409). The e-mail to the customer, the employee and
+ * the business is stored with it.
  */
 export async function createPublicBooking(
   deps: PublicBookingDeps,
@@ -425,11 +422,11 @@ export async function createPublicBooking(
   }
   const ipHash = hashIp(input.ip, deps.ipSalt);
   const { site } = found;
-  const { booking, customer } = await deps.db.transaction(async (tx) => {
+  const booking = await deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
     const settings = await readBookingSettings(tx, site.id);
     if (!settings.enabled) throw notFound();
-    // A committed request may still be sending mail when the browser retries it.
+    // The browser sends a request again when its answer was lost.
     if (submissionId) {
       const [saved] = await tx
         .select({ booking: bookings, email: customers.email })
@@ -448,7 +445,7 @@ export async function createPublicBooking(
           (prior.status !== "requested" && prior.status !== "confirmed")
         )
           throw new AppError("slot_taken", "This submission is no longer available");
-        return { booking: prior, customer: null };
+        return prior;
       }
     }
     const recent = (since: number, ...conditions: SQL[]) =>
@@ -519,14 +516,14 @@ export async function createPublicBooking(
       action: "booking.create",
       details: { bookingId: booking.id, customerId: customer.id },
     });
-    return { booking, customer };
-  });
-  if (customer)
-    await sendBookingMails(deps, site, booking, customer, {
+    await queueBookingMails(tx, deps, site, booking, customer, {
       customer: booking.status === "requested" ? "requested" : "confirmed",
       employee: "new",
       business: "new",
     });
+    return booking;
+  });
+  deps.mail.wake();
   return {
     status: booking.status === "requested" ? "requested" : "confirmed",
     startsAt: booking.startsAt.toISOString(),
@@ -605,7 +602,7 @@ export async function manageBooking(
  * holds its time with `status`.
  */
 export async function cancelBookingByLink(
-  deps: Pick<ServiceDeps, "db" | "clock" | "logger" | "mailer" | "bookings">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "mail" | "bookings">,
   input: ManageInput,
 ): Promise<ManagedBooking> {
   const { site, customer, booking: before } = await bookingOfLink(deps, input);
@@ -637,12 +634,13 @@ export async function cancelBookingByLink(
       action: "booking.update_status",
       details: { bookingId: row.id, from: current.status, to: "cancelled", byCustomer: true },
     });
+    await queueBookingMails(tx, deps, site, row, customer, {
+      customer: "cancelled",
+      employee: "cancelled",
+      business: "cancelled",
+    });
     return { booking: row, settings };
   });
-  await sendBookingMails(deps, site, booking, customer, {
-    customer: "cancelled",
-    employee: "cancelled",
-    business: "cancelled",
-  });
+  deps.mail.wake();
   return managed(booking, settings, deps.clock.now());
 }

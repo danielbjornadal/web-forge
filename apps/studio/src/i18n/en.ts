@@ -753,6 +753,7 @@ export const en = {
     received: "Received",
     page: "Sent from",
     mailFailed: "The e-mail about this message could not be sent to you. Read it here.",
+    mailRetrying: "The e-mail about this message has not gone out yet. We keep trying.",
     mailSkipped:
       "No e-mail was sent about this message: the contact form has no address to send to. Add one to the contact section or the business details.",
     mailNotLive:
@@ -831,6 +832,17 @@ export const en = {
       no_show: "No-show",
     },
     sources: { website: "Booked on the website", studio: "Booked here" },
+    mailNotSent: "E-mail not sent",
+    mailTo: {
+      customer: "the customer",
+      employee: "the employee",
+      business: "the business",
+      operator: "Web Forge",
+    },
+    mailProblem: {
+      retrying: (who: string) => `The e-mail to ${who} has not gone out yet. We keep trying.`,
+      failed: (who: string) => `The e-mail to ${who} could not be sent. Tell them another way.`,
+    },
     noEmployees: "No employees take bookings yet. Add them under Booking setup.",
     noServices: "No services can be booked yet. Add them under Booking setup.",
     noneUpcoming: "No upcoming bookings.",

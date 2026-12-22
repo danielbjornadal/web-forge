@@ -29,7 +29,7 @@ import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
 import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
-import { mailErrorCode } from "../forms/mailer";
+import { bookingMailProblems, dropBookingMail, type NewMail, queueMail } from "../mail/queue";
 import {
   type BookingSettingsView,
   type BookingStatus,
@@ -120,8 +120,14 @@ export async function listBookings(
     .limit(q.limit)
     .offset(q.offset);
   const [total] = await deps.db.select({ n: count() }).from(bookings).where(where);
+  const problems = await bookingMailProblems(
+    deps.db,
+    rows.map((r) => r.booking.id),
+  );
   return {
-    items: rows.map((r) => bookingView(r.booking, contactOf(r.customer))),
+    items: rows.map((r) =>
+      bookingView(r.booking, contactOf(r.customer), problems.get(r.booking.id)),
+    ),
     total: total?.n ?? 0,
   };
 }
@@ -147,7 +153,8 @@ export async function getBooking(
 ): Promise<BookingView> {
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const { booking, customer } = await findBooking(deps.db, site.id, bookingId);
-  return bookingView(booking, contactOf(customer));
+  const problems = await bookingMailProblems(deps.db, [booking.id]);
+  return bookingView(booking, contactOf(customer), problems.get(booking.id));
 }
 
 /** The service of the site, refused when there is none or, with `active`, when it is inactive. */
@@ -385,7 +392,7 @@ export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBookin
 
 /** A booking staff make for a customer: confirmed at once, at a free time of the employee. */
 export async function createBooking(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings" | "limits">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "mail" | "bookings" | "limits">,
   principal: Principal,
   siteId: string,
   input: CreateBookingInput,
@@ -422,13 +429,14 @@ export async function createBooking(
       action: "booking.create",
       details: { bookingId: booking.id, customerId: customer.id },
     });
+    await queueBookingMails(tx, deps, site, booking, customer, {
+      customer: data.notify === false ? undefined : "confirmed",
+      employee: "new",
+      actor: principal,
+    });
     return { booking, customer };
   });
-  await sendBookingMails(deps, site, booking, customer, {
-    customer: data.notify === false ? undefined : "confirmed",
-    employee: "new",
-    actor: principal,
-  });
+  deps.mail.wake();
   return bookingView(booking, contactOf(customer));
 }
 
@@ -466,7 +474,7 @@ const customerKindFor: Partial<Record<BookingStatus, CustomerMailKind>> = {
 
 /** Changes a booking's status, or moves it to another start or employee. */
 export async function updateBooking(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "bookings" | "limits">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "mail" | "bookings" | "limits">,
   principal: Principal,
   siteId: string,
   bookingId: string,
@@ -475,7 +483,7 @@ export async function updateBooking(
   const data = updateBookingInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   deps.limits?.take(principal, "booking_change");
-  const result = await deps.db.transaction(async (tx) => {
+  const { changed, customer } = await deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
     const { booking, customer } = await findBooking(tx, site.id, bookingId, true);
     const moving = data.startsAt !== undefined || data.employeeId !== undefined;
@@ -549,44 +557,47 @@ export async function updateBooking(
         ...(moving && { employeeChanged: row.employeeId !== booking.employeeId }),
       },
     });
-    return { before: booking, booking: row, customer };
+    const statusChanged = row.status !== booking.status;
+    const moved =
+      row.startsAt.getTime() !== booking.startsAt.getTime() ||
+      row.employeeId !== booking.employeeId;
+    const ended = row.status === "cancelled" || row.status === "declined";
+    const customerKind = statusChanged ? customerKindFor[row.status] : moved ? "moved" : undefined;
+    const employeeKind: StaffMailKind | undefined =
+      statusChanged && ended ? "cancelled" : moved ? "moved" : undefined;
+    if (statusChanged || moved) await dropBookingMail(tx, row.id, ["customer"]);
+    // What staff have not been told yet is wrong once the time or the employee changes or the
+    // booking ends; the business is then told of the booking as it is.
+    const untold =
+      moved || (statusChanged && ended)
+        ? await dropBookingMail(tx, row.id, ["employee", "business"])
+        : [];
+    await queueBookingMails(tx, deps, site, row, customer, {
+      customer: data.notify === false ? undefined : customerKind,
+      employee: employeeKind,
+      business: moved && !ended && untold.includes("business") ? "new" : undefined,
+      actor: principal,
+    });
+    return { changed: row, customer };
   });
-  const { before, booking, customer } = result;
-  const statusChanged = booking.status !== before.status;
-  const moved =
-    booking.startsAt.getTime() !== before.startsAt.getTime() ||
-    booking.employeeId !== before.employeeId;
-  const customerKind = statusChanged
-    ? customerKindFor[booking.status]
-    : moved
-      ? "moved"
-      : undefined;
-  const employeeKind: StaffMailKind | undefined =
-    statusChanged && (booking.status === "cancelled" || booking.status === "declined")
-      ? "cancelled"
-      : moved
-        ? "moved"
-        : undefined;
-  await sendBookingMails(deps, site, booking, customer, {
-    customer: data.notify === false ? undefined : customerKind,
-    employee: employeeKind,
-    actor: principal,
-  });
-  return bookingView(booking, contactOf(customer));
+  deps.mail.wake();
+  const problems = await bookingMailProblems(deps.db, [changed.id]);
+  return bookingView(changed, contactOf(customer), problems.get(changed.id));
 }
 
 /**
  * The facts every e-mail about a booking states, from the site's settings and the booking,
  * with the link to see and cancel it when the site has a page to lead to.
  */
-export async function mailFacts(
-  deps: Pick<ServiceDeps, "db"> & { bookings: LinkSettings },
+async function mailFacts(
+  db: DbOrTx,
+  links: LinkSettings,
   site: Site,
   booking: Booking,
   customer: Customer,
 ): Promise<BookingMailFacts> {
   const settings: SiteSettings = site.settings;
-  const link = await manageUrl(deps.db, deps.bookings, site, booking);
+  const link = await manageUrl(db, links, site, booking);
   return {
     siteName: settings.business?.name || settings.name,
     locale: settings.locale,
@@ -605,50 +616,64 @@ export async function mailFacts(
 }
 
 export type BookingMailKinds = {
-  customer?: CustomerMailKind;
-  employee?: StaffMailKind;
+  customer?: CustomerMailKind | undefined;
+  employee?: StaffMailKind | undefined;
   /** Told to the site's booking address, or its business e-mail. */
-  business?: StaffMailKind;
+  business?: StaffMailKind | undefined;
   actor?: Principal;
 };
 
 /**
- * Sends the customer, the employee and the business their e-mail about the booking, when
- * the site is live and they have an address. An employee is not told about their own
- * change. A failed e-mail is logged with the booking's id and does not undo the change.
+ * Queues the e-mail to the customer, the employee and the business about the booking, when the
+ * site is live and they have an address; run in the transaction that changes the booking, and
+ * wake the worker after it. An employee is not told about their own change. An e-mail that has
+ * not gone out when the booking starts is given up.
  */
-export async function sendBookingMails(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger"> & { bookings: LinkSettings },
+export async function queueBookingMails(
+  tx: DbOrTx,
+  deps: Pick<ServiceDeps, "clock"> & { bookings: LinkSettings },
   site: Site,
   booking: Booking,
   customer: Customer,
   kinds: BookingMailKinds,
 ): Promise<void> {
   if (!isLive(site)) return;
-  const facts = await mailFacts(deps, site, booking, customer);
-  const messages = [];
+  const facts = await mailFacts(tx, deps.bookings, site, booking, customer);
+  const now = deps.clock.now();
+  const about = {
+    siteId: site.id,
+    bookingId: booking.id,
+    ...(booking.startsAt.getTime() > now.getTime() && { expiresAt: booking.startsAt }),
+  };
+  const mails: NewMail[] = [];
   if (kinds.customer && customer.email)
-    messages.push(customerMail(kinds.customer, customer.email, facts));
+    mails.push({
+      ...about,
+      audience: "customer",
+      message: customerMail(kinds.customer, customer.email, facts),
+    });
   if (kinds.employee && booking.employeeId) {
-    const [employee] = await deps.db
+    const [employee] = await tx
       .select({ email: bookingEmployees.email })
       .from(bookingEmployees)
       .where(eq(bookingEmployees.id, booking.employeeId))
       .limit(1);
     const actorEmail = kinds.actor?.kind === "user" ? kinds.actor.email.toLowerCase() : null;
     if (employee?.email && employee.email !== actorEmail)
-      messages.push(staffMail(kinds.employee, employee.email, facts));
+      mails.push({
+        ...about,
+        audience: "employee",
+        message: staffMail(kinds.employee, employee.email, facts),
+      });
   }
   if (kinds.business) {
-    const address =
-      (await readBookingSettings(deps.db, site.id)).notifyEmail ?? facts.business.email;
-    if (address) messages.push(staffMail(kinds.business, address, facts));
+    const address = (await readBookingSettings(tx, site.id)).notifyEmail ?? facts.business.email;
+    if (address)
+      mails.push({
+        ...about,
+        audience: "business",
+        message: staffMail(kinds.business, address, facts),
+      });
   }
-  for (const mail of messages)
-    await deps.mailer.send(mail).catch((error: unknown) => {
-      deps.logger.warn(
-        { siteId: site.id, bookingId: booking.id, code: mailErrorCode(error) },
-        "Booking e-mail failed",
-      );
-    });
+  await queueMail(tx, mails, now);
 }

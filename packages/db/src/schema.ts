@@ -74,6 +74,10 @@ export const domainStatuses = ["pending", "active", "failed"] as const;
 export const submissionStatuses = ["new", "read", "spam"] as const;
 /** `pending` until the e-mail to the site is tried; `skipped` when the site has no address to send to. */
 export const submissionMailStatuses = ["pending", "sent", "failed", "skipped"] as const;
+/** `pending` until the e-mail is sent or given up, also while it is tried again. */
+export const outgoingEmailStatuses = ["pending", "sent", "failed"] as const;
+/** Whom an e-mail is for; `operator` is the platform admins. */
+export const mailAudiences = ["customer", "employee", "business", "operator"] as const;
 /** `automatic` bookings are confirmed at once; `manual` ones wait as `requested` for the business. */
 export const bookingConfirmations = ["automatic", "manual"] as const;
 /** `requested` and `confirmed` bookings hold their time; the others free it. */
@@ -728,6 +732,54 @@ export const bookings = pgTable(
   ],
 );
 
+/** An e-mail as the mailer sends it. */
+type StoredMail = { to: string; replyTo?: string; subject: string; text: string; html: string };
+
+/**
+ * E-mail to send and what became of it. The message holds personal data, so it goes once the
+ * e-mail is sent or given up; the row stays for a while to tell which.
+ */
+export const outgoingEmails = pgTable(
+  "outgoing_emails",
+  {
+    id: id(),
+    /** Null for e-mail to the operator. */
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }),
+    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "cascade" }),
+    submissionId: uuid("submission_id").references(() => formSubmissions.id, {
+      onDelete: "cascade",
+    }),
+    audience: text("audience", { enum: mailAudiences }).notNull(),
+    status: text("status", { enum: outgoingEmailStatuses }).notNull().default("pending"),
+    message: jsonb("message").$type<StoredMail>(),
+    attempts: integer("attempts").notNull().default(0),
+    /** When it is tried next; while it is being sent, when it counts as lost. */
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    /** After this it is not sent any more. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /** The code of the last failure, never an address or content. */
+    lastError: text("last_error"),
+    /** Keeps an e-mail from being queued twice. */
+    dedupeKey: text("dedupe_key").unique(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("outgoing_emails_due_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    index("outgoing_emails_booking_idx").on(t.bookingId),
+    index("outgoing_emails_submission_idx").on(t.submissionId),
+    index("outgoing_emails_site_idx").on(t.siteId),
+    index("outgoing_emails_created_idx").on(t.createdAt),
+    oneOf("outgoing_emails_status_check", t.status, outgoingEmailStatuses),
+    oneOf("outgoing_emails_audience_check", t.audience, mailAudiences),
+    check(
+      "outgoing_emails_message_check",
+      sql`(${t.status} = 'pending') = (${t.message} is not null)`,
+    ),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Site = typeof sites.$inferSelect;
@@ -754,3 +806,4 @@ export type BookingBlock = typeof bookingBlocks.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type CustomerNote = typeof customerNotes.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type OutgoingEmail = typeof outgoingEmails.$inferSelect;

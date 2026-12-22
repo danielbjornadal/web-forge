@@ -6,6 +6,7 @@ import {
   customers,
   eq,
   formSubmissions,
+  outgoingEmails,
   siteMembers,
   users,
 } from "@forge/db";
@@ -17,7 +18,6 @@ import {
   keyPrincipal,
   seedSite,
   seedWorkspace,
-  testMailer,
   testServices,
   userPrincipal,
 } from "../../../test/support";
@@ -34,7 +34,7 @@ import {
   listCustomers,
   listCustomerTags,
 } from "./customers";
-import { forgetVisitorAddresses, purgeCustomers, sendBookingReminders } from "./jobs";
+import { forgetVisitorAddresses, purgeCustomers, queueBookingReminders } from "./jobs";
 import {
   createEmployee,
   createService,
@@ -45,7 +45,6 @@ import {
 } from "./setup";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 4 });
-const mail = testMailer();
 let deps: ServiceDeps;
 const ids = { workspace: "", site: "", other: "", service: "", employee: "" };
 const people: Record<"owner" | "editor" | "staff", Principal> = {} as never;
@@ -58,7 +57,7 @@ const outcomeOf = (promise: Promise<unknown>) =>
 
 beforeAll(async () => {
   await truncateAll(db);
-  deps = testServices(db, { mailer: mail.mailer });
+  deps = testServices(db);
   ids.workspace = await seedWorkspace(db, "bookings");
   ids.site = (await seedSite(db, ids.workspace, "salong")).siteId;
   ids.other = (await seedSite(db, ids.workspace, "other")).siteId;
@@ -88,7 +87,6 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await db.delete(customers);
-  mail.sent.length = 0;
 });
 afterAll(() => close());
 
@@ -327,30 +325,19 @@ it("refuses to confirm a completed booking again once another holds its time", a
   ).toBe("slot_taken");
 });
 
-it("tells the customer once that their booking is soon", async () => {
+it("queues one reminder, and gives it up once the booking has started", async () => {
   await db.delete(bookingSettings);
   const startsAt = new Date(Date.UTC(2031, 0, 1, 9));
   await book(people.staff, startsAt.toISOString());
-  mail.sent.length = 0;
-  const now = new Date(startsAt.getTime() - 2 * 3_600_000);
+  await db.delete(outgoingEmails);
+  const before = { ...deps, clock: { now: () => new Date(startsAt.getTime() - 2 * 3_600_000) } };
 
-  await sendBookingReminders(deps, now);
-  await sendBookingReminders(deps, now);
+  expect(await queueBookingReminders(before)).toEqual({ queued: 1 });
+  expect(await queueBookingReminders(before)).toEqual({ queued: 0 });
 
-  expect(mail.sent.map((m) => m.to)).toEqual(["kari@example.com"]);
-});
-
-it("tries a reminder again on the next run when its e-mail failed", async () => {
-  const startsAt = new Date(Date.UTC(2031, 1, 1, 9));
-  await book(people.staff, startsAt.toISOString(), "per@example.com");
-  const now = new Date(startsAt.getTime() - 2 * 3_600_000);
-  const failing = { send: async () => Promise.reject(new Error("421 try later")) };
-
-  await sendBookingReminders({ ...deps, mailer: failing }, now);
-  mail.sent.length = 0;
-  await sendBookingReminders(deps, now);
-
-  expect(mail.sent.map((m) => m.to)).toEqual(["per@example.com"]);
+  const [reminder] = await db.select().from(outgoingEmails);
+  expect(reminder).toMatchObject({ audience: "customer", expiresAt: startsAt });
+  expect(reminder?.message?.to).toBe("kari@example.com");
 });
 
 it("purges only customers nothing has touched within the retention period", async () => {

@@ -8,12 +8,12 @@ export type MailMessage = {
   html: string;
 };
 
-/** Sends e-mail. Tests pass one that keeps the messages. */
+/** Sends e-mail; `id` is the same each time one e-mail is tried. Tests pass one that keeps the messages. */
 export interface Mailer {
-  send(message: MailMessage): Promise<void>;
+  send(message: MailMessage & { id: string }): Promise<void>;
 }
 
-/** The code of a failed send, for logs and the submission's `mail_error`: never an address or content. */
+/** The code of a failed send, for logs and `last_error`: never an address or content. */
 export function mailErrorCode(error: unknown): string {
   const { code, responseCode } = (error ?? {}) as { code?: unknown; responseCode?: unknown };
   const parts = [typeof code === "string" ? code : "error"];
@@ -32,9 +32,11 @@ export function smtpMailer(url: string, from: string): Mailer & { close(): void 
     greetingTimeout: 5_000,
     socketTimeout: 15_000,
   });
+  const domain = /@([^\s@<>]+)>?$/.exec(from)?.[1] ?? "localhost";
   return {
-    async send(message) {
-      await transport.sendMail({ from, ...message });
+    async send({ id, ...message }) {
+      // Mail programs show one e-mail of those with the same id, should a send be repeated.
+      await transport.sendMail({ from, messageId: `<${id}@${domain}>`, ...message });
     },
     close: () => transport.close(),
   };

@@ -31,6 +31,7 @@ const visit = (id: string): BookingView => ({
   given: { name: null, phone: null },
   consent: null,
   reminderSentAt: null,
+  mailProblems: [],
   createdAt: "2099-12-01T10:00:00.000Z",
   updatedAt: "2099-12-01T10:00:00.000Z",
 });

@@ -20,6 +20,7 @@ import { createRenderCache } from "../src/services/custom-render";
 import { createDataFetcher } from "../src/services/data/fetcher";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
 import type { Mailer, MailMessage } from "../src/services/forms/mailer";
+import { deliverMail } from "../src/services/mail/queue";
 import type { UrlFetchTransport } from "../src/services/media/fetch-url";
 import { memoryMediaStorage } from "../src/services/media/storage";
 import type {
@@ -144,15 +145,21 @@ export function testDataFetcher(
   });
 }
 
-/** A mailer that keeps what it sends in `sent`. */
-export function testMailer() {
-  const sent: MailMessage[] = [];
+/**
+ * A mailer that keeps what it sends in `sent`, or fails with `failure.error` while it is set.
+ * `deliver` sends the e-mail that is due at `now`.
+ */
+export function testMail(db: Database, now: () => Date = () => new Date()) {
+  const sent: (MailMessage & { id: string })[] = [];
+  const failure: { error?: unknown } = {};
   const mailer: Mailer = {
     async send(message) {
+      if (failure.error) throw failure.error;
       sent.push(message);
     },
   };
-  return { mailer, sent };
+  const deps = { db, mailer, logger: pino({ level: "silent" }), clock: { now } };
+  return { sent, failure, deliver: () => deliverMail(deps) };
 }
 
 /** Service dependencies for tests: the given database, files in memory, a silent logger. */
@@ -187,7 +194,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       dnsTarget: "edge.webforge.test",
       resolveTxt: async () => [],
     },
-    mailer: testMailer().mailer,
+    mail: { wake: () => {} },
     bookings: {
       retentionDays: 730,
       sitesBaseUrl: "http://sites.test",

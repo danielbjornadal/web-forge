@@ -251,6 +251,9 @@ function BookingList({
                       </span>
                     )}
                   </span>
+                  {booking.mailProblems.length > 0 && (
+                    <Badge tone="warn">{t.bookings.mailNotSent}</Badge>
+                  )}
                   <Badge tone={statusTone[booking.status]}>
                     {t.bookings.statuses[booking.status]}
                   </Badge>

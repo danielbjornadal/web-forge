@@ -273,8 +273,10 @@ export type Submission = {
   sectionId: string;
   status: SubmissionStatus;
   data: Partial<Record<"name" | "email" | "phone" | "message" | "consent", string>>;
-  /** Whether the e-mail about it reached the site's address. */
+  /** Whether the e-mail about it went out to the site's address. */
   mailStatus: "pending" | "sent" | "failed" | "skipped";
+  /** Set while the e-mail has failed and is tried again. */
+  mailRetrying?: true;
   /** Why a `skipped` message was not e-mailed. */
   mailSkippedReason?: "site_not_live" | "no_recipient";
 };
@@ -338,6 +340,12 @@ export type BookingContact = {
   phone: string | null;
 };
 
+/** An e-mail that has not gone out: still tried again, or given up. */
+export type MailProblem = {
+  to: "customer" | "employee" | "business" | "operator";
+  status: "retrying" | "failed";
+};
+
 export type BookingView = {
   id: string;
   status: BookingStatus;
@@ -356,6 +364,8 @@ export type BookingView = {
   /** The consent text the visitor accepted. */
   consent: string | null;
   reminderSentAt: string | null;
+  /** The e-mails about the booking that have failed and not gone out. */
+  mailProblems: MailProblem[];
   createdAt: string;
   updatedAt: string;
 };

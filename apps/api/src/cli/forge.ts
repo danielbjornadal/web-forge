@@ -14,12 +14,14 @@ import {
 import { type Actor, type Scope, scopes } from "../auth/principal";
 import { bookingLinkSecret, loadApiConfig, loadDomainDnsTarget } from "../config";
 import { AppError } from "../errors";
-import { purgeCustomers, sendBookingReminders } from "../services/bookings/jobs";
+import { createLogger, serializeError } from "../logger";
+import { purgeCustomers, queueBookingReminders } from "../services/bookings/jobs";
 import { createClaimLink } from "../services/claims";
 import { systemClock } from "../services/deps";
 import { dnsTxtResolver, refreshDomainsExclusively } from "../services/domains";
 import { smtpMailer } from "../services/forms/mailer";
 import { purgeFormSubmissions } from "../services/forms/retention";
+import { deliverMail } from "../services/mail/queue";
 import { s3MediaStorage } from "../services/media/storage";
 import { captureMissingThumbnails } from "../services/thumbnails";
 
@@ -171,22 +173,21 @@ async function main(argv: string[]): Promise<void> {
         return;
       }
       case "send-booking-reminders": {
-        const mail = loadConfigOrExit(() => loadConfig(reminderSchema));
-        const mailer = smtpMailer(mail.SMTP_URL, mail.MAIL_FROM);
+        const env = loadConfigOrExit(() => loadConfig(reminderSchema));
+        const mailer = smtpMailer(env.SMTP_URL, env.MAIL_FROM);
         try {
-          const result = await sendBookingReminders(
-            {
-              db,
-              mailer,
-              logger: pino({ level: "warn" }, pino.destination(2)),
-              bookings: {
-                sitesBaseUrl: mail.SITES_BASE_URL.replace(/\/+$/, ""),
-                linkSecret: bookingLinkSecret(mail.SESSION_SECRET),
-              },
+          const { queued } = await queueBookingReminders({
+            db,
+            clock: systemClock,
+            mail: { wake: () => {} },
+            bookings: {
+              sitesBaseUrl: env.SITES_BASE_URL.replace(/\/+$/, ""),
+              linkSecret: bookingLinkSecret(env.SESSION_SECRET),
             },
-            systemClock.now(),
-          );
-          console.log(JSON.stringify(result, null, 2));
+          });
+          const logger = createLogger("warn", pino.destination(2));
+          const mail = await deliverMail({ db, mailer, logger, clock: systemClock });
+          console.log(JSON.stringify({ queued, mail }, null, 2));
         } finally {
           mailer.close();
         }
@@ -198,7 +199,7 @@ async function main(argv: string[]): Promise<void> {
           {
             db,
             clock: systemClock,
-            logger: pino({ level: "warn" }, pino.destination(2)),
+            logger: createLogger("warn", pino.destination(2)),
             domains: {
               reservedDomains: [],
               dnsTarget,
@@ -223,7 +224,7 @@ async function main(argv: string[]): Promise<void> {
           const result = await captureMissingThumbnails({
             db,
             storage: s3MediaStorage(s3, config.s3.bucket),
-            logger: pino({ level: "warn" }, pino.destination(2)),
+            logger: createLogger("warn", pino.destination(2)),
             clock: systemClock,
             preview: config.preview,
             screenshot: config.screenshot,
@@ -247,6 +248,6 @@ main(process.argv.slice(2)).catch((error: unknown) => {
   else if (error instanceof AppError) console.error(`${error.message}`);
   else if (error instanceof ZodError)
     console.error(error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("\n"));
-  else console.error(error);
+  else console.error(error instanceof Error ? serializeError(error) : error);
   process.exitCode = 1;
 });

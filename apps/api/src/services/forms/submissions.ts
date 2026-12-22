@@ -31,7 +31,7 @@ import { AppError } from "../../errors";
 import type { Logger } from "../../logger";
 import { isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
-import { type Mailer, mailErrorCode } from "./mailer";
+import { queueMail } from "../mail/queue";
 import { type SubmissionData, submissionMail } from "./message";
 import type { CaptchaVerifier } from "./turnstile";
 
@@ -47,10 +47,9 @@ export type FormSettings = {
 };
 
 /** What receiving a submission needs. */
-export type FormDeps = Pick<ServiceDeps, "db" | "clock"> & {
+export type FormDeps = Pick<ServiceDeps, "db" | "clock" | "mail"> & {
   logger: Logger;
   forms: FormSettings;
-  mailer: Mailer;
   /** Set when Turnstile is configured: every submission must carry a token it accepts. */
   captcha: CaptchaVerifier | null;
 };
@@ -126,17 +125,17 @@ export function hashIp(ip: string | undefined, salt: string): string {
 }
 
 /**
- * Stores a contact form submission the renderer received on a published site and e-mails
- * it to the business when the site is live. The form comes from the site's published
+ * Stores a contact form submission the renderer received on a published site, with the e-mail
+ * of it to the business when the site is live. The form comes from the site's published
  * snapshot, which `snapshotId` must name: only its inputs are kept. Refuses with
  * `form_not_found` (404), `invalid_submission` (422), `captcha_failed` (400) and
- * `rate_limited` (429). A submission that is not e-mailed, because the site is not live,
- * has no recipient or the e-mail fails, is kept with the reason on it.
+ * `rate_limited` (429). A submission that is not e-mailed, because the site is not live or
+ * the form has no recipient, is kept with the reason on it.
  */
 export async function receiveSubmission(
   deps: FormDeps,
   rawInput: SubmissionInput,
-): Promise<{ id: string; mailStatus: "sent" | "failed" | "skipped" }> {
+): Promise<{ id: string; mailStatus: "pending" | "skipped" }> {
   const input = submissionInputSchema.parse(rawInput);
   const notFound = () =>
     new AppError("form_not_found", "No such contact form on the published site");
@@ -172,7 +171,7 @@ export async function receiveSubmission(
   const now = deps.clock.now();
   const ipHash = hashIp(input.ip, deps.forms.ipSalt);
   const { perIp, perSite } = deps.forms.rateLimits;
-  const { id, live } = await deps.db.transaction(async (tx) => {
+  const { id, mailStatus } = await deps.db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`form_submissions:${input.siteId}`}, 0))`,
     );
@@ -193,6 +192,15 @@ export async function receiveSubmission(
       (await recent(SITE_WINDOW_MS)) >= perSite
     )
       throw new AppError("rate_limited", "Too many messages; try again later");
+    // A site that goes live after this read did so after the message, which then waits in the inbox.
+    const [site] = await tx
+      .select({ status: sites.status, liveAt: sites.liveAt })
+      .from(sites)
+      .where(eq(sites.id, input.siteId))
+      .for("share");
+    const to = form.props.recipient || row.document.site.business?.email;
+    const skipped = !site || !isLive(site) ? "site_not_live" : !to ? "no_recipient" : null;
+    const mailStatus = skipped ? ("skipped" as const) : ("pending" as const);
     const [inserted] = await tx
       .insert(formSubmissions)
       .values({
@@ -202,52 +210,38 @@ export async function receiveSubmission(
         data,
         ipHash,
         userAgent: input.userAgent?.slice(0, USER_AGENT_LENGTH) ?? null,
+        mailStatus,
+        mailError: skipped,
         createdAt: now,
       })
       .returning({ id: formSubmissions.id });
     if (!inserted) throw new Error("Insert returned no row");
-    // A site that goes live after this read did so after the message, which then waits in the inbox.
-    const [site] = await tx
-      .select({ status: sites.status, liveAt: sites.liveAt })
-      .from(sites)
-      .where(eq(sites.id, input.siteId))
-      .for("share");
-    return { id: inserted.id, live: site !== undefined && isLive(site) };
-  });
-
-  const logger = deps.logger.child({ submissionId: id, siteId: input.siteId });
-  const to = form.props.recipient || row.document.site.business?.email;
-  let mailStatus: "sent" | "failed" | "skipped";
-  let mailError: string | null = null;
-  if (!live) {
-    mailStatus = "skipped";
-    mailError = "site_not_live";
-  } else if (!to) {
-    mailStatus = "skipped";
-    mailError = "no_recipient";
-  } else {
-    try {
-      await deps.mailer.send(
-        submissionMail({
-          to,
-          siteName: row.document.site.name,
-          locale: row.document.site.locale,
-          data,
-          pagePath: input.pagePath,
-          createdAt: now,
-        }),
+    if (!skipped && to)
+      await queueMail(
+        tx,
+        [
+          {
+            audience: "business",
+            siteId: input.siteId,
+            submissionId: inserted.id,
+            message: submissionMail({
+              to,
+              siteName: row.document.site.name,
+              locale: row.document.site.locale,
+              data,
+              pagePath: input.pagePath,
+              createdAt: now,
+            }),
+          },
+        ],
+        now,
       );
-      mailStatus = "sent";
-    } catch (error) {
-      mailStatus = "failed";
-      mailError = mailErrorCode(error);
-    }
-  }
-  await deps.db
-    .update(formSubmissions)
-    .set({ mailStatus, mailError })
-    .where(eq(formSubmissions.id, id));
-  if (mailStatus === "sent") logger.info("Form submission received and mailed");
-  else logger.warn({ mailStatus, mailError }, "Form submission received but not mailed");
+    return { id: inserted.id, mailStatus } as const;
+  });
+  deps.mail.wake();
+  deps.logger.info(
+    { submissionId: id, siteId: input.siteId, mailStatus },
+    "Form submission received",
+  );
   return { id, mailStatus };
 }

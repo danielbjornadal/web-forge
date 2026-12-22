@@ -14,6 +14,7 @@ import { dnsTxtResolver, startDomainPoller } from "./services/domains";
 import { smtpMailer } from "./services/forms/mailer";
 import { scheduleFormRetention } from "./services/forms/retention";
 import { turnstileVerifier } from "./services/forms/turnstile";
+import { startMailWorker } from "./services/mail/queue";
 import { s3MediaStorage } from "./services/media/storage";
 import { actionLimiter } from "./services/rate-limit";
 import { createSandboxClient } from "./services/sandbox";
@@ -26,6 +27,7 @@ const logger = createLogger(config.logLevel);
 const database = createDb(config.databaseUrl);
 const s3 = createS3Client(config.s3);
 const mailer = smtpMailer(config.forms.smtpUrl, config.forms.mailFrom);
+const mail = startMailWorker({ db: database.db, mailer, logger, clock: systemClock });
 
 const services: ServiceDeps = {
   db: database.db,
@@ -47,7 +49,7 @@ const services: ServiceDeps = {
     dnsTarget: config.domains.dnsTarget,
     resolveTxt: dnsTxtResolver(),
   },
-  mailer,
+  mail,
   bookings: config.bookings,
   screenshot: config.screenshot,
   limits: actionLimiter(),
@@ -79,7 +81,7 @@ const app = createApp({
     clock: systemClock,
     logger,
     forms: { ipSalt: config.forms.ipSalt, rateLimits: config.forms.rateLimits },
-    mailer,
+    mail,
     captcha,
     bookings: { ...services, ipSalt: config.forms.ipSalt, captcha },
   },
@@ -117,6 +119,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
 let shuttingDown = false;
 
 async function stop() {
+  const mailStopped = mail.stop();
   stopRetention();
   stopBookingJobs();
   stopScreenshotLinkCleanup?.();
@@ -124,6 +127,7 @@ async function stop() {
     server.close((error) => (error ? reject(error) : resolve())),
   );
   await stopDomainPoller();
+  await mailStopped;
   mailer.close();
   await database.close();
   s3.destroy();

@@ -14,29 +14,27 @@ import {
 import type { Actor } from "../../auth/principal";
 import { recordAudit } from "../audit";
 import type { ServiceDeps } from "../deps";
-import { mailErrorCode } from "../forms/mailer";
-import { mailFacts } from "./bookings";
+import { queueBookingMails } from "./bookings";
 import { defaultBookingSettings } from "./common";
 import type { LinkSettings } from "./links";
-import { customerMail } from "./mail";
 
 const DAY_MS = 86_400_000;
 const REMINDER_INTERVAL_MS = 5 * 60_000;
-/** Reminders sent per run at most; the rest go out on the next runs. */
+/** Reminders queued per run at most; the rest are on the next runs. */
 const REMINDER_BATCH = 500;
 /** Key of the advisory lock that lets one purge of customers run at a time across processes. */
 const PURGE_LOCK_KEY = 7_241_806_002;
 
-type JobDeps = Pick<ServiceDeps, "db" | "mailer" | "logger"> & { bookings: LinkSettings };
+type JobDeps = Pick<ServiceDeps, "db" | "clock" | "mail"> & { bookings: LinkSettings };
 
 /**
- * Sends the reminder of every confirmed booking of a live site that starts within its
- * site's `reminderHours`. Each booking is marked in the statement that claims it, right
- * before its e-mail, so two processes never send the same reminder and a booking changed
- * meanwhile is skipped; a reminder whose e-mail fails is unmarked and tried again on the
- * next run.
+ * Queues the reminder of every confirmed booking of a live site that starts within its site's
+ * `reminderHours`. A booking is marked in the statement that claims it, in the transaction
+ * that queues its e-mail, so two processes never queue the same reminder and a booking changed
+ * meanwhile is skipped. A reminder that has not gone out when the booking starts is given up.
  */
-export async function sendBookingReminders(deps: JobDeps, now: Date): Promise<{ sent: number }> {
+export async function queueBookingReminders(deps: JobDeps): Promise<{ queued: number }> {
+  const now = deps.clock.now();
   const at = sql`${now.toISOString()}::timestamptz`;
   const reminderHours = sql`coalesce((select ${bookingSettings.reminderHours} from ${bookingSettings}
     where ${bookingSettings.siteId} = ${bookings.siteId}), ${defaultBookingSettings.reminderHours})`;
@@ -53,41 +51,27 @@ export async function sendBookingReminders(deps: JobDeps, now: Date): Promise<{ 
     .where(isDue)
     .orderBy(asc(bookings.startsAt))
     .limit(REMINDER_BATCH);
-  let sent = 0;
-  for (const { id } of due) {
-    const [claimed] = await deps.db
-      .update(bookings)
-      .set({ reminderSentAt: now })
-      .where(and(eq(bookings.id, id), isDue))
-      .returning({ id: bookings.id });
-    if (!claimed) continue;
-    const [row] = await deps.db
-      .select({ booking: bookings, customer: customers, site: sites })
-      .from(bookings)
-      .innerJoin(customers, eq(customers.id, bookings.customerId))
-      .innerJoin(sites, eq(sites.id, bookings.siteId))
-      .where(eq(bookings.id, id))
-      .limit(1);
-    if (!row?.customer.email) continue;
-    const { booking, customer, site } = row;
-    try {
-      await deps.mailer.send(
-        customerMail(
-          "reminder",
-          row.customer.email,
-          await mailFacts(deps, site, booking, customer),
-        ),
-      );
-      sent++;
-    } catch (error) {
-      deps.logger.warn(
-        { siteId: site.id, bookingId: booking.id, code: mailErrorCode(error) },
-        "Booking reminder failed; it is tried again on the next run",
-      );
-      await deps.db.update(bookings).set({ reminderSentAt: null }).where(eq(bookings.id, id));
-    }
-  }
-  return { sent };
+  let queued = 0;
+  for (const { id } of due)
+    await deps.db.transaction(async (tx) => {
+      const [booking] = await tx
+        .update(bookings)
+        .set({ reminderSentAt: now })
+        .where(and(eq(bookings.id, id), isDue))
+        .returning();
+      if (!booking) return;
+      const [row] = await tx
+        .select({ customer: customers, site: sites })
+        .from(customers)
+        .innerJoin(sites, eq(sites.id, customers.siteId))
+        .where(eq(customers.id, booking.customerId))
+        .limit(1);
+      if (!row) return;
+      await queueBookingMails(tx, deps, row.site, booking, row.customer, { customer: "reminder" });
+      queued++;
+    });
+  if (queued > 0) deps.mail.wake();
+  return { queued };
 }
 
 /**
@@ -148,16 +132,16 @@ export async function forgetVisitorAddresses(
 }
 
 /**
- * Sends due reminders every five minutes, and a minute after start and then once a day
+ * Queues due reminders every five minutes, and a minute after start and then once a day
  * purges old customers and clears old visitor addresses. Returns a function that stops both.
  */
 export function scheduleBookingJobs(
-  deps: Pick<ServiceDeps, "db" | "mailer" | "logger" | "clock" | "bookings">,
+  deps: Pick<ServiceDeps, "db" | "mail" | "logger" | "clock" | "bookings">,
 ): () => void {
   const remind = () => {
-    sendBookingReminders(deps, deps.clock.now()).then(
+    queueBookingReminders(deps).then(
       (result) => {
-        if (result.sent > 0) deps.logger.info(result, "Booking reminders sent");
+        if (result.queued > 0) deps.logger.info(result, "Booking reminders queued");
       },
       (error: unknown) => deps.logger.error({ err: error }, "Booking reminders failed"),
     );
