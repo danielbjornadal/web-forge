@@ -5,9 +5,9 @@
 #   main:      <app>-sha-<short>, <app>-<YYYY.MM.DD>-<run number> (Norwegian date), <app>-latest
 #   v* tags:   <app>-sha-<short> and <app>-<version> (v1.4.3 gives api-1.4.3)
 #
-# Once all four are pushed from main, the deploy job sets the image tags of Internal/web-forge in
-# the GitOps repository danielbjornadal/bjornadal-k8s to <app>-<YYYY.MM.DD>-<run number> and
-# pushes the commit, which Fleet applies.
+# Once all four are pushed from main, the deploy job pins the images of Internal/web-forge in the
+# GitOps repository danielbjornadal/bjornadal-k8s to <app>-<YYYY.MM.DD>-<run number>@<digest>, the
+# digest of the image this run pushed, and pushes the commit, which Fleet applies.
 #
 # Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token
 # with read and write access to the repository), and GITOPS_DEPLOY_KEY (the private half of a
@@ -53,6 +53,12 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    # Each app's job sets the output of its own name.
+    outputs:
+      api: ${{ steps.digest.outputs.api }}
+      renderer: ${{ steps.digest.outputs.renderer }}
+      sandbox: ${{ steps.digest.outputs.sandbox }}
+      screenshot: ${{ steps.digest.outputs.screenshot }}
     strategy:
       fail-fast: false
       matrix:
@@ -141,6 +147,7 @@ jobs:
       # Without cache-from and no-cache-filters, every layer comes from the builder's own cache of
       # the scanned build, so the pushed image has the scanned layers.
       - name: Push
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -154,11 +161,22 @@ jobs:
             VERSION=${{ steps.version.outputs.version }}
           provenance: mode=max
           sbom: true
+      - name: Digest of the pushed image
+        id: digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$APP=$DIGEST" >> "$GITHUB_OUTPUT"
 
-  # Pins Internal/web-forge of the GitOps repository to this run's dated tag and pushes it; Fleet
-  # applies the push. The dated tag is new for every run, so the node pulls it even when the same
-  # commit was built before. Refused when the renderer-role ConfigMap no longer grants exactly the
-  # columns of rendererGrants, since the release would start with grants that do not fit it.
+  # Pins Internal/web-forge of the GitOps repository to the images of this run and pushes it; Fleet
+  # applies the push. The digest makes the node run exactly the image that was scanned and pushed
+  # here, whatever the tag points at later. Refused when the renderer-role ConfigMap grants the
+  # renderer anything but the columns of rendererGrants, since the release would start with grants
+  # that do not fit it.
+  #
+  # The deploy key can write to the whole GitOps repository. So this job runs nothing from the
+  # web-forge checkout, which it only reads, and holds the key on disk only while it pushes.
   deploy:
     name: Deploy
     needs: [build-tag, image]
@@ -184,15 +202,48 @@ jobs:
           ref: main
           path: gitops
           ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
+          persist-credentials: false
       - name: Check the renderer's grants
-        run: >-
-          node web-forge/.github/scripts/check-renderer-grants.mjs
-          web-forge/packages/db/src/renderer.ts gitops/$MANIFESTS/api/configmap.yaml
+        shell: node {0}
+        run: |
+          const { readFileSync } = require("node:fs");
+          const source = readFileSync("web-forge/packages/db/src/renderer.ts", "utf8");
+          const block = /export const rendererGrants = \{([\s\S]*?)\} as const;/.exec(source)?.[1];
+          if (!block) throw new Error("No rendererGrants in packages/db/src/renderer.ts");
+          const expected = [
+            'GRANT CONNECT ON DATABASE :"DBNAME" TO forge_renderer',
+            "GRANT USAGE ON SCHEMA public TO forge_renderer",
+            ...[...block.matchAll(/(\w+): \[([^\]]*)\]/g)].map(([, table, list]) => {
+              const columns = [...list.matchAll(/"(\w+)"/g)].map(([, column]) => column);
+              return `GRANT SELECT (${columns.join(", ")}) ON ${table} TO forge_renderer`;
+            }),
+          ];
+          // Every statement that grants something, but for those to the API's role alone.
+          const path = `${process.env.MANIFESTS}/api/configmap.yaml`;
+          const granted = readFileSync(`gitops/${path}`, "utf8")
+            .replace(/^\s*#.*$|--.*$/gm, "")
+            .split(";")
+            .map((statement) => statement.replace(/\s+/g, " ").trim())
+            .filter((statement) => /\bgrant\b/i.test(statement) && !/ to forge_app$/i.test(statement));
+          const missing = expected.filter((grant) => !granted.includes(grant));
+          const extra = granted.filter((grant) => !expected.includes(grant));
+          for (const grant of missing) console.log(`::error::${path} lacks: ${grant}`);
+          for (const grant of extra) console.log(`::error::${path} grants too much: ${grant}`);
+          if (missing.length > 0 || extra.length > 0) {
+            console.log("Bring the renderer-role ConfigMap in line with rendererGrants, push it and run this job again.");
+            process.exit(1);
+          }
+          console.log(`The renderer-role ConfigMap grants what rendererGrants lists (${expected.length} grants).`);
       # A re-run of an older run must not roll back a later one: the run number in a dated tag
       # only grows, so a pinned tag from a later run means this build is older.
-      - name: Set the image tags
+      - name: Pin the images
         id: tags
         working-directory: gitops
+        env:
+          DIGEST_API: ${{ needs.image.outputs.api }}
+          DIGEST_RENDERER: ${{ needs.image.outputs.renderer }}
+          DIGEST_SANDBOX: ${{ needs.image.outputs.sandbox }}
+          DIGEST_SCREENSHOT: ${{ needs.image.outputs.screenshot }}
         run: |
           count() { { grep -rhoE --include='*.yaml' "$1" "$MANIFESTS" || true; } | wc -l; }
           latest=$({ grep -rhoE --include='*.yaml' 'bjornadalno/web-forge:[a-z]+-[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+' "$MANIFESTS" || true; } \
@@ -202,13 +253,24 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          { grep -rlZE --include='*.yaml' 'bjornadalno/web-forge:' "$MANIFESTS" || true; } \
-            | xargs -0 -r sed -i -E "s#(bjornadalno/web-forge:[a-z]+-)(sha-[0-9a-f]+|[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+)#\1${TAG}#"
+          declare -A digests=(
+            [api]="$DIGEST_API" [renderer]="$DIGEST_RENDERER"
+            [sandbox]="$DIGEST_SANDBOX" [screenshot]="$DIGEST_SCREENSHOT"
+          )
+          for app in "${!digests[@]}"; do
+            digest=${digests[$app]}
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::No digest of the $app image"
+              exit 1
+            fi
+            { grep -rlZE --include='*.yaml' "bjornadalno/web-forge:$app-" "$MANIFESTS" || true; } \
+              | xargs -0 -r sed -i -E "s#(bjornadalno/web-forge:$app-)(sha-[0-9a-f]+|[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+)(@sha256:[0-9a-f]{64})?#\1$TAG@$digest#"
+          done
           total=$(count 'bjornadalno/web-forge:[^[:space:]"]+')
-          pinned=$(count "bjornadalno/web-forge:[a-z]+-${TAG//./\\.}\$")
+          pinned=$(count "bjornadalno/web-forge:[a-z]+-${TAG//./\\.}@sha256:[0-9a-f]{64}\$")
           echo "$pinned of $total image references pinned to $TAG"
           if [ "$total" -eq 0 ] || [ "$pinned" -ne "$total" ]; then
-            echo "::error::Not every web-forge image reference in $MANIFESTS took the tag $TAG"
+            echo "::error::Not every web-forge image reference in $MANIFESTS took the tag $TAG and its digest"
             grep -rnE --include='*.yaml' 'bjornadalno/web-forge:' "$MANIFESTS"
             exit 1
           fi
@@ -217,6 +279,9 @@ jobs:
         working-directory: gitops
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DEPLOY_KEY: ${{ secrets.GITOPS_DEPLOY_KEY }}
+          # GitHub's published host key: https://api.github.com/meta
+          KNOWN_HOST: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
         run: |
           git add -u -- "$MANIFESTS"
           if git diff --cached --quiet; then
@@ -228,10 +293,15 @@ jobs:
           git commit -q \
             -m "Run Web Forge at $TAG" \
             -m "Built from ${GITHUB_REPOSITORY}@${GITHUB_SHA} by ${RUN_URL}"
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key")
+          echo "$KNOWN_HOST" > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
           for attempt in 1 2 3; do
             git push origin HEAD:main && exit 0
             echo "The push was refused; rebasing onto the new main (attempt $attempt)"
             git pull --rebase origin main
           done
-          echo "::error::Could not push the tag bump to the GitOps repository"
+          echo "::error::Could not push the image pins to the GitOps repository"
           exit 1
