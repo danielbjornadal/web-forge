@@ -105,6 +105,26 @@ it("runs at most the allowed number of fetches at once", async () => {
   expect(most).toBe(2);
 });
 
+it("fetches an address for a workspace while another waits for it behind its own slow ones", async () => {
+  const { transport } = fakeTransport(() => ({ body: "{}" }));
+  const slow: typeof transport = {
+    ...transport,
+    request: (target, ...rest) =>
+      target.hostname === "slow.example"
+        ? new Promise(() => {})
+        : transport.request(target, ...rest),
+  };
+  const fetcher = createDataFetcher(testDataSettings, {
+    logger: pino({ level: "silent" }),
+    transport: slow,
+    maxConcurrent: 3,
+    maxPerOwner: 2,
+  });
+  for (const n of [1, 2, 3, 4]) void fetcher.read(`https://slow.example/${n}`, 300, { owner: "a" });
+  void fetcher.read(url, 300, { owner: "a" });
+  expect((await fetcher.read(url, 300, { owner: "b" })).value).toBeDefined();
+});
+
 it.each([
   [
     "a private address",
@@ -121,6 +141,13 @@ it.each([
     "too_large",
   ],
   ["an answer that is no JSON", url, "<html>Not found</html>", "fetch_failed", "not_json"],
+  [
+    "an answer nested too deep to be stored",
+    url,
+    `${"[".repeat(20_000)}${"]".repeat(20_000)}`,
+    "fetch_failed",
+    "not_json",
+  ],
 ])("refuses %s", async (_name, address, body, code, reason) => {
   const { fetcher } = setup(body);
   const read = await fetcher.read(address, 300);

@@ -225,13 +225,14 @@ function checkRevision(row: DataSource | undefined, revision: number | undefined
  * `details.reason`. Sections bound to the source show its new value from then on.
  */
 export async function saveDataSource(
-  deps: Pick<ServiceDeps, "db" | "data">,
+  deps: Pick<ServiceDeps, "db" | "data" | "limits">,
   principal: Principal,
   siteId: string,
   input: z.input<typeof saveDataSourceInputSchema>,
 ): Promise<DataSourceDetail> {
   const data = saveDataSourceInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "write");
+  deps.limits?.take(principal, "data_refresh");
   checkRevision(await findRow(deps.db, siteId, data.slug), data.revision);
   const read = await deps.data.read(data.url, data.refreshSeconds, {
     force: true,

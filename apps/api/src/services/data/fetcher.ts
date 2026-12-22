@@ -60,6 +60,8 @@ type Entry = {
 const RETRY_AFTER_FAILURE_MS = 60_000;
 /** Fetches running at once; more wait for a slot, so slow addresses cannot hold every connection. */
 const DEFAULT_MAX_CONCURRENT = 32;
+/** The fetches of one workspace running at once, so its slow addresses leave slots for the others. */
+const DEFAULT_MAX_PER_OWNER = 8;
 const MAX_ENTRIES = 5_000;
 /** The memory the cache may hold, and what one workspace may hold of it, so it cannot push every other workspace's values out. */
 const defaultLimits = { cacheBytes: 128 * 1024 * 1024, ownerBytes: 16 * 1024 * 1024 };
@@ -94,7 +96,8 @@ function hostOf(url: string): string {
 /**
  * Reads data sources: public http(s) addresses answering JSON, vetted like media imports
  * (`fetchPublicUrl`), cached per address in memory with their last good value. At most
- * `maxConcurrent` fetches run at once, one per address; the others wait for a slot. The cache
+ * `maxConcurrent` fetches run at once, `maxPerOwner` of one workspace and one per address; the
+ * others wait for a slot. The cache
  * holds at most `limits.cacheBytes`, of which one workspace at most `limits.ownerBytes`;
  * beyond either, the least recently stored entries go first.
  */
@@ -106,6 +109,7 @@ export function createDataFetcher(
     now?: () => number;
     limits?: { cacheBytes: number; ownerBytes: number };
     maxConcurrent?: number;
+    maxPerOwner?: number;
   },
 ): DataFetcher {
   const transport = options.transport ?? nodeFetchTransport;
@@ -115,19 +119,63 @@ export function createDataFetcher(
   const owners = new Map<string, number>();
   let total = 0;
   const maxConcurrent = options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
+  const maxPerOwner = options.maxPerOwner ?? DEFAULT_MAX_PER_OWNER;
   let running = 0;
-  const queued: Array<() => void> = [];
+  const runningOf = new Map<string, number>();
+  /** The fetches waiting for a slot, by address in order, each with the workspaces that read it. */
+  const queued = new Map<
+    string,
+    { owners: Set<string | undefined>; start: (owner: string | undefined) => void }
+  >();
 
-  /** Runs `task` when fewer than `maxConcurrent` fetches run; a finished task hands its slot on. */
-  async function inSlot<T>(task: () => Promise<T>): Promise<T> {
-    if (running < maxConcurrent) running++;
-    else await new Promise<void>((resolve) => queued.push(resolve));
+  const hasSlot = (owner: string | undefined) =>
+    running < maxConcurrent && (owner === undefined || (runningOf.get(owner) ?? 0) < maxPerOwner);
+
+  const occupy = (owner: string | undefined, sign: 1 | -1) => {
+    running += sign;
+    if (owner === undefined) return;
+    const fetches = (runningOf.get(owner) ?? 0) + sign;
+    if (fetches > 0) runningOf.set(owner, fetches);
+    else runningOf.delete(owner);
+  };
+
+  /** Starts the first waiting fetch that one of its readers has a slot for, on that reader's account. */
+  const startNext = () => {
+    for (const [url, { owners, start }] of queued)
+      for (const owner of owners) {
+        if (!hasSlot(owner)) continue;
+        queued.delete(url);
+        occupy(owner, 1);
+        start(owner);
+        return;
+      }
+  };
+
+  /** Lets another workspace that reads a waiting address start its fetch. */
+  const joinQueued = (url: string, owner: string | undefined) => {
+    const waiting = queued.get(url);
+    if (!waiting) return;
+    waiting.owners.add(owner);
+    startNext();
+  };
+
+  /** Runs `task`, the fetch of `url`, once one of its readers has a slot. */
+  async function inSlot<T>(
+    url: string,
+    owner: string | undefined,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    let holder = owner;
+    if (hasSlot(owner)) occupy(owner, 1);
+    else
+      holder = await new Promise<string | undefined>((start) =>
+        queued.set(url, { owners: new Set([owner]), start }),
+      );
     try {
       return await task();
     } finally {
-      const next = queued.shift();
-      if (next) next();
-      else running--;
+      occupy(holder, -1);
+      startNext();
     }
   }
 
@@ -169,7 +217,8 @@ export function createDataFetcher(
     );
   };
 
-  async function fetchJson(url: string): Promise<unknown> {
+  /** The answer's value and the length of its JSON. */
+  async function fetchJson(url: string): Promise<{ value: unknown; length: number }> {
     const signal = AbortSignal.timeout(settings.timeoutMs);
     let body: Buffer;
     try {
@@ -204,7 +253,9 @@ export function createDataFetcher(
       );
     }
     try {
-      return JSON.parse(body.toString("utf8"));
+      const value: unknown = JSON.parse(body.toString("utf8"));
+      // Nesting too deep to be written as JSON again throws here.
+      return { value, length: JSON.stringify(value).length };
     } catch {
       throw new AppError("fetch_failed", "The address did not answer with JSON", {
         reason: "not_json",
@@ -213,24 +264,32 @@ export function createDataFetcher(
   }
 
   function toFailure(error: unknown): DataFetchError {
-    if (!(error instanceof AppError)) throw error;
+    if (!(error instanceof AppError)) {
+      options.logger.error({ err: error }, "Data source fetch failed unexpectedly");
+      return {
+        code: "fetch_failed",
+        reason: "unreachable",
+        message: "The address could not be read",
+      };
+    }
     const reason = (error.details as { reason?: string } | undefined)?.reason ?? "unreachable";
     return { code: error.code, reason, message: error.message };
   }
 
+  /** Fetches the address and stores what came of it; always settles, so the entry never stays pending. */
   async function load(
     url: string,
     previous: Entry | undefined,
     owner: string | undefined,
   ): Promise<DataRead> {
     try {
-      const value = await inSlot(() => fetchJson(url));
+      const { value, length } = await inSlot(url, owner, () => fetchJson(url));
       const fetchedAt = now();
       const dataValue: DataValue = { value, fetchedAt: new Date(fetchedAt).toISOString() };
       store(url, {
         value: dataValue,
         fetchedAt,
-        size: JSON.stringify(value).length + url.length,
+        size: length + url.length,
         ...(owner && { owner }),
       });
       return { value: dataValue };
@@ -282,7 +341,10 @@ export function createDataFetcher(
   return {
     read(url, refreshSeconds, readOptions = {}) {
       const entry = entries.get(url);
-      if (entry?.pending) return within(entry.pending, entry, readOptions.waitMs);
+      if (entry?.pending) {
+        joinQueued(url, readOptions.owner ?? entry.owner);
+        return within(entry.pending, entry, readOptions.waitMs);
+      }
       const at = now();
       if (!readOptions.force && entry) {
         const fresh =

@@ -48,6 +48,7 @@ export const costlyActions = {
   publish: 30,
   /** Adding and checking domains, which calls Cloudflare. */
   domain: 30,
+  /** Saving and refreshing data sources, which fetch the address. */
   data_refresh: 60,
 } as const;
 
