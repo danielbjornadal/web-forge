@@ -100,15 +100,15 @@ The answer is `201` with `{ "site": { "id", "slug", "draftRevision", … } }`. `
 
 Every `/v1` route takes `Authorization: Bearer <key>` or a Studio session (see [Studio and sign-in](#studio-and-sign-in)), except the preview document, which takes a preview token, and [shared screenshots](#shared-screenshots), whose unguessable address expires after 15 minutes. A key has the form `fk_<prefix>_<secret>` and belongs to one workspace: it sees only that workspace's sites, and a site outside it answers `404 not_found`, so its existence is not revealed. A revoked or unknown key answers `401 unauthorized`.
 
-| Scope             | Allows                                                                                                   |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| `sites:read`      | Listing and reading sites, pages, collections, media, the draft and snapshots; the read API              |
+| Scope             | Allows                                                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sites:read`      | Listing and reading sites, pages, collections, media, the draft and snapshots; the read API                                                   |
 | `sites:write`     | Creating sites, changing settings, pages, sections, collections and items, creating preview links, reading and handling contact form messages |
-| `media:write`     | Uploading, importing, editing, reprocessing and deleting media                                           |
-| `publish`         | Publishing and rolling back                                                                              |
-| `content:read`    | The read API only: published content, no drafts                                                          |
-| `workspace:admin` | Archiving and restoring a site, making it live or private, creating claim links, managing custom domains |
-| `bookings`        | Handling bookings and customers                                                                          |
+| `media:write`     | Uploading, importing, editing, reprocessing and deleting media                                                                                |
+| `publish`         | Publishing and rolling back                                                                                                                   |
+| `content:read`    | The read API only: published content, no drafts                                                                                               |
+| `workspace:admin` | Archiving and restoring a site, making it live or private, creating claim links, managing custom domains                                      |
+| `bookings`        | Handling bookings and customers                                                                                                               |
 
 A key without the scope an action needs answers `403 forbidden` with `details.reason` `missing_scope` and `details.scope`. A key created with `--site <siteId>` is limited to that site: it lists and reaches only that site and cannot create sites. An archived site allows reading only; every other action answers `403 forbidden` with `details.reason` `site_archived`.
 
