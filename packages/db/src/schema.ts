@@ -402,8 +402,8 @@ export const domains = pgTable(
   {
     id: id(),
     siteId: siteId(),
-    /** Lowercase, without a trailing dot. */
-    hostname: text("hostname").notNull().unique(),
+    /** Lowercase, without a trailing dot. Several sites may wait for it; one has it active. */
+    hostname: text("hostname").notNull(),
     kind: text("kind", { enum: domainKinds }).notNull(),
     status: text("status", { enum: domainStatuses }).notNull().default("pending"),
     verification: jsonb("verification").$type<Record<string, unknown>>(),
@@ -412,7 +412,10 @@ export const domains = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("domains_site_idx").on(t.siteId),
+    uniqueIndex("domains_one_active_per_hostname")
+      .on(t.hostname)
+      .where(sql`${t.status} = 'active'`),
+    uniqueIndex("domains_site_hostname_key").on(t.siteId, t.hostname),
     uniqueIndex("domains_one_primary_per_site").on(t.siteId).where(sql`${t.isPrimary}`),
     oneOf("domains_kind_check", t.kind, domainKinds),
     oneOf("domains_status_check", t.status, domainStatuses),

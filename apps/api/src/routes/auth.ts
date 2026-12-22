@@ -1,25 +1,24 @@
 import { timingSafeEqual } from "node:crypto";
 import type { User } from "@forge/db";
 import { type Context, Hono } from "hono";
-import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
+import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { checkStudioRequest, clearSessionCookie, setSessionCookie } from "../auth/middleware";
-import { newSignInRequest, oidcClient, SignInError, type SignInRequest } from "../auth/oidc";
 import {
-  AccountConflictError,
-  createSession,
-  deleteSession,
-  SESSION_COOKIE,
-  upsertUser,
-} from "../auth/sessions";
-import type { AuthSettings, ProviderId } from "../auth/settings";
+  checkStudioRequest,
+  clearSessionCookie,
+  sessionCookie,
+  setSessionCookie,
+} from "../auth/middleware";
+import { newSignInRequest, oidcClient, SignInError, type SignInRequest } from "../auth/oidc";
+import { AccountConflictError, createSession, deleteSession, upsertUser } from "../auth/sessions";
+import { type AuthSettings, cookieName, type ProviderId } from "../auth/settings";
 import type { AppEnv } from "../env";
 import { AppError } from "../errors";
 import { recordAudit } from "../services/audit";
 import type { ServiceDeps } from "../services/deps";
 
-/** Carries one sign-in attempt from `/auth/<provider>/start` to the callback. */
+/** Carries one sign-in attempt from `/auth/<provider>/start` to the callback; its name before `cookieName`. */
 const STATE_COOKIE = "forge_oidc";
 const STATE_TTL_S = 600;
 
@@ -95,11 +94,12 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
   const clients = new Map(
     auth.providers.map((provider) => [provider.id, { provider, client: oidcClient(provider) }]),
   );
+  const stateCookieName = cookieName(auth, STATE_COOKIE);
   const stateCookie = {
     httpOnly: true,
     sameSite: "Lax",
     secure: auth.secureCookies,
-    path: "/auth",
+    path: "/",
   } as const;
 
   async function startSession(
@@ -109,7 +109,7 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
     returnTo: string,
   ) {
     const now = deps.clock.now();
-    const previous = getCookie(c, SESSION_COOKIE);
+    const previous = sessionCookie(c, auth);
     const email = user.email.toLowerCase();
     const session = await deps.db.transaction(async (tx) => {
       if (previous) await deleteSession(tx, previous);
@@ -160,7 +160,7 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
       };
       await setSignedCookie(
         c,
-        STATE_COOKIE,
+        stateCookieName,
         Buffer.from(JSON.stringify(pending)).toString("base64url"),
         auth.sessionSecret,
         { ...stateCookie, maxAge: STATE_TTL_S },
@@ -174,8 +174,8 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
       if (!entry) return notConfigured(c);
       const { provider, client } = entry;
       const log = c.get("logger");
-      const raw = await getSignedCookie(c, auth.sessionSecret, STATE_COOKIE);
-      deleteCookie(c, STATE_COOKIE, stateCookie);
+      const raw = await getSignedCookie(c, auth.sessionSecret, stateCookieName);
+      deleteCookie(c, stateCookieName, stateCookie);
       let pending: Pending | null = null;
       if (typeof raw === "string") {
         const parsed = pendingSchema.safeParse(parseJson(Buffer.from(raw, "base64url").toString()));
@@ -259,7 +259,7 @@ export function authRoutes(deps: ServiceDeps, auth: AuthSettings) {
     });
 
   app.post("/logout", async (c) => {
-    const token = getCookie(c, SESSION_COOKIE);
+    const token = sessionCookie(c, auth);
     if (token) {
       checkStudioRequest(c, auth);
       await deleteSession(deps.db, token);

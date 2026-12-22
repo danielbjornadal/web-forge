@@ -104,8 +104,9 @@ const statusWords: Record<DomainView["status"], string> = {
 };
 
 const failureWords: Record<string, string> = {
-  ownership_not_verified:
-    "The ownership record was not found within 72 hours, so the hostname was released.",
+  ownership_not_verified: "The ownership record was not found within 72 hours.",
+  hostname_taken:
+    "Another site proved that it owns the hostname, so this site cannot use it. Check the hostname with the owner, and remove the domain here.",
   site_archived:
     "The domain was disconnected when the site was archived. Once the site is restored, remove the domain and add it again.",
 };
@@ -119,13 +120,13 @@ const createRecords = (hostname: string) =>
 function nextSteps(domain: DomainView): { action: DomainNextAction; steps: string[] } {
   if (domain.status === "failed") {
     const why = failureWords[domain.failureReason ?? ""] ?? "The domain does not work.";
-    if (domain.kind !== "custom" || domain.failureReason === "site_archived")
+    if (domain.kind !== "custom" || domain.failureReason !== "ownership_not_verified")
       return { action: "none", steps: [why] };
     return {
       action: "add_again",
       steps: [
         why,
-        "Remove the domain with forge_remove_domain and add it again with forge_add_domain. The new domain gets a new ownership value; when another site has taken the hostname meanwhile, it cannot be added here.",
+        "Remove the domain with forge_remove_domain and add it again with forge_add_domain. The new domain gets a new ownership value; when another site has proven the hostname meanwhile, it cannot be added here.",
         "Create the records of the new answer within 72 hours.",
       ],
     };
@@ -137,7 +138,7 @@ function nextSteps(domain: DomainView): { action: DomainNextAction; steps: strin
       steps: [
         createRecords(domain.hostname),
         `${checkAgain} DNS changes take from a few minutes to some hours.`,
-        "When the ownership record has not been found within 72 hours of adding the domain, the hostname is released and the domain has to be added again.",
+        "When the ownership record has not been found within 72 hours of adding the domain, the domain fails and has to be added again.",
       ],
     };
 

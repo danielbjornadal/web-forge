@@ -4,12 +4,12 @@ import type { Logger } from "../logger";
 
 /**
  * Claim and invite tokens and the ids of shared screenshots open what they name, so logs
- * carry them redacted: in the Studio's addresses of older links and in the API's.
+ * carry them redacted wherever a client puts one in an address.
  */
 export const loggedPath = (path: string) =>
   path
     .replace(/^\/(claim|invite)\/[^/]+/, "/$1/<token>")
-    .replace(/^\/v1\/(claims|invites)\/[^/]+/, "/v1/$1/<token>")
+    .replace(/^\/v1\/(claims|invites)\/(?!(?:lookup|redeem|accept)$)[^/]+/, "/v1/$1/<token>")
     .replace(/^\/v1\/screenshots\/[^/]+/, "/v1/screenshots/<id>");
 
 /**

@@ -109,7 +109,7 @@ it.each<{
     who: "sites:read key",
     principal: () => keyPrincipal(ids.workspace, ["sites:read"]),
     site: "siteA",
-    action: "write",
+    action: "read",
     expected: "forbidden",
   },
 ])(

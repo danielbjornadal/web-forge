@@ -1,16 +1,23 @@
-import { createDb } from "@forge/db";
+import { createDb, dataSources } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { afterAll, expect, it } from "vitest";
 import {
   apiTestDatabaseUrl,
+  fakeTransport,
   keyPrincipal,
   seedSite,
   seedWorkspace,
+  testDataFetcher,
   testServices,
 } from "../../test/support";
 import type { Scope } from "../auth/principal";
 import { AppError } from "../errors";
-import { createPreviewLink, signPreviewToken, verifyPreviewToken } from "./preview";
+import {
+  createPreviewLink,
+  getPreviewDocument,
+  signPreviewToken,
+  verifyPreviewToken,
+} from "./preview";
 
 const database = createDb(apiTestDatabaseUrl(), { max: 1 });
 afterAll(() => database.close());
@@ -80,4 +87,32 @@ it.each([
     (error: unknown) => (error instanceof AppError ? error.code : error),
   );
   expect(outcome).toBe(expected);
+});
+
+it("answers a preview with the values of the data sources and not their addresses", async () => {
+  await truncateAll(database.db);
+  const workspaceId = await seedWorkspace(database.db, "preview");
+  const { siteId } = await seedSite(database.db, workspaceId, "preview");
+  await database.db.insert(dataSources).values(
+    ["api", "internal"].map((host) => ({
+      siteId,
+      slug: host,
+      name: host,
+      url: `https://${host}.example/today?key=private`,
+      refreshSeconds: 300,
+    })),
+  );
+  const deps = testServices(database.db, {
+    data: testDataFetcher(fakeTransport(() => ({ body: '{"available":671}' })).transport),
+  });
+  const { token } = await createPreviewLink(
+    deps,
+    keyPrincipal(workspaceId, ["sites:write"]),
+    siteId,
+    {},
+  );
+  const answer = await getPreviewDocument(deps, token);
+  expect(answer.document.data?.api?.value).toEqual({ available: 671 });
+  expect(answer.issues.map((issue) => issue.code)).toContain("data_source_unavailable");
+  expect(JSON.stringify(answer)).not.toContain(".example");
 });

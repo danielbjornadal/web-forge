@@ -714,7 +714,8 @@ export const nb: Messages = {
     external: "Web Forge lagrer bare dette domenet. DNS for det settes opp utenfor Web Forge.",
     failures: {
       ownership_not_verified:
-        "Eierskapsposten ble ikke funnet innen 72 timer, så domenet ble frigitt. Fjern det og legg det til på nytt.",
+        "Eierskapsposten ble ikke funnet innen 72 timer. Fjern domenet og legg det til på nytt.",
+      hostname_taken: "Et annet nettsted har vist at det eier dette domenet. Fjern det her.",
       site_archived:
         "Domenet ble koblet fra da nettstedet ble arkivert. Når nettstedet er gjenopprettet, fjerner du domenet og legger det til på nytt.",
       unknown: "Domenet virker ikke. Sjekk postene, og sjekk på nytt.",

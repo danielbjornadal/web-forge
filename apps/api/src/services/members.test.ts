@@ -3,11 +3,13 @@ import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   apiTestDatabaseUrl,
+  keyPrincipal,
   seedSite,
   seedWorkspace,
   testServices,
   userPrincipal,
 } from "../../test/support";
+import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import type { ServiceDeps } from "./deps";
 import { acceptInvite, createInvite, removeMember, updateMemberRoles } from "./members";
@@ -77,6 +79,26 @@ it.each([
     .from(siteMembers)
     .where(and(eq(siteMembers.siteId, team.siteId), sql`'owner' = any(${siteMembers.roles})`));
   expect(remainingOwners).toHaveLength(outcome === "ok" ? owners - 1 : owners);
+});
+
+it.each<[string, (key: Principal, siteId: string, userId: string) => Promise<unknown>]>([
+  [
+    "invite an owner",
+    (key, siteId) =>
+      createInvite(deps, key, siteId, { email: "someone@example.com", roles: ["owner"] }),
+  ],
+  [
+    "make a member owner",
+    (key, siteId, userId) => updateMemberRoles(deps, key, siteId, userId, { roles: ["owner"] }),
+  ],
+  ["remove a member", (key, siteId, userId) => removeMember(deps, key, siteId, userId)],
+])("a workspace:admin key cannot %s", async (_name, change) => {
+  const team = await seedTeam(1, 1);
+  const key = keyPrincipal(workspaceId, ["workspace:admin"]);
+  await expect(change(key, team.siteId, team.editors[0] ?? "")).rejects.toMatchObject({
+    code: "forbidden",
+    details: { reason: "people_only" },
+  });
 });
 
 it("an invitation racing another to the same address leaves one open", async () => {

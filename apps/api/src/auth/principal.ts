@@ -16,8 +16,8 @@ export type Principal =
   | { kind: "user"; userId: string; email: string; isPlatformAdmin: boolean };
 
 /**
- * What a principal wants to do with a site: `inbox` is marking and deleting contact form
- * messages, `bookings` is handling bookings and customers, `bookings_setup` is changing
+ * What a principal wants to do with a site: `inbox` is reading, marking and deleting
+ * contact form messages, `bookings` is handling bookings and customers, `bookings_setup` is changing
  * services, employees and booking rules.
  */
 export const siteActions = [

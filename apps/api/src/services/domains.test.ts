@@ -286,7 +286,28 @@ it.each<[string, PollRow, string, string?]>([
   if (reason) expect(after?.verification).toMatchObject({ failureReason: reason });
 });
 
-it("an unverified domain stays released when checked again, and another site can take its hostname", async () => {
+it("gives a hostname to the site that proves it, over a site that keeps waiting for it", async () => {
+  const squatter = await seedClaimedSite();
+  const realOwner = await seedClaimedSite();
+  const hostname = `www.bestridt-${squatter.siteId.slice(0, 8)}.no`;
+  const squatted = await addDomain(deps(), squatter.owner, squatter.siteId, { hostname });
+  const added = await addDomain(deps(), realOwner.owner, realOwner.siteId, { hostname });
+  txt.set(`_forge-verify.${hostname}`, [[ownershipValue(added)]]);
+
+  await refreshDomains(deps());
+
+  expect((await findSiteByHostname(db, hostname))?.site.id).toBe(realOwner.siteId);
+  expect(await rowOf(squatted.id)).toMatchObject({
+    status: "failed",
+    verification: { failureReason: "hostname_taken" },
+  });
+  await removeDomain(deps(), squatter.owner, squatter.siteId, squatted.id);
+  expect(await outcomeOf(addDomain(deps(), squatter.owner, squatter.siteId, { hostname }))).toBe(
+    "conflict:hostname_taken",
+  );
+});
+
+it("an unverified domain stays failed when checked again, and is replaced when added again", async () => {
   const squatter = await seedClaimedSite();
   const hostname = `www.frigitt-${squatter.siteId.slice(0, 8)}.no`;
   const squatted = await addDomain(deps(), squatter.owner, squatter.siteId, { hostname });
@@ -305,11 +326,10 @@ it("an unverified domain stays released when checked again, and another site can
   const checked = await refreshDomain(deps(), squatter.owner, squatter.siteId, squatted.id);
   expect(checked).toMatchObject({ status: "failed", failureReason: "ownership_not_verified" });
 
-  const realOwner = await seedClaimedSite();
-  const taken = await addDomain(deps(), realOwner.owner, realOwner.siteId, { hostname });
+  const again = await addDomain(deps(), squatter.owner, squatter.siteId, { hostname });
   const rows = await db.select().from(domains).where(eq(domains.hostname, hostname));
-  expect(rows.map((r) => r.id)).toEqual([taken.id]);
-  expect(ownershipValue(taken)).not.toBe(ownershipValue(squatted));
+  expect(rows.map((r) => r.id)).toEqual([again.id]);
+  expect(ownershipValue(again)).not.toBe(ownershipValue(squatted));
 });
 
 it("keeps one primary domain per site, of active domains only", async () => {

@@ -87,7 +87,9 @@ export async function createPreviewLink(
 
 /**
  * The draft document a preview token shows, with its issues and its custom sections
- * rendered in preview mode. A custom section that cannot be rendered is an issue.
+ * rendered in preview mode. A custom section that cannot be rendered is an issue. The data
+ * sources stay out, and an issue about one says only that it has no value: whoever holds the
+ * link sees their values on the pages, not their addresses.
  */
 export async function getPreviewDocument(
   deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "customSections" | "data">,
@@ -95,5 +97,11 @@ export async function getPreviewDocument(
 ): Promise<{ siteId: string; document: SiteDocument; issues: Issue[] }> {
   const { siteId } = verifyPreviewToken(deps.preview.signingSecret, token, deps.clock.now());
   const draft = await readDraft(deps, siteId, "preview");
-  return { siteId, document: draft.document, issues: draft.issues };
+  const { dataSources: _, ...document } = draft.document;
+  const issues = draft.issues.map((issue) =>
+    issue.code === "data_source_unavailable"
+      ? { ...issue, message: "A data source has no value" }
+      : issue,
+  );
+  return { siteId, document, issues };
 }

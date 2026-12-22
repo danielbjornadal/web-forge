@@ -23,7 +23,8 @@ import { hashLinkToken, newLinkToken } from "./ids";
 
 /**
  * Who works on a site: its members, each with one or more roles, and the invitations that
- * make more people members. A site always keeps at least one owner.
+ * make more people members. Only people change them: a role can hold rights an API key
+ * lacks, and outlives the key. A site always keeps at least one owner.
  */
 
 export type MemberRole = (typeof memberRoles)[number];
@@ -189,6 +190,7 @@ export async function createInvite(
   siteId: string,
   input: CreateInviteInput,
 ): Promise<{ url: string; expiresAt: string }> {
+  requirePerson(principal);
   const data = createInviteInputSchema.parse(input);
   const email = data.email.toLowerCase();
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
@@ -257,6 +259,7 @@ export async function revokeInvite(
   siteId: string,
   inviteId: string,
 ): Promise<void> {
+  requirePerson(principal);
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
   if (!isUuid(inviteId)) throw new AppError("not_found", "Invitation not found");
   await deps.db.transaction(async (tx) => {
@@ -321,6 +324,7 @@ export async function updateMemberRoles(
   userId: string,
   input: UpdateMemberInput,
 ): Promise<MemberView> {
+  requirePerson(principal);
   const { roles } = updateMemberInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
   if (!isUuid(userId)) throw new AppError("not_found", "Member not found");
@@ -406,6 +410,7 @@ export async function removeMember(
   siteId: string,
   userId: string,
 ): Promise<void> {
+  requirePerson(principal);
   const site = await authorizeSite(deps.db, principal, siteId, "manage_members");
   if (!isUuid(userId)) throw new AppError("not_found", "Member not found");
   await deps.db.transaction(async (tx) => {

@@ -137,7 +137,7 @@ function linkError(error: unknown, t: ReturnType<typeof useI18n>["t"]): string {
 
 /**
  * The token of a claim or invite link. Links carry it in the fragment, which no server or
- * proxy log sees; older links carry it in the path. The tab's session storage keeps it while
+ * proxy log sees, and the API takes it in the request's body; older links carry it in the path. The tab's session storage keeps it while
  * the person signs in, and the address bar shows `/claim` or `/invite` without it.
  */
 function useLinkToken(kind: "claim" | "invite"): { token: string; forget: () => void } {

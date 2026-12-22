@@ -22,7 +22,7 @@ const app = createApp({
   auth: testAuth(),
 });
 
-const credentials = { bearer: "", session: "", expired: "", siteId: "" };
+const credentials = { bearer: "", session: "", expired: "", tooOld: "", siteId: "" };
 
 beforeAll(async () => {
   await truncateAll(db);
@@ -40,12 +40,21 @@ beforeAll(async () => {
     .values({ siteId: credentials.siteId, userId: owner.userId, roles: ["owner"] });
   credentials.session = owner.cookie;
   credentials.expired = (
-    await seedSession(db, "gone@example.com", new Date(Date.now() - 1000))
+    await seedSession(db, "gone@example.com", { expiresAt: new Date(Date.now() - 1000) })
+  ).cookie;
+  credentials.tooOld = (
+    await seedSession(db, "old@example.com", { createdAt: new Date(Date.now() - 90 * 86_400_000) })
   ).cookie;
 });
 afterAll(() => close());
 
-type Auth = "bearer" | "bearer and session" | "session" | "none" | "expired session";
+type Auth =
+  | "bearer"
+  | "bearer and session"
+  | "session"
+  | "none"
+  | "expired session"
+  | "session of 90 days, renewed since";
 
 function authHeaders(auth: Auth): Record<string, string> {
   switch (auth) {
@@ -57,6 +66,8 @@ function authHeaders(auth: Auth): Record<string, string> {
       return { cookie: credentials.session };
     case "expired session":
       return { cookie: credentials.expired };
+    case "session of 90 days, renewed since":
+      return { cookie: credentials.tooOld };
     case "none":
       return {};
   }
@@ -81,6 +92,7 @@ const expected: Record<Auth, [number, number, number, number]> = {
   session: [200, 201, 403, 403],
   none: [401, 401, 401, 401],
   "expired session": [401, 401, 401, 401],
+  "session of 90 days, renewed since": [401, 401, 401, 401],
 };
 
 const rows = Object.entries(expected).flatMap(([auth, statuses]) =>

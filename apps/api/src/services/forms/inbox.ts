@@ -79,7 +79,9 @@ export async function listSubmissions(
   query: ListSubmissionsQuery,
 ): Promise<{ items: SubmissionView[]; total: number }> {
   const { status, limit, offset } = listSubmissionsQuerySchema.parse(query);
-  const site = await authorizeSite(deps.db, principal, siteId, "read");
+  const site = await authorizeSite(deps.db, principal, siteId, "inbox", {
+    allowArchived: true,
+  });
   const conditions: SQL[] = [eq(formSubmissions.siteId, site.id)];
   if (status) conditions.push(eq(formSubmissions.status, status));
   const where = and(...conditions);
@@ -117,7 +119,9 @@ export async function getSubmission(
   siteId: string,
   submissionId: string,
 ): Promise<SubmissionView> {
-  const site = await authorizeSite(deps.db, principal, siteId, "read");
+  const site = await authorizeSite(deps.db, principal, siteId, "inbox", {
+    allowArchived: true,
+  });
   return view(await findSubmission(deps, site.id, submissionId), principal);
 }
 

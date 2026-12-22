@@ -7,9 +7,12 @@ import { AppError } from "../errors";
 import type { Clock } from "../services/deps";
 import { authenticateApiKey } from "./api-keys";
 import { authenticateSession, SESSION_COOKIE } from "./sessions";
-import type { AuthSettings } from "./settings";
+import { type AuthSettings, cookieName } from "./settings";
 
 const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export const sessionCookie = (c: Context<AppEnv>, auth: AuthSettings) =>
+  getCookie(c, cookieName(auth, SESSION_COOKIE));
 
 export function setSessionCookie(
   c: Context<AppEnv>,
@@ -18,7 +21,7 @@ export function setSessionCookie(
   expiresAt: Date,
   now: Date,
 ): void {
-  setCookie(c, SESSION_COOKIE, token, {
+  setCookie(c, cookieName(auth, SESSION_COOKIE), token, {
     httpOnly: true,
     sameSite: "Lax",
     secure: auth.secureCookies,
@@ -28,7 +31,7 @@ export function setSessionCookie(
 }
 
 export function clearSessionCookie(c: Context<AppEnv>, auth: AuthSettings): void {
-  deleteCookie(c, SESSION_COOKIE, { path: "/", secure: auth.secureCookies });
+  deleteCookie(c, cookieName(auth, SESSION_COOKIE), { path: "/", secure: auth.secureCookies });
 }
 
 /**
@@ -63,7 +66,7 @@ export function authenticate(db: Database, clock: Clock, auth: AuthSettings) {
       return next();
     }
 
-    const token = getCookie(c, SESSION_COOKIE);
+    const token = sessionCookie(c, auth);
     if (!token)
       throw new AppError(
         "unauthorized",

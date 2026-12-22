@@ -51,6 +51,10 @@ export function addDomainError(error: unknown): AddDomainError {
 /** The key of a failed domain's reason in plain words. */
 export function failureKey(
   reason: string | undefined,
-): "ownership_not_verified" | "site_archived" | "unknown" {
-  return reason === "ownership_not_verified" || reason === "site_archived" ? reason : "unknown";
+): "ownership_not_verified" | "hostname_taken" | "site_archived" | "unknown" {
+  return reason === "ownership_not_verified" ||
+    reason === "hostname_taken" ||
+    reason === "site_archived"
+    ? reason
+    : "unknown";
 }

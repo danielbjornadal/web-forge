@@ -85,7 +85,7 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext) {
     "forge_check_domain",
     {
       title: "Check a domain now",
-      description: `Looks up the domain's ownership record in DNS now, as the Studio's Check now does: a pending domain becomes active once the record is found; a failed one stays failed, and one released as ownership_not_verified is removed and added again. Answers the domain with its status and next.steps. Web Forge also checks pending domains every minute by itself, so call it after creating or fixing records, not in a loop. ${managing}`,
+      description: `Looks up the domain's ownership record in DNS now, as the Studio's Check now does: a pending domain becomes active once the record is found; a failed one stays failed, and one that failed as ownership_not_verified is removed and added again. Answers the domain with its status and next.steps. Web Forge also checks pending domains every minute by itself, so call it after creating or fixing records, not in a loop. ${managing}`,
       input: z.strictObject({ siteId, domainId }),
       output: domainOutput,
       annotations: annotations.update,

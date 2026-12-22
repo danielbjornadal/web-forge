@@ -240,12 +240,16 @@ it.each<Row>([
     {
       headers: {
         cookie:
-          row.signedState === undefined ? stateCookie : signedCookie("forge_oidc", row.signedState),
+          row.signedState === undefined
+            ? stateCookie
+            : signedCookie("__Host-forge_oidc", row.signedState),
       },
     },
   );
   expect(callback.status).toBe(row.status);
-  const session = callback.headers.getSetCookie().find((c) => c.startsWith("forge_session="));
+  const session = callback.headers
+    .getSetCookie()
+    .find((c) => c.startsWith("__Host-forge_session="));
   if (row.status !== 302) {
     expect(session).toBeUndefined();
     expect(callback.headers.get("content-type")).toMatch(/^text\/html/);

@@ -31,7 +31,8 @@ import type { ServiceDeps } from "./deps";
  * domain: it is `pending` until `_forge-verify.<hostname>` holds the domain's ownership
  * token in DNS, then `active`. Whoever holds the hostname's DNS creates that record and
  * the routing record, with their own DNS tooling; the forge only looks the ownership record
- * up. An `external` domain is the sites domain or a name under it, which only a platform
+ * up. Several sites may wait for one hostname, each with its own token, and the first whose
+ * record is found gets it. An `external` domain is the sites domain or a name under it, which only a platform
  * admin adds and which is `active` at once. The renderer serves the site on every active
  * domain. One active domain per site may be primary: the renderer redirects the site's
  * other hostnames to it.
@@ -42,10 +43,7 @@ export const MAX_CUSTOM_DOMAINS = 10;
 /** The kinds of a site's own hostnames, which count towards `MAX_CUSTOM_DOMAINS`. */
 const ownKinds: Domain["kind"][] = ["custom", "external"];
 
-/**
- * A pending domain whose ownership record was never found fails with
- * `ownership_not_verified` after this long, and its hostname is free for another site.
- */
+/** A pending domain whose ownership record was never found fails with `ownership_not_verified` after this long. */
 const UNVERIFIED_LIMIT_MS = 72 * 3_600_000;
 
 const OWNERSHIP_LABEL = "_forge-verify";
@@ -86,7 +84,7 @@ export type DomainView = {
   ownershipVerified: boolean;
   createdAt: string;
   checkedAt?: string;
-  /** Why a domain failed: `ownership_not_verified` or `site_archived`. */
+  /** Why a domain failed: `ownership_not_verified`, `hostname_taken` or `site_archived`. */
   failureReason?: string;
   /** Whether the site is live; search engines are kept out of a site that is not, on every domain. */
   siteLive: boolean;
@@ -209,6 +207,8 @@ async function siteDomain(db: DbOrTx, siteId: string, domainId: string, lock = f
 const lockKey = (tx: DbOrTx, key: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
 
+const lockHostname = (tx: DbOrTx, hostname: string) => lockKey(tx, `forge:hostname:${hostname}`);
+
 const isPlatformAdmin = (principal: Principal) =>
   principal.kind === "user" && principal.isPlatformAdmin;
 
@@ -273,7 +273,46 @@ async function workspaceOf(tx: DbOrTx, siteId: string): Promise<string | null> {
   return site?.workspaceId ?? null;
 }
 
-/** Checks a pending custom domain's ownership record and stores the result, auditing a change of status. */
+const ownershipActor: Actor = { kind: "system", name: "domain-ownership" };
+
+/** Fails the domains of other sites that wait for the hostname `winner` has proven. */
+async function failRivals(tx: DbOrTx, winner: Domain): Promise<void> {
+  const failureReason = "hostname_taken";
+  const rivals = await tx
+    .select()
+    .from(domains)
+    .where(
+      and(
+        eq(domains.hostname, winner.hostname),
+        eq(domains.status, "pending"),
+        ne(domains.id, winner.id),
+      ),
+    );
+  for (const rival of rivals) {
+    await tx
+      .update(domains)
+      .set({ status: "failed", verification: { ...verificationOf(rival), failureReason } })
+      .where(eq(domains.id, rival.id));
+    await recordAudit(tx, {
+      actor: ownershipActor,
+      workspaceId: await workspaceOf(tx, rival.siteId),
+      siteId: rival.siteId,
+      action: "domain.status",
+      details: {
+        domainId: rival.id,
+        hostname: rival.hostname,
+        from: rival.status,
+        to: "failed",
+        failureReason,
+      },
+    });
+  }
+}
+
+/**
+ * Checks a pending custom domain's ownership record and stores the result, auditing a change
+ * of status. A domain that changed while DNS answered is returned as it is now.
+ */
 async function checkDomain(
   deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger">,
   actor: Actor,
@@ -281,12 +320,14 @@ async function checkDomain(
 ): Promise<Domain> {
   const { status, verification } = await nextState(deps, row);
   return deps.db.transaction(async (tx) => {
+    await lockHostname(tx, row.hostname);
     const [updated] = await tx
       .update(domains)
       .set({ status, verification })
-      .where(eq(domains.id, row.id))
+      .where(and(eq(domains.id, row.id), eq(domains.status, "pending")))
       .returning();
-    if (!updated) throw domainNotFound();
+    if (!updated) return siteDomain(tx, row.siteId, row.id);
+    if (updated.status === "active") await failRivals(tx, updated);
     if (updated.status !== row.status)
       await recordAudit(tx, {
         actor,
@@ -346,8 +387,9 @@ export async function addDomain(
 
 /**
  * Stores the hostname for the site as a domain of `kind`, pending or with `active` active
- * at once, audited as `domain.add`. A hostname another site lost as
- * `ownership_not_verified` is taken over; any other holder refuses it.
+ * at once, audited as `domain.add`. An active domain of any site refuses the hostname;
+ * other sites waiting for it do not. The site's own domain of that name is replaced once it
+ * failed as `ownership_not_verified` or `hostname_taken`, and refuses it before.
  */
 async function reserveDomain(
   deps: Pick<ServiceDeps, "db">,
@@ -361,24 +403,21 @@ async function reserveDomain(
   try {
     return await deps.db.transaction(async (tx) => {
       await lockKey(tx, `forge:site-domains:${site.id}`);
-      const [taken] = await tx
-        .select()
-        .from(domains)
-        .where(eq(domains.hostname, hostname))
-        .limit(1)
-        .for("update");
-      if (taken) {
-        const released =
-          taken.status === "failed" &&
-          verificationOf(taken).failureReason === "ownership_not_verified";
-        if (!released) throw hostnameTaken();
-        await tx.delete(domains).where(eq(domains.id, taken.id));
+      await lockHostname(tx, hostname);
+      const holders = await tx.select().from(domains).where(eq(domains.hostname, hostname));
+      if (holders.some((holder) => holder.status === "active")) throw hostnameTaken();
+      const own = holders.find((holder) => holder.siteId === site.id);
+      if (own) {
+        const reason = own.status === "failed" ? verificationOf(own).failureReason : undefined;
+        if (reason !== "ownership_not_verified" && reason !== "hostname_taken")
+          throw hostnameTaken();
+        await tx.delete(domains).where(eq(domains.id, own.id));
         await recordAudit(tx, {
           actor: principal,
-          workspaceId: await workspaceOf(tx, taken.siteId),
-          siteId: taken.siteId,
+          workspaceId: site.workspaceId,
+          siteId: site.id,
           action: "domain.remove",
-          details: { domainId: taken.id, hostname, reason: "ownership_not_verified" },
+          details: { domainId: own.id, hostname, reason },
         });
       }
       const [existing] = await tx
@@ -466,8 +505,7 @@ async function addExternalDomain(
 
 /**
  * Looks a pending custom domain's ownership record up now; it becomes active when it is
- * found. Any other domain is returned as it is: a domain released as
- * `ownership_not_verified` is removed and added again, so its hostname stays free meanwhile.
+ * found. Any other domain is returned as it is: a failed one is removed and added again.
  */
 export async function refreshDomain(
   deps: Pick<ServiceDeps, "db" | "domains" | "clock" | "logger" | "limits">,

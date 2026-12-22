@@ -14,7 +14,7 @@ import { pino } from "pino";
 import { vi } from "vitest";
 import type { Principal, Scope } from "../src/auth/principal";
 import { createSession, SESSION_COOKIE } from "../src/auth/sessions";
-import type { AuthSettings } from "../src/auth/settings";
+import { type AuthSettings, cookieName } from "../src/auth/settings";
 import { loadApiConfig } from "../src/config";
 import { createRenderCache } from "../src/services/custom-render";
 import { createDataFetcher } from "../src/services/data/fetcher";
@@ -84,7 +84,7 @@ export function testAuth(overrides: Partial<AuthSettings> = {}): AuthSettings {
 export async function seedSession(
   db: Database,
   email: string,
-  expiresAt?: Date,
+  values: { expiresAt?: Date; createdAt?: Date } = {},
 ): Promise<{ userId: string; cookie: string }> {
   const [user] = await db
     .insert(users)
@@ -92,8 +92,9 @@ export async function seedSession(
     .returning();
   if (!user) throw new Error("No user");
   const { token } = await createSession(db, user.id, new Date());
-  if (expiresAt) await db.update(sessions).set({ expiresAt }).where(eq(sessions.userId, user.id));
-  return { userId: user.id, cookie: `${SESSION_COOKIE}=${token}` };
+  if (Object.keys(values).length > 0)
+    await db.update(sessions).set(values).where(eq(sessions.userId, user.id));
+  return { userId: user.id, cookie: `${cookieName(testAuth(), SESSION_COOKIE)}=${token}` };
 }
 
 export function userPrincipal(userId: string, email: string, isPlatformAdmin = false): Principal {

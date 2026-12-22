@@ -58,12 +58,14 @@ export const api = {
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   authProviders: () => request<{ providers: AuthProvider[] }>("/auth/providers"),
 
-  getClaim: (token: string) => request<Claim>(`/v1/claims/${enc(token)}`),
+  getClaim: (token: string) =>
+    request<Claim>("/v1/claims/lookup", { method: "POST", body: { token } }),
   redeemClaim: (token: string) =>
-    request<{ siteId: string }>(`/v1/claims/${enc(token)}/redeem`, { method: "POST", body: {} }),
-  getInvite: (token: string) => request<InviteDetails>(`/v1/invites/${enc(token)}`),
+    request<{ siteId: string }>("/v1/claims/redeem", { method: "POST", body: { token } }),
+  getInvite: (token: string) =>
+    request<InviteDetails>("/v1/invites/lookup", { method: "POST", body: { token } }),
   acceptInvite: (token: string) =>
-    request<{ siteId: string }>(`/v1/invites/${enc(token)}/accept`, { method: "POST", body: {} }),
+    request<{ siteId: string }>("/v1/invites/accept", { method: "POST", body: { token } }),
 
   listSites: () => request<{ sites: SiteListItem[] }>("/v1/sites").then((r) => r.sites),
   getSite: (siteId: string) => request<{ site: SiteDetails }>(site(siteId)).then((r) => r.site),

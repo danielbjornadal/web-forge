@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { z } from "zod";
 import type { AppEnv } from "../../env";
 import {
   type CreateClaimLinkInput,
@@ -23,21 +24,26 @@ import {
 } from "../../services/members";
 import { readJson } from "./http";
 
+/** The token of a claim or invite link: in the body, since proxies log addresses. */
+const linkSchema = z.strictObject({ token: z.string().max(200) });
+
+const linkToken = async (c: Context<AppEnv>) => linkSchema.parse(await readJson(c)).token;
+
 /** People in the Studio: who is signed in, claim links, members and invitations. */
 export function memberRoutes(deps: ServiceDeps) {
   return new Hono<AppEnv>()
     .get("/me", async (c) => c.json(await getMe(deps, c.get("principal"))))
-    .get("/claims/:token", async (c) =>
-      c.json(await getClaim(deps, c.get("principal"), c.req.param("token"))),
+    .post("/claims/lookup", async (c) =>
+      c.json(await getClaim(deps, c.get("principal"), await linkToken(c))),
     )
-    .post("/claims/:token/redeem", async (c) =>
-      c.json(await redeemClaim(deps, c.get("principal"), c.req.param("token"))),
+    .post("/claims/redeem", async (c) =>
+      c.json(await redeemClaim(deps, c.get("principal"), await linkToken(c))),
     )
-    .get("/invites/:token", async (c) =>
-      c.json(await getInvite(deps, c.get("principal"), c.req.param("token"))),
+    .post("/invites/lookup", async (c) =>
+      c.json(await getInvite(deps, c.get("principal"), await linkToken(c))),
     )
-    .post("/invites/:token/accept", async (c) =>
-      c.json(await acceptInvite(deps, c.get("principal"), c.req.param("token"))),
+    .post("/invites/accept", async (c) =>
+      c.json(await acceptInvite(deps, c.get("principal"), await linkToken(c))),
     )
     .get("/sites/:siteId/members", async (c) =>
       c.json(await listMembers(deps, c.get("principal"), c.req.param("siteId"))),

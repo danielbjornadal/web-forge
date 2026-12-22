@@ -706,7 +706,8 @@ export const en = {
     external: "Web Forge only stores this domain. Its DNS is set up outside Web Forge.",
     failures: {
       ownership_not_verified:
-        "The ownership record was not found within 72 hours, so the domain was released. Remove it and add it again.",
+        "The ownership record was not found within 72 hours. Remove the domain and add it again.",
+      hostname_taken: "Another site has proven that it owns this domain. Remove it here.",
       site_archived:
         "The domain was disconnected when the site was archived. Once the site is restored, remove the domain and add it again.",
       unknown: "The domain does not work. Check the records, then check again.",

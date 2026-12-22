@@ -44,10 +44,17 @@ export type AuthSettings = {
   platformAdminEmails: readonly string[];
   /** `/auth/dev-login`: sign-in by address alone, for development without a provider. */
   devLogin: boolean;
-  /** Marks cookies `Secure`. */
+  /** Marks cookies `Secure` and prefixes their names with `__Host-`. */
   secureCookies: boolean;
   /** The only `Origin` a state-changing request with the session cookie may carry. */
   studioOrigin: string;
   /** The configured providers, in the order the sign-in page shows them. */
   providers: readonly ProviderSettings[];
 };
+
+/**
+ * The name a cookie is sent under. Browsers keep a `__Host-` cookie only when this host set
+ * it over HTTPS for every path, so no other host of the same domain can plant one.
+ */
+export const cookieName = (auth: Pick<AuthSettings, "secureCookies">, name: string) =>
+  auth.secureCookies ? `__Host-${name}` : name;
