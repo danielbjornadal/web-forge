@@ -10,7 +10,9 @@
  * - Memory: the QuickJS memory limit, backed by the WebAssembly.Memory maximum,
  *   which the engine cannot grow past.
  * - Output and error text are capped inside the engine before they are copied
- *   into this worker's heap, and the output's elements before the host sanitizes it.
+ *   into this worker's heap, and the output's elements before it is sanitized.
+ * - The output is sanitized here, outside the engine: the host's deadline covers it
+ *   and slow markup never holds the main thread.
  * - No host function is exposed to the engine and promise jobs never run.
  *
  * This file imports packages and type-only modules only, so it runs with
@@ -18,6 +20,7 @@
  */
 import { createRequire } from "node:module";
 import { parentPort, workerData } from "node:worker_threads";
+import { sanitizeSectionHtmlWithReport } from "@forge/sanitize";
 import {
   newQuickJSWASMModuleFromVariant,
   newVariant,
@@ -40,8 +43,8 @@ const STACK_BYTES = 1024 * 1024;
 const ERROR_TEXT_CHARS = 500;
 const ERROR_TEXT_BUDGET_MS = 20;
 /**
- * The most start tags an output may have. The host sanitizes the output on its main thread,
- * with a parser whose cost grows with the number of tags times their nesting depth.
+ * The most start tags an output may have: the cost of sanitizing grows with the number of
+ * tags times their nesting depth.
  */
 export const MAX_START_TAGS = 10_000;
 
@@ -147,7 +150,7 @@ async function render(init: RenderWorkerInit, job: RenderJob): Promise<RenderRes
         code: "output_too_large",
         message: `The output has more than ${MAX_START_TAGS} elements`,
       };
-    return { ok: true, html };
+    return { ok: true, ...sanitizeSectionHtmlWithReport(html, { sectionId: job.sectionId }) };
   } catch (error) {
     // The WebAssembly instance itself failed, such as aborting when its memory ran out.
     const message = String((error as Error)?.message ?? error).slice(0, ERROR_TEXT_CHARS);

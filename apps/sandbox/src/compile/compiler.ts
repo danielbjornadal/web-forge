@@ -295,6 +295,7 @@ export function createCompiler(options: CompilerOptions): Compiler {
           bundle: bundled.bundle,
           propsJson: JSON.stringify(sampleProps(fields, sample.ref)),
           contextJson: JSON.stringify(context),
+          sectionId,
           timeoutMs: left,
         }),
         deadline,
@@ -314,19 +315,18 @@ export function createCompiler(options: CompilerOptions): Compiler {
         };
       }
 
-      const sanitized = sectionHtml(rendered.html, sectionId, "preview");
       const warnings: Diagnostic[] = [...bundled.warnings];
-      if (sanitized.removed.length > 0)
+      if (rendered.removed.length > 0)
         warnings.push({
           stage: "render",
-          message: `The sanitizer removed markup that sections may not use: ${sanitized.removed.join(", ")}`,
+          message: `The sanitizer removed markup that sections may not use: ${rendered.removed.join(", ")}`,
         });
       return {
         ok: true,
         bundle: bundled.bundle,
         css: statics.css,
         propsType: statics.propsType,
-        sampleHtml: sanitized.html,
+        sampleHtml: sectionHtml(rendered.html, sectionId, "preview"),
         warnings,
       };
     },

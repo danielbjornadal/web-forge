@@ -2,7 +2,7 @@
 
 `@forge/sandbox` is an internal service that compiles and renders custom sections: sections an AI agent writes for one site as a single TSX file. A section is compiled when it is saved and rendered to static HTML on preview and publish; its JavaScript never reaches a browser. Only the API calls the service, with a shared bearer token; it is not meant to be reachable from the internet.
 
-A compile type-checks the source against the real types of React and `@forge/kit`, bundles it, builds its CSS with Tailwind and renders it once with sample props. A render runs a stored bundle in QuickJS-ng, compiled to WebAssembly, with fresh memory per render, and sanitizes the HTML with `@forge/sanitize`.
+A compile type-checks the source against the real types of React and `@forge/kit`, bundles it, builds its CSS with Tailwind and renders it once with sample props. A render runs a stored bundle in QuickJS-ng, compiled to WebAssembly, with fresh memory per render, and sanitizes the HTML with `@forge/sanitize` in the same worker thread and within the same deadline.
 
 ## Run it in development
 
@@ -108,7 +108,7 @@ The section renders inside the kit's `RenderContext`. Its HTML is sanitized with
 
 | Code               | When                                                                                           |
 | ------------------ | ---------------------------------------------------------------------------------------------- |
-| `timeout`          | The render ran longer than `SANDBOX_RENDER_TIMEOUT_MS`                                         |
+| `timeout`          | Rendering and sanitizing took longer than `SANDBOX_RENDER_TIMEOUT_MS`                          |
 | `memory`           | The render needed more than `SANDBOX_RENDER_MEMORY_MB`                                         |
 | `output_too_large` | The HTML is larger than `SANDBOX_MAX_OUTPUT_BYTES`, or has more than 10 000 elements           |
 | `runtime_error`    | The section threw, or has no default export; `message` holds the error, at most 500 characters |
@@ -145,7 +145,7 @@ Without a token. `/healthz` answers `200` while the process runs. `/readyz` answ
 | `SANDBOX_PORT`               | `3300`        | Listen port                                                               |
 | `SANDBOX_WORKERS`            | min(4, CPUs)  | Render worker threads                                                     |
 | `SANDBOX_QUEUE`              | `32`          | Renders (and compiles) waiting for a worker before requests answer `busy` |
-| `SANDBOX_RENDER_TIMEOUT_MS`  | `250`         | CPU time of one render                                                    |
+| `SANDBOX_RENDER_TIMEOUT_MS`  | `250`         | Time to render one section and sanitize its HTML                          |
 | `SANDBOX_RENDER_MEMORY_MB`   | `64`          | Memory of one render                                                      |
 | `SANDBOX_MAX_OUTPUT_BYTES`   | `524288`      | HTML of one render, in UTF-8 bytes                                        |
 | `SANDBOX_COMPILE_TIMEOUT_MS` | `10000`       | Duration of one compile                                                   |
@@ -161,10 +161,10 @@ Agent code runs only inside QuickJS-ng compiled to WebAssembly, never in Node's 
 
 - **Fresh engine per render.** Every render instantiates the shared, precompiled WebAssembly module with a new linear memory whose maximum is fixed (`SANDBOX_RENDER_MEMORY_MB` plus 32 MB for the engine), creates a new QuickJS runtime and context, evaluates the prelude, the bundle and the props, and throws all of it away afterwards. Nothing carries over between renders, and a memory-safety bug in QuickJS stays inside that render's memory.
 - **Nothing to reach.** No host function is registered in the engine, so there is no path to Node, the file system or the network. Promise jobs are never run, and there are no timers.
-- **Limits.** The QuickJS interrupt handler stops a render at its deadline; a built-in operation it cannot interrupt (such as joining a huge array) is stopped by terminating the worker thread 50 ms later, and a new worker takes its place. Memory is capped by QuickJS's limit and the WebAssembly maximum. Output and error text are measured inside the engine before they are copied out, so the worker's own heap never holds agent-sized data.
+- **Limits.** The QuickJS interrupt handler stops a render at its deadline; a built-in operation it cannot interrupt (such as joining a huge array), and markup that takes too long to sanitize, are stopped by terminating the worker thread 50 ms later, and a new worker takes its place. Memory is capped by QuickJS's limit and the WebAssembly maximum. Output and error text are measured inside the engine before they are copied out, so the worker's own heap holds one capped output and the sanitizer's work on it.
 - **Queues.** Renders and compiles wait in bounded queues and answer `busy` beyond them, so a stream of slow sections costs at most the pool's CPUs. Workers are replaced after `SANDBOX_RECYCLE_AFTER` renders.
 - **Compiles** never run agent code in Node: TypeScript reads only its own libraries, React's and `zod`'s types, the source of `@forge/schema` and the kit's declarations (emitted in memory at start), and esbuild resolves only the allowed modules. The type check runs in its own worker thread with a 512 MB heap, which is replaced when a compile overruns or exhausts it.
-- **Output.** The HTML of every render passes `@forge/sanitize` before it leaves the service. The API, its only caller, stores it and the renderer outputs it as it is, without sanitizing it again (see [`POST /v1/render`](#post-v1render)); published pages should still send a strict Content Security Policy.
+- **Output.** The HTML of every render passes `@forge/sanitize` in the worker thread, outside the engine, before it leaves the service. The API, its only caller, stores it and the renderer outputs it as it is, without sanitizing it again (see [`POST /v1/render`](#post-v1render)); published pages should still send a strict Content Security Policy.
 
 ## Container
 

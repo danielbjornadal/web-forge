@@ -10,8 +10,9 @@ function app(overrides: Partial<Pick<AppDeps, "pool" | "compiler">> = {}) {
     token,
     logger: pino({ level: "silent" }),
     pool: {
-      render: async () => ({ ok: true, html: "<p>ok</p>" }),
-      renderBatch: async (requests) => requests.map(() => ({ ok: true, html: "<p>ok</p>" })),
+      render: async () => ({ ok: true, html: "<p>ok</p>", removed: [] }),
+      renderBatch: async (requests) =>
+        requests.map(() => ({ ok: true, html: "<p>ok</p>", removed: [] })),
       ready: () => true,
     },
     compiler: { compile: async () => busy, ready: () => true },

@@ -14,6 +14,7 @@ export type RenderRequest = {
   bundle: string;
   propsJson: string;
   contextJson: string;
+  sectionId: string;
   /** A shorter deadline than the pool's, such as the rest of a compile's budget. */
   timeoutMs?: number;
 };
@@ -78,7 +79,7 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
       workerData: init,
       // Runs with Node's own type stripping: the worker imports packages and types only.
       execArgv: [],
-      // The worker's own heap only holds the prelude source and capped strings.
+      // The worker's own heap holds the prelude source, capped strings and the sanitizer's work on them.
       resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
     });
     slot.worker = worker;
@@ -100,6 +101,8 @@ export function createRenderPool(options: RenderPoolOptions): RenderPool {
     slot.ready = null;
     if (worker) {
       worker.removeAllListeners();
+      // An error while it stops, such as running out of memory, must not reach the process.
+      worker.on("error", () => {});
       void worker.terminate();
     }
     if (respawn && !closed) spawn(slot);

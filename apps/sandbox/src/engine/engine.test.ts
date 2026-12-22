@@ -20,8 +20,11 @@ ${body}`);
 const good = section(
   `exports.default = (p) => jsx(kit.Container, { children: jsx("p", { children: p.name + " " + kit.formatPrice(49.5, "nb-NO") }) });`,
 );
-const goodHtml =
-  '<div class="mx-auto w-full px-5 sm:px-8 max-w-6xl"><p>Ada kr\u00a049,50</p></div>';
+const goodResult = {
+  ok: true,
+  html: '<div class="mx-auto w-full px-5 sm:px-8 max-w-6xl"><p>Ada kr\u00a049,50</p></div>',
+  removed: [],
+};
 
 const probes = `{
   const g = globalThis.constructor.constructor("return this")();
@@ -97,6 +100,11 @@ const hostile: Array<[name: string, expected: string, body: string, message?: Re
     /elements/,
   ],
   [
+    "markup that takes long to sanitize",
+    "timeout",
+    "exports.default = () => jsx('div', { dangerouslySetInnerHTML: { __html: '<b>'.repeat(9900) + '</i>'.repeat(120000) } });",
+  ],
+  [
     "a thrown object that reads like the interrupt",
     "runtime_error",
     "exports.default = () => { throw { name: 'InternalError', message: 'interrupted' }; };",
@@ -119,7 +127,7 @@ describe("render engine", () => {
   afterAll(() => pool.close());
 
   const render = (bundle: string, props: object = { name: "Ada" }) =>
-    pool.render({ bundle, propsJson: JSON.stringify(props), contextJson });
+    pool.render({ bundle, propsJson: JSON.stringify(props), contextJson, sectionId: "s1" });
 
   it.each(hostile)(
     "%s ends with %s and leaves the engine healthy",
@@ -129,13 +137,14 @@ describe("render engine", () => {
         expect(result).toEqual({
           ok: true,
           html: expected.slice(3),
+          removed: [],
         });
       else {
         expect(result.ok).toBe(false);
         if (!result.ok) expect(expected.split("|")).toContain(result.code);
         if (message && !result.ok) expect(result.message).toMatch(message);
       }
-      expect(await render(good)).toEqual({ ok: true, html: goodHtml });
+      expect(await render(good)).toEqual(goodResult);
     },
   );
 
@@ -155,10 +164,14 @@ describe("render engine", () => {
         new Date("2026-12-03T15:00:00Z"),
       ),
     );
-    expect(await pool.render({ bundle: reader, propsJson: "{}", contextJson: withData })).toEqual({
-      ok: true,
-      html: "<p>46,7,undefined</p>",
-    });
+    expect(
+      await pool.render({
+        bundle: reader,
+        propsJson: "{}",
+        contextJson: withData,
+        sectionId: "s1",
+      }),
+    ).toMatchObject({ ok: true, html: "<p>46,7,undefined</p>" });
   });
 
   it("isolates renders from each other", async () => {
@@ -169,7 +182,7 @@ describe("render engine", () => {
       "exports.default = () => jsx('p', { children: String(({}).polluted) + ',' + String(globalThis.leak) });",
     );
     await render(pollute);
-    expect(await render(check)).toEqual({
+    expect(await render(check)).toMatchObject({
       ok: true,
       html: "<p>undefined,undefined</p>",
     });
@@ -186,12 +199,17 @@ describe("render pool", () => {
       limits: { timeoutMs: 250, memoryMb: 64, maxOutputBytes: 512 * 1024 },
     });
     try {
-      const request = { bundle: good, propsJson: JSON.stringify({ name: "Ada" }), contextJson };
+      const request = {
+        bundle: good,
+        propsJson: JSON.stringify({ name: "Ada" }),
+        contextJson,
+        sectionId: "s1",
+      };
       const batch = pool.renderBatch(Array.from({ length: 6 }, () => request));
       expect(pool.queued()).toBeLessThanOrEqual(2);
       // Three items wait in the backlog: a new render does not overtake them.
       expect(await pool.render(request)).toMatchObject({ ok: false, code: "busy" });
-      expect(await batch).toEqual(Array.from({ length: 6 }, () => ({ ok: true, html: goodHtml })));
+      expect(await batch).toEqual(Array.from({ length: 6 }, () => goodResult));
     } finally {
       await pool.close();
     }

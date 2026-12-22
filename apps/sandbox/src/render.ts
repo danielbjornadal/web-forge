@@ -1,5 +1,4 @@
 import { RenderContext, type RenderContextValue, Section } from "@forge/kit";
-import { sanitizeSectionHtmlWithReport } from "@forge/sanitize";
 import { defaultThemeTokens } from "@forge/schema";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -51,17 +50,15 @@ export function engineContext(context: RenderContextInput, now: Date): EngineCon
 const CONTENT = "forge-section-content";
 
 /**
- * Sanitizes what a section rendered and puts it in the kit's `Section`. The
- * wrapper is rendered here, outside the engine, after sanitizing: it is the only
- * element with the section's `id` and `data-section-id`, and agent code cannot
- * change it.
+ * Puts the sanitized content of a section in the kit's `Section`. The wrapper is
+ * rendered here, outside the engine, after sanitizing: it is the only element with
+ * the section's `id` and `data-section-id`, and agent code cannot change it.
  */
 export function sectionHtml(
   content: string,
   sectionId: string,
   mode: RenderContextValue["mode"],
-): { html: string; removed: string[] } {
-  const sanitized = sanitizeSectionHtmlWithReport(content, { sectionId });
+): string {
   // Section reads only the mode from the render context.
   const value = { mode } as RenderContextValue;
   const wrapper = renderToStaticMarkup(
@@ -69,10 +66,7 @@ export function sectionHtml(
   );
   // The section id is an attribute before the content, and may itself hold the marker.
   const at = wrapper.lastIndexOf(CONTENT);
-  return {
-    html: `${wrapper.slice(0, at)}${sanitized.html}${wrapper.slice(at + CONTENT.length)}`,
-    removed: sanitized.removed,
-  };
+  return `${wrapper.slice(0, at)}${content}${wrapper.slice(at + CONTENT.length)}`;
 }
 
 type Prepared =
@@ -97,16 +91,17 @@ function prepare(input: RenderRequestInput, now: Date): Prepared {
       bundle: input.bundle,
       propsJson,
       contextJson: JSON.stringify(engineContext(input.context, now)),
+      sectionId: input.context.sectionId,
     },
   };
 }
 
 function finish(result: PoolResult, context: RenderContextInput): RenderOutcome | Busy {
   if (!result.ok) return result;
-  return { ok: true, html: sectionHtml(result.html, context.sectionId, context.mode).html };
+  return { ok: true, html: sectionHtml(result.html, context.sectionId, context.mode) };
 }
 
-/** Renders one section and sanitizes its HTML. */
+/** Renders one section to sanitized HTML. */
 export async function renderSection(
   pool: Pick<RenderPool, "render">,
   input: RenderRequestInput,
