@@ -22,13 +22,17 @@ import { type Mailer, type MailMessage, mailErrorCode } from "../forms/mailer";
 /**
  * Every e-mail goes through the table `outgoing_emails`: it is stored in the transaction of
  * what it is about, so neither exists without the other, and a worker sends it. A failed send
- * is tried again for about two days. The message is removed from the table once it is sent or
+ * is tried again for about two days. A mail server that is down is told from one that refuses
+ * an e-mail: it says nothing of the e-mail, so such a try does not count. The message is removed from the table once it is sent or
  * given up; what is left tells whether it went out.
  */
 
 const MINUTE_MS = 60_000;
-/** How long after each failed try the next one comes; an e-mail that fails once more is given up. */
+/** How long after each refusal of an e-mail the next try comes; one refused once more is given up. */
 const RETRY_MINUTES = [1, 5, 15, 60, 180, 360, 720, 1440];
+/** How long after a try that found the mail server down the next one comes, for two days. */
+const SERVER_RETRY_MINUTES = 5;
+const SERVER_RETRY_LIMIT_MS = 2 * 86_400_000;
 /**
  * A send that has not finished after this long is taken for lost, as when the process died, and
  * tried again. Longer than the mailer's own time limits.
@@ -84,7 +88,7 @@ export async function queueMail(tx: DbOrTx, mails: NewMail[], now: Date): Promis
     if (mail.bookingId) await dropBookingMail(tx, mail.bookingId, [mail.audience]);
     await tx
       .insert(outgoingEmails)
-      .values({ ...mail, nextAttemptAt: now, createdAt: now })
+      .values({ ...mail, nextAttemptAt: now, createdAt: now, updatedAt: now })
       .onConflictDoNothing({ target: outgoingEmails.dedupeKey });
   }
 }
@@ -94,10 +98,23 @@ type DeliveryDeps = Pick<ServiceDeps, "db" | "clock"> & {
   logger: Logger;
 };
 
-/** Whether the receiving server refused the address itself, which no later try changes. */
-function isRefusedAddress(error: unknown): boolean {
+/**
+ * When a failed e-mail is tried again; undefined when it is given up. `serverDown` tells that
+ * the failure is not about the e-mail: the server did not answer, or refused the forge.
+ */
+function nextTry(
+  row: OutgoingEmail,
+  error: unknown,
+  now: Date,
+): { serverDown: boolean; minutes: number | undefined } {
   const { command, responseCode } = (error ?? {}) as { command?: unknown; responseCode?: unknown };
-  return command === "RCPT TO" && typeof responseCode === "number" && responseCode >= 500;
+  if (command !== "RCPT TO" && command !== "DATA") {
+    const given = now.getTime() - row.createdAt.getTime() < SERVER_RETRY_LIMIT_MS;
+    return { serverDown: true, minutes: given ? SERVER_RETRY_MINUTES : undefined };
+  }
+  // No later try changes that an address does not exist.
+  const final = command === "RCPT TO" && typeof responseCode === "number" && responseCode >= 500;
+  return { serverDown: false, minutes: final ? undefined : RETRY_MINUTES[row.attempts - 1] };
 }
 
 /**
@@ -118,6 +135,7 @@ async function takeDue(db: DeliveryDeps["db"], now: Date): Promise<OutgoingEmail
     .set({
       attempts: sql`${outgoingEmails.attempts} + 1`,
       nextAttemptAt: new Date(now.getTime() + LEASE_MS),
+      updatedAt: now,
     })
     .where(sql`${outgoingEmails.id} = (${due})`)
     .returning();
@@ -128,13 +146,14 @@ async function takeDue(db: DeliveryDeps["db"], now: Date): Promise<OutgoingEmail
 async function record(
   db: DeliveryDeps["db"],
   row: OutgoingEmail,
+  now: Date,
   outcome: Partial<OutgoingEmail> & Pick<OutgoingEmail, "status">,
 ): Promise<void> {
   const finished = outcome.status !== "pending";
   await db.transaction(async (tx) => {
     await tx
       .update(outgoingEmails)
-      .set({ ...outcome, ...(finished && { message: null }) })
+      .set({ ...outcome, ...(finished && { message: null }), updatedAt: now })
       .where(eq(outgoingEmails.id, row.id));
     if (row.submissionId)
       await tx
@@ -156,7 +175,7 @@ async function outdated(db: DeliveryDeps["db"], row: OutgoingEmail, now: Date) {
   return site && isLive(site) ? null : "site_not_live";
 }
 
-/** Sends every e-mail that is due, one after another, until `signal` stops it. */
+/** Sends every e-mail that is due, one after another, until the server is down or `signal` stops it. */
 export async function deliverMail(
   deps: DeliveryDeps,
   signal?: AbortSignal,
@@ -176,7 +195,7 @@ export async function deliverMail(
     });
     const reason = await outdated(deps.db, row, now);
     if (reason || !row.message) {
-      await record(deps.db, row, { status: "failed", lastError: reason });
+      await record(deps.db, row, now, { status: "failed", lastError: reason });
       logger.warn({ reason }, "E-mail given up before it was sent");
       result.failed++;
       continue;
@@ -185,23 +204,27 @@ export async function deliverMail(
       await deps.mailer.send({ ...row.message, id: row.id });
     } catch (error) {
       const lastError = mailErrorCode(error);
-      const wait = isRefusedAddress(error) ? undefined : RETRY_MINUTES[row.attempts - 1];
+      const { serverDown, minutes } = nextTry(row, error, now);
       await record(
         deps.db,
         row,
-        wait === undefined
+        now,
+        minutes === undefined
           ? { status: "failed", lastError }
           : {
               status: "pending",
               lastError,
-              nextAttemptAt: new Date(now.getTime() + wait * MINUTE_MS),
+              nextAttemptAt: new Date(now.getTime() + minutes * MINUTE_MS),
+              ...(serverDown && { attempts: row.attempts - 1 }),
             },
       );
-      logger.warn({ code: lastError, retryInMinutes: wait ?? null }, "E-mail failed");
+      logger.warn({ code: lastError, retryInMinutes: minutes ?? null }, "E-mail failed");
       result.failed++;
+      // The others would fail alike; the next run finds out whether the server is back.
+      if (serverDown) return result;
       continue;
     }
-    await record(deps.db, row, { status: "sent", lastError: null, sentAt: now });
+    await record(deps.db, row, now, { status: "sent", lastError: null, sentAt: now });
     logger.info("E-mail sent");
     result.sent++;
   }

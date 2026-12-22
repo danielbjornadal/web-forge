@@ -14,6 +14,7 @@ import { FieldShell, Input } from "../ui/field";
 import { Menu } from "../ui/menu";
 import { Badge, type BadgeTone, EmptyState, Icon, PageHeader } from "../ui/misc";
 import { useToast } from "../ui/toast";
+import { useAttention } from "./attention";
 import { useLiveSiteUrl } from "./site/data";
 import {
   filterSites,
@@ -260,6 +261,7 @@ export function SitesScreen() {
   const queryClient = useQueryClient();
   const isPlatformAdmin = me.data?.isPlatformAdmin === true;
   const { sites, isPending, isError } = useSiteList(me.data);
+  const attention = useAttention(isPlatformAdmin).data?.length ?? 0;
   const [params, setParams] = useSearchParams();
   const query = params.get("q") ?? "";
   const statusParam = params.get("status");
@@ -285,6 +287,7 @@ export function SitesScreen() {
       else void queryClient.invalidateQueries({ queryKey: ["site", site.id] });
       void queryClient.invalidateQueries({ queryKey: ["sites"] });
       void queryClient.invalidateQueries({ queryKey: ["me"] });
+      void queryClient.invalidateQueries({ queryKey: ["attention"] });
       const done = {
         archive: t.sites.archived,
         restore: t.sites.restored,
@@ -315,6 +318,17 @@ export function SitesScreen() {
         <PageHeader
           title={isPlatformAdmin ? t.sites.allTitle : t.sites.title}
           description={me.data ? t.sites.greeting(me.data.user.name) : undefined}
+          actions={
+            attention > 0 && (
+              <Link
+                to="/attention"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-warn-soft px-4 text-sm font-medium text-warn hover:underline"
+              >
+                <Icon name="alert" />
+                {t.attention.count(attention)}
+              </Link>
+            )
+          }
         />
         {isError ? (
           <EmptyState>{t.common.loadFailed}</EmptyState>

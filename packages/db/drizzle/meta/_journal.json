@@ -183,6 +183,13 @@
       "when": 1797968160297,
       "tag": "0028_media_retained_bytes",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797969334743,
+      "tag": "0029_domain_reachability",
+      "breakpoints": true
     }
   ]
 }

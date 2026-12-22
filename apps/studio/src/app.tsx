@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { isApiError } from "./api/client";
 import { RequireAuth } from "./auth/session";
 import { I18nProvider, useI18n } from "./i18n";
+import { AttentionScreen } from "./screens/attention";
 import { ClaimScreen, InviteScreen, NotFoundScreen, SignInScreen } from "./screens/public";
 import { RequireAction, SiteLayout, SiteStart } from "./screens/site/site-layout";
 import { siteScreens } from "./screens/site/site-screens";
@@ -76,6 +77,14 @@ function Shell() {
             element={
               <RequireAuth>
                 <SitesScreen />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/attention"
+            element={
+              <RequireAuth>
+                <AttentionScreen />
               </RequireAuth>
             }
           />

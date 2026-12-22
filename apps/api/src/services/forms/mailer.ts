@@ -15,9 +15,16 @@ export interface Mailer {
 
 /** The code of a failed send, for logs and `last_error`: never an address or content. */
 export function mailErrorCode(error: unknown): string {
-  const { code, responseCode } = (error ?? {}) as { code?: unknown; responseCode?: unknown };
+  const { code, responseCode, command } = (error ?? {}) as {
+    code?: unknown;
+    responseCode?: unknown;
+    command?: unknown;
+  };
   const parts = [typeof code === "string" ? code : "error"];
   if (typeof responseCode === "number") parts.push(String(responseCode));
+  // The server refused this recipient or this message, not the forge.
+  if (command === "RCPT TO") parts.push("RCPT");
+  if (command === "DATA") parts.push("DATA");
   return parts.join(" ");
 }
 

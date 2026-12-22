@@ -13,6 +13,7 @@ export {
   lt,
   lte,
   max,
+  min,
   ne,
   or,
   type SQL,

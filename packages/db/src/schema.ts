@@ -414,6 +414,9 @@ export const domains = pgTable(
     status: text("status", { enum: domainStatuses }).notNull().default("pending"),
     verification: jsonb("verification").$type<Record<string, unknown>>(),
     isPrimary: boolean("is_primary").notNull().default(false),
+    /** Since when an active domain does not bring visitors to its live site, and why; null while it does. */
+    unreachableSince: timestamp("unreachable_since", { withTimezone: true }),
+    unreachableReason: text("unreachable_reason"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

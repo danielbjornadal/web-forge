@@ -1,6 +1,7 @@
 import type { FieldsDescriptor, MediaKind, SiteSettings } from "@forge/schema";
 import { request, upload } from "./client";
 import type {
+  AttentionItem,
   AuthProvider,
   BookingBlock,
   BookingEmployeeView,
@@ -56,6 +57,8 @@ export const api = {
   me: (options: { allowUnauthorized?: boolean } = {}) =>
     request<Me>("/v1/me", { allowUnauthorized: options.allowUnauthorized }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  /** What needs attention on any site; platform admins only. */
+  attention: () => request<{ items: AttentionItem[] }>("/v1/attention").then((r) => r.items),
   authProviders: () => request<{ providers: AuthProvider[] }>("/auth/providers"),
 
   getClaim: (token: string) =>

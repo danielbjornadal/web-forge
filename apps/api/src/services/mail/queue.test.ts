@@ -40,7 +40,14 @@ const later = (minutes: number) => {
   now = new Date(now.getTime() + minutes * 60_000);
 };
 const message = { to: "post@salong.no", subject: "Hei", text: "Hei", html: "<p>Hei</p>" };
+/** The mail server does not answer. */
 const unreachable = Object.assign(new Error("down"), { code: "ECONNECTION" });
+/** The receiving server asks to come back later. */
+const deferred = Object.assign(new Error("try later"), {
+  code: "EENVELOPE",
+  command: "RCPT TO",
+  responseCode: 450,
+});
 let principal: Principal;
 let siteId = "";
 
@@ -80,18 +87,33 @@ async function queueForSubmission(extra: { expiresAt?: Date } = {}) {
   };
 }
 
-it("tries a failed e-mail again when it is due, and keeps no content once it is sent", async () => {
+it.each([
+  { failure: "the mail server is down", error: unreachable, minutes: 5, attempts: 1 },
+  { failure: "the e-mail is put off", error: deferred, minutes: 1, attempts: 2 },
+])("tries again after $minutes min when $failure", async ({ error, minutes, attempts }) => {
   const submission = await queueForSubmission();
-  mail.failure.error = unreachable;
+  mail.failure.error = error;
   expect(await mail.deliver()).toEqual({ sent: 0, failed: 1 });
-  expect(await submission()).toEqual({ status: "pending", error: "ECONNECTION" });
+  expect(await submission()).toMatchObject({ status: "pending", error: expect.any(String) });
 
   mail.failure.error = undefined;
+  later(minutes - 0.5);
   expect(await mail.deliver()).toEqual({ sent: 0, failed: 0 });
-  later(1);
+  later(0.5);
   expect(await mail.deliver()).toEqual({ sent: 1, failed: 0 });
   expect(await submission()).toEqual({ status: "sent", error: null });
-  expect(await stored()).toMatchObject({ status: "sent", attempts: 2, message: null });
+  // A try that found the server down does not count, and no content is kept once it is sent.
+  expect(await stored()).toMatchObject({ status: "sent", attempts, message: null });
+});
+
+it("sends everything that waited once the mail server is back", async () => {
+  const waiting = { audience: "business" as const, message };
+  await queueMail(db, [waiting, waiting, waiting], now);
+  mail.failure.error = unreachable;
+  expect(await mail.deliver()).toEqual({ sent: 0, failed: 1 });
+  mail.failure.error = undefined;
+  later(5);
+  expect(await mail.deliver()).toEqual({ sent: 3, failed: 0 });
 });
 
 it("sends each e-mail once when several processes send at the same time", async () => {
@@ -121,13 +143,21 @@ it.each<{
       command: "RCPT TO",
       responseCode: 550,
     }),
-    code: "EENVELOPE 550",
+    code: "EENVELOPE 550 RCPT",
   },
-  { name: "that failed on its last try", error: unreachable, attempts: 8, code: "ECONNECTION" },
+  { name: "put off on its last try", error: deferred, attempts: 8, code: "EENVELOPE 450 RCPT" },
+  {
+    name: "after two days without a mail server",
+    error: unreachable,
+    lateMinutes: 2 * 24 * 60,
+    code: "ECONNECTION",
+  },
   { name: "that has lost its point", lateMinutes: 60, code: "expired" },
   { name: "of a site made private meanwhile", madePrivate: true, code: "site_not_live" },
 ])("gives up an e-mail $name", async ({ error, attempts = 0, lateMinutes = 0, ...row }) => {
-  const submission = await queueForSubmission({ expiresAt: new Date(now.getTime() + 30 * 60_000) });
+  const submission = await queueForSubmission(
+    row.code === "expired" ? { expiresAt: new Date(now.getTime() + 30 * 60_000) } : {},
+  );
   await db.update(outgoingEmails).set({ attempts });
   mail.failure.error = error;
   later(lateMinutes);
@@ -203,7 +233,7 @@ describe("changing a booking whose e-mails have not gone out", () => {
       customer: { name: "Kari", email: "kari@example.com" },
     });
     await db.update(bookings).set({ status: from }).where(eq(bookings.id, booking.id));
-    mail.failure.error = unreachable;
+    mail.failure.error = deferred;
     await mail.deliver();
     const { items } = await listBookings(deps, principal, siteId, {});
     expect(items[0]?.mailProblems).toEqual([

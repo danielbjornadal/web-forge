@@ -127,6 +127,24 @@ export const en = {
     restored: (name: string) => `Restored ${name}.`,
     deleted: (name: string) => `Deleted ${name}.`,
   },
+  attention: {
+    title: "Needs attention",
+    intro: "What is wrong on any of the websites. It is also e-mailed to you once a day.",
+    none: "Nothing needs attention.",
+    count: (n: number) => plural(n, "thing needs attention", "things need attention"),
+    since: (when: string) => `since ${when}`,
+    hidden: (hostname: string) =>
+      `${hostname} is hidden from search engines, because the site is not live`,
+    unreachable: {
+      none: (hostname: string, _status: string) => `${hostname} does not answer`,
+      otherSite: (hostname: string, _status: string) => `${hostname} does not show the site`,
+      error: (hostname: string, status: string) => `${hostname} answers with the error ${status}`,
+    },
+    mailFailed: (n: number) => `${plural(n, "e-mail was", "e-mails were")} not sent.`,
+    mailRetrying: (n: number) => `${plural(n, "e-mail is", "e-mails are")} being tried again.`,
+    requests: (n: number) =>
+      plural(n, "booking request is waiting", "booking requests are waiting"),
+  },
   site: {
     archived: "This site is archived. You can look, but not change anything.",
     notFound: "This site does not exist, or you do not have access to it.",

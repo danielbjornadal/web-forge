@@ -131,6 +131,23 @@ export const nb: Messages = {
     restored: (name: string) => `${name} er gjenopprettet.`,
     deleted: (name: string) => `${name} er slettet.`,
   },
+  attention: {
+    title: "Trenger tilsyn",
+    intro: "Det som er galt på noen av nettstedene. Du får det også på e-post én gang om dagen.",
+    none: "Ingenting trenger tilsyn.",
+    count: (n: number) => `${n} ting trenger tilsyn`,
+    since: (when: string) => `siden ${when}`,
+    hidden: (hostname: string) =>
+      `${hostname} er skjult for søkemotorer, fordi nettstedet ikke er live`,
+    unreachable: {
+      none: (hostname: string, _status: string) => `${hostname} svarer ikke`,
+      otherSite: (hostname: string, _status: string) => `${hostname} viser ikke nettstedet`,
+      error: (hostname: string, status: string) => `${hostname} svarer med feilen ${status}`,
+    },
+    mailFailed: (n: number) => `${antall(n, "e-post", "e-poster")} ble ikke sendt.`,
+    mailRetrying: (n: number) => `${antall(n, "e-post", "e-poster")} prøves på nytt.`,
+    requests: (n: number) => `${antall(n, "forespørsel", "forespørsler")} om bestilling venter`,
+  },
   site: {
     archived: "Dette nettstedet er arkivert. Du kan se, men ikke endre noe.",
     notFound: "Dette nettstedet finnes ikke, eller du har ikke tilgang til det.",

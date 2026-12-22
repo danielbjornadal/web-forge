@@ -40,6 +40,27 @@ export type TranslationChanges = {
 };
 
 export type SiteRole = "owner" | "editor" | "staff";
+/** Something wrong with a site that whoever runs the sites should look at. */
+export type AttentionItem =
+  | { kind: "hidden"; site: { id: string; name: string }; hostname: string }
+  | {
+      kind: "unreachable";
+      site: { id: string; name: string };
+      hostname: string;
+      /** `no_answer`, `other_site` or `http_<status>`. */
+      reason: string;
+      since: string;
+    }
+  | {
+      kind: "mail";
+      /** Null for e-mail to the platform admins. */
+      site: { id: string; name: string } | null;
+      failed: number;
+      retrying: number;
+      since: string;
+    }
+  | { kind: "requests"; site: { id: string; name: string }; waiting: number; since: string };
+
 export type SiteStatus = "draft" | "claimed" | "archived";
 
 /** What a principal may do with a site; `GET /v1/sites/:siteId` answers the ones allowed. */

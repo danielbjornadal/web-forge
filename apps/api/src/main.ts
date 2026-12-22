@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import { loadApiConfig } from "./config";
 import { createLogger } from "./logger";
 import { addressLimiter } from "./middleware/rate-limit";
+import { scheduleAttention } from "./services/attention/report";
 import { scheduleBookingJobs } from "./services/bookings/jobs";
 import { createRenderCache } from "./services/custom-render";
 import { createDataFetcher } from "./services/data/fetcher";
@@ -15,6 +16,7 @@ import { smtpMailer } from "./services/forms/mailer";
 import { scheduleFormRetention } from "./services/forms/retention";
 import { turnstileVerifier } from "./services/forms/turnstile";
 import { startMailWorker } from "./services/mail/queue";
+import { nodeFetchTransport } from "./services/media/fetch-url";
 import { s3MediaStorage } from "./services/media/storage";
 import { actionLimiter } from "./services/rate-limit";
 import { createSandboxClient } from "./services/sandbox";
@@ -88,6 +90,15 @@ const app = createApp({
 });
 
 const stopBookingJobs = scheduleBookingJobs(services);
+// Sites answer on https domains only in a deployment; in development there is nothing to check.
+const stopAttention = config.sitesBaseUrl.startsWith("https://")
+  ? scheduleAttention({
+      ...services,
+      transport: nodeFetchTransport,
+      allowPrivate: config.media.fetch.allowPrivate,
+      recipients: config.auth.platformAdminEmails,
+    })
+  : null;
 const stopScreenshotLinkCleanup = config.screenshot
   ? scheduleScreenshotLinkCleanup(services)
   : null;
@@ -122,6 +133,7 @@ async function stop() {
   const mailStopped = mail.stop();
   stopRetention();
   stopBookingJobs();
+  stopAttention?.();
   stopScreenshotLinkCleanup?.();
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),

@@ -3,6 +3,7 @@ import { authenticate } from "../../auth/middleware";
 import type { AuthSettings } from "../../auth/settings";
 import type { AppEnv } from "../../env";
 import type { ServiceDeps } from "../../services/deps";
+import { attentionRoutes, statusRoutes } from "./attention";
 import { bookingRoutes } from "./bookings";
 import { collectionRoutes } from "./collections";
 import { contentRoutes } from "./content";
@@ -26,7 +27,8 @@ export type V1Options = {
 
 /**
  * The `/v1` API. Every route needs an API key or a Studio session, except the preview
- * document, which takes a preview token, and shared screenshots, whose address is the key.
+ * document, which takes a preview token, shared screenshots, whose address is the key, and the
+ * status for uptime monitors.
  */
 export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Options = {}) {
   const app = new Hono<AppEnv>();
@@ -34,10 +36,20 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
   app.use("*", requestBodyLimit);
   app.route("/", previewRoutes(deps));
   app.route("/", screenshotRoutes(deps));
+  app.route("/", statusRoutes(deps));
 
   const authenticated = authenticate(deps.db, deps.clock, auth);
-  for (const path of ["/me", "/sites", "/sites/*", "/content/*", "/claims/*", "/invites/*"])
+  for (const path of [
+    "/me",
+    "/attention",
+    "/sites",
+    "/sites/*",
+    "/content/*",
+    "/claims/*",
+    "/invites/*",
+  ])
     app.use(path, authenticated);
+  app.route("/", attentionRoutes(deps));
   app.route("/", memberRoutes(deps));
   app.route("/", siteRoutes(deps));
   app.route("/", pageRoutes(deps));

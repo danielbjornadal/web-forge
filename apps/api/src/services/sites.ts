@@ -465,6 +465,11 @@ export async function setSiteLive(
       siteId: row.id,
       action: live ? "site.go_live" : "site.go_private",
     });
+    // Domains are checked while the site is live; what was found before says nothing any more.
+    await tx
+      .update(domains)
+      .set({ unreachableSince: null, unreachableReason: null })
+      .where(eq(domains.siteId, row.id));
     return siteView(row);
   });
 }
