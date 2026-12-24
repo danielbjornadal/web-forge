@@ -1,6 +1,5 @@
 import { mediaKinds } from "@forge/schema";
 import { z } from "zod";
-import { mediaSummary } from "../mcp/views";
 import {
   deleteMedia,
   getMedia,
@@ -14,6 +13,7 @@ import {
 } from "../services/media/service";
 import { paging, siteId } from "./inputs";
 import { operation, removal } from "./operation";
+import { mediaSummary } from "./views";
 
 const media = "/sites/:siteId/media" as const;
 
@@ -45,7 +45,7 @@ export const mediaOperations = [
     route: `GET ${media}`,
     agents: "read",
     description:
-      "The site's media, newest first, and how many there are in all. variants is the number of resized copies. forge_get_media shows what an image or a file holds. Needs sites:read.",
+      "The site's media, newest first. variants is the number of resized copies. forge_get_media shows what an image or a file holds. Needs sites:read.",
     input: z.strictObject({ siteId, kind: z.enum(mediaKinds).optional(), ...paging(200, 50) }),
     run: ({ deps, principal }, { siteId: site, ...query }) =>
       listMedia(deps, principal, site, query),

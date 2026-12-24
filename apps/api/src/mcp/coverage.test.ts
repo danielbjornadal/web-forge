@@ -3,19 +3,20 @@ import { pino } from "pino";
 import { expect, it } from "vitest";
 import { allScopes, keyPrincipal, testAuth, testServices } from "../../test/support";
 import { operations } from "../operations";
+import { domainGuide } from "../operations/domain-guide";
+import { agentFunctions } from "../operations/functions";
+import { allHints } from "../operations/hints";
+import { signature } from "../operations/signature";
 import { v1Routes } from "../routes/v1";
+import type { DomainView } from "../services/domains";
 import { createForgeMcpServer } from "./server";
-import { toolsScriptsReplace } from "./tools/scripts";
+import { toolHints } from "./tool";
 
-/** Why a route has no tool. */
 const person = "acts on the account of the person signed in to the Studio";
-const readApi = "the read API of outside frontends; forge_get_snapshot answers the same content";
+const readApi = "the read API of outside frontends; getSnapshot answers the same content";
 
-/**
- * The tools that do what each handwritten `/v1` route does, or why it has none. A route made
- * from a definition in `src/operations/` is not listed: its `agents` says what agents get.
- */
-const toolsOf: Record<string, string[] | string> = {
+/** Why each handwritten `/v1` route is not a function in `src/operations/`, or the tool that does the same. */
+const handwritten: Record<string, string> = {
   "GET /me": person,
   "POST /claims/lookup": person,
   "POST /claims/redeem": person,
@@ -26,64 +27,71 @@ const toolsOf: Record<string, string[] | string> = {
   "GET /screenshots/:id/:file": "the address forge_screenshot_page answers with link",
   "GET /content/sites/:siteId": readApi,
   "GET /content/sites/:siteId/collections/:slug": readApi,
-
-  "GET /sites/:siteId/thumbnail": ["forge_screenshot_page"],
-
-  "POST /sites/:siteId/media": ["forge_upload_media"],
-  "GET /sites/:siteId/media/:mediaId/content": ["forge_get_media"],
-
-  "GET /sites/:siteId/customers/export": ["forge_export_customers"],
+  "GET /sites/:siteId/thumbnail": "an image: forge_screenshot_page",
+  "POST /sites/:siteId/media": "takes a file: forge_upload_media",
+  "GET /sites/:siteId/media/:mediaId/content": "answers a file: forge_get_media",
+  "GET /sites/:siteId/customers/export": "answers a file: exportCustomers",
 };
 
 /** Neither the routes nor the tools touch the database until they are called. */
 const services = testServices(undefined as never);
 
-async function registeredTools(scripts = false): Promise<Set<string>> {
-  const server = createForgeMcpServer(
-    {
-      deps: services,
-      principal: keyPrincipal("workspace", allScopes),
-      logger: pino({ level: "silent" }),
-      options: {
-        allowedHosts: [],
-        sitesBaseUrl: "http://localhost:3200",
-        screenshot: {} as never,
-      },
-    },
-    { scripts },
-  );
+it("has every route as a function, or a reason for none", () => {
+  const defined = new Set<string | null>(operations.map((operation) => operation.route));
+  const others = v1Routes(services, testAuth())
+    .routes.filter((route) => route.method !== "ALL")
+    .map((route) => `${route.method} ${route.path}`)
+    .filter((route) => !defined.has(route));
+  expect(Object.keys(handwritten).toSorted()).toEqual([...new Set(others)].toSorted());
+});
+
+const domain = {
+  kind: "custom",
+  hostname: "www.example.no",
+  failureReason: "ownership_not_verified",
+  records: [],
+} as unknown as DomainView;
+
+/** The tools, and every text an agent reads that may name a tool or a function. */
+async function readAsAgent() {
+  const server = createForgeMcpServer({
+    deps: services,
+    principal: keyPrincipal("workspace", allScopes),
+    logger: pino({ level: "silent" }),
+    options: { allowedHosts: [], screenshot: {} as never },
+  });
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0.0.0" });
   await Promise.all([server.connect(theirs), client.connect(ours)]);
   const { tools } = await client.listTools();
+  const guides = await Promise.all(
+    ["sites", "custom-sections"].map((topic) =>
+      client.callTool({ name: "forge_get_guide", arguments: { topic } }),
+    ),
+  );
+  const prompt = await client.getPrompt({
+    name: "rebuild_site",
+    arguments: { sourceUrl: "https://www.example.no", businessName: "Example" },
+  });
+  const texts = [client.getInstructions(), tools, guides, prompt];
   await client.close();
-  return new Set(tools.map((tool) => tool.name));
+  const steps = (["pending", "failed", "active"] as const).map((status) =>
+    domainGuide({ ...domain, status }),
+  );
+  return {
+    tools: new Set(tools.map((tool) => tool.name)),
+    texts: [...texts, [...agentFunctions.values()].map(signature), allHints, toolHints, steps],
+  };
 }
 
-it("has a tool for every route, or a reason for none", async () => {
-  const defined = new Set<string | null>(operations.map((operation) => operation.route));
-  const handwritten = v1Routes(services, testAuth())
-    .routes.filter((route) => route.method !== "ALL")
-    .map((route) => `${route.method} ${route.path}`)
-    .filter((route) => !defined.has(route));
-  expect(Object.keys(toolsOf).toSorted()).toEqual([...new Set(handwritten)].toSorted());
-
-  const registered = await registeredTools();
-  const ownTools = operations.flatMap(({ agents }) =>
-    typeof agents === "object" && "tool" in agents ? [agents.tool] : [],
+it("names only tools and functions that exist in what agents read", async () => {
+  const { tools, texts } = await readAsAgent();
+  const reasons = [handwritten, operations.map(({ agents }) => agents)];
+  const verbs = new Set([...agentFunctions.keys()].map((name) => /^[a-z]+/.exec(name)?.[0]));
+  const named = JSON.stringify([texts, reasons]).match(
+    new RegExp(`\\bforge_[a-z_]+|\\b(?:${[...verbs].join("|")})[A-Z]\\w*`, "g"),
   );
-  const missing = Object.values(toolsOf)
-    .flatMap((tools) => (typeof tools === "string" ? [] : tools))
-    .concat(ownTools)
-    .filter((tool) => !registered.has(tool));
-  expect(missing).toEqual([]);
-});
-
-it("puts scripts in the place of the tools they cover and leaves the others", async () => {
-  const usual = await registeredTools();
-  const scripts = ["forge_search", "forge_read", "forge_write", "forge_confirm"];
-  expect([...(await registeredTools(true))].toSorted()).toEqual(
-    [...usual, ...scripts].filter((tool) => !toolsScriptsReplace.has(tool)).toSorted(),
-  );
-  expect([...toolsScriptsReplace].filter((tool) => !usual.has(tool))).toEqual([]);
+  const inputs = operations.flatMap(({ input }) => Object.keys(input.shape));
+  const known = new Set([...tools, ...agentFunctions.keys(), ...inputs]);
+  expect([...new Set(named)].filter((name) => !known.has(name))).toEqual([]);
 });

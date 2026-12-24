@@ -1,6 +1,5 @@
 import { pagePathSchema } from "@forge/schema";
 import { z } from "zod";
-import { pageOutline } from "../mcp/views";
 import { newSectionSchema } from "../services/content-rules";
 import {
   addSection,
@@ -21,6 +20,7 @@ import {
 } from "../services/pages";
 import { sectionProps, siteId } from "./inputs";
 import { operation, removal } from "./operation";
+import { pageOutline } from "./views";
 
 const pages = "/sites/:siteId/pages" as const;
 const sections = `${pages}/:pageId/sections` as const;

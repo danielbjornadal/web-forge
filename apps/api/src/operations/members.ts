@@ -56,7 +56,7 @@ export const memberOperations = [
     route: `GET ${site}/members`,
     agents: "read",
     description:
-      "The people who work on the site in the Studio, owners first, and the invitations nobody has accepted yet. Needs workspace:admin.",
+      "The people with access to the site in the Studio, owners first, and the invitations nobody has accepted yet. Needs workspace:admin.",
     input: z.strictObject({ siteId }),
     run: ({ deps, principal }, input) => listMembers(deps, principal, input.siteId),
     example: { members: [member], invites: [invite] },

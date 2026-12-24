@@ -1,7 +1,6 @@
 import { defaultThemeTokens, siteLocales } from "@forge/schema";
 import { templates } from "@forge/sections";
 import { z } from "zod";
-import { pageOutline, siteSummary } from "../mcp/views";
 import { getAttention } from "../services/attention/attention";
 import type { ServiceDeps } from "../services/deps";
 import { listPages } from "../services/pages";
@@ -21,6 +20,7 @@ import {
 import { siteId } from "./inputs";
 import { operation, removal } from "./operation";
 import { settingFields, settingsChange, theme } from "./site-settings";
+import { pageOutline, siteSummary } from "./views";
 
 /** Where the site answers under the sites domain. */
 export const siteUrl = (site: Pick<SiteView, "hostLabel">, { sites }: Pick<ServiceDeps, "sites">) =>
@@ -165,7 +165,7 @@ export const siteOperations = [
     route: "PATCH /sites/:siteId/settings",
     agents: "write",
     description:
-      "Changes the settings sent. Each key replaces that whole setting, so send a complete theme or business; null removes an optional one. draftRevision, from getSite, refuses the change when the draft changed since. Needs sites:write.",
+      "Changes a site's settings, such as its theme, header, or business details with opening hours. Each key sent replaces that whole setting, so send a complete theme or business; null removes an optional one. draftRevision, from getSite, refuses the change when the draft changed since. Needs sites:write.",
     input: z.strictObject({
       siteId,
       draftRevision: z.number().int().nonnegative().optional(),

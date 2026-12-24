@@ -50,8 +50,22 @@ export const unknownFunction = (name: string): CallError => ({
   message: `There is no function ${name}; forge_search lists them`,
 });
 
+/**
+ * The first issue at each path. zod reports a length limit beside the type error when a
+ * value of the wrong type has a length too (a string sent for a list), which misleads.
+ */
+export function firstIssuePerPath(issues: ZodError["issues"]) {
+  const seen = new Set<string>();
+  return issues.filter((issue) => {
+    const key = JSON.stringify(issue.path.map(String));
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 const problems = (error: ZodError) =>
-  error.issues
+  firstIssuePerPath(error.issues)
     .map((issue) => `${issue.path.map(String).join(".") || "input"}: ${issue.message}`)
     .join("; ");
 

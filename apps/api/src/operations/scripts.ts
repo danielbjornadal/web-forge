@@ -16,7 +16,6 @@ export type ScriptAccess = "read" | "write";
 
 /** The limits agents are told; the sandbox holds a script to the first two and to its result's length. */
 export const SCRIPT_TOTAL_MS = 45_000;
-export const SCRIPT_COMPUTE_MS = 2_000;
 export const SCRIPT_RESULT_CHARS = 64_000;
 export const SCRIPT_SOURCE_CHARS = 64 * 1024;
 export const SCRIPT_CALLS = 100;

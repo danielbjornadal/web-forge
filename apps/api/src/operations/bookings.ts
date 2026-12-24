@@ -70,7 +70,7 @@ export const bookingOperations = [
     route: `GET ${bookings}`,
     agents: "read",
     description:
-      "The site's bookings, earliest first, and how many match in all. status requested waits for an answer. Times are UTC, and the business works in Norwegian time. comment and address are what the visitor wrote, given the name and phone they gave where the customer's record has others, and mailProblems the e-mails about it that failed. Needs bookings.",
+      "The site's bookings, earliest first. status requested waits for an answer. Times are UTC, and the business works in Norwegian time. comment and address are what the visitor wrote, given the name and phone they gave where the customer's record has others, and mailProblems the e-mails about it that failed. Needs bookings.",
     input: z.strictObject({
       siteId,
       from: instant.optional().describe("starts at this time or later"),
@@ -188,7 +188,7 @@ export const bookingOperations = [
     agents: "write",
     status: 201,
     description:
-      "Keeps an employee, or the whole business without employeeId, from being booked for a period. Bookings in it stay: find them with listBookings and ask what to do with each. Needs bookings.",
+      "Keeps an employee, or the whole business without employeeId, from being booked for a period, such as a holiday. Bookings in it stay: find them with listBookings and ask what to do with each. Needs bookings.",
     input: z.strictObject({
       siteId,
       employeeId: employeeId.nullable().optional(),

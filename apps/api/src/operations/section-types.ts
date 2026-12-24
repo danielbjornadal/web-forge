@@ -9,10 +9,10 @@ import {
 import { templateSummaries, templates } from "@forge/sections";
 import { z } from "zod";
 import { AppError } from "../errors";
-import { sectionExamples } from "../mcp/examples";
 import { getCustomSection } from "../services/custom-sections";
 import { type OperationContext, operation } from "./operation";
 import { propsLegend, propsNotes, propsType } from "./props";
+import { sectionExamples } from "./section-examples";
 
 const placement = (type: SectionType) =>
   type === "header" || type === "footer" ? "site settings" : "page";

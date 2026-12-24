@@ -1,6 +1,6 @@
 # Sandbox
 
-`@forge/sandbox` is an internal service that runs what AI agents write. It compiles and renders custom sections: sections an agent writes for one site as a single TSX file, compiled when they are saved and rendered to static HTML on preview and publish; their JavaScript never reaches a browser. And it runs the [scripts](../../README.md#scripts-instead-of-tools) with which agents call Web Forge's functions. Only the API calls the service, with a shared bearer token; it is not meant to be reachable from the internet.
+`@forge/sandbox` is an internal service that runs what AI agents write. It compiles and renders custom sections: sections an agent writes for one site as a single TSX file, compiled when they are saved and rendered to static HTML on preview and publish; their JavaScript never reaches a browser. And it runs the [scripts](../../README.md#scripts) with which agents call Web Forge's functions. Only the API calls the service, with a shared bearer token; it is not meant to be reachable from the internet.
 
 A compile type-checks the source against the real types of React and `@forge/kit`, bundles it, builds its CSS with Tailwind and renders it once with sample props. A render runs a stored bundle in QuickJS-ng, compiled to WebAssembly, with fresh memory per render, and sanitizes the HTML with `@forge/sanitize` in the same worker thread and within the same deadline.
 

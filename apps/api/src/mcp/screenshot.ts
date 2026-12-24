@@ -1,4 +1,4 @@
-import { ToolFailure } from "./tool";
+import { ToolFailure } from "./tool-failure";
 
 export type ScreenshotSettings = {
   /** The screenshot service, such as `http://localhost:3400`. */

@@ -73,7 +73,6 @@ const app = createApp({
   ...(config.studio.distDir ? { studioDistDir: config.studio.distDir } : {}),
   mcp: {
     allowedHosts: config.mcp.allowedHosts,
-    sitesBaseUrl: config.sitesBaseUrl,
     screenshot: config.screenshot,
   },
   internal: {

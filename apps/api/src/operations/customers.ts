@@ -53,7 +53,7 @@ export const customerOperations = [
     route: `GET ${customers}`,
     agents: "read",
     description:
-      "The site's customers by name, each with how many bookings they have and when the last one starts, and how many customers match in all. email and phone are null when not known. Needs bookings.",
+      "The site's customers by name. email and phone are null when not known. Needs bookings.",
     input: z.strictObject({
       siteId,
       q: q.describe("text in names, e-mail addresses, phone numbers and field values"),
@@ -101,7 +101,7 @@ export const customerOperations = [
     route: `GET ${customers}/:customerId`,
     agents: "read",
     description:
-      "One customer with the staff's notes and a timeline, newest first. A timeline entry's kind is booking, note or message, and it holds the booking, the note or the start of the contact form message sent from their address under that name. Needs bookings.",
+      "One customer with their history: the staff's notes and a timeline, newest first. The timeline has their bookings, the notes, and the start of the contact form messages sent from their address under that name. Needs bookings.",
     input: z.strictObject({ siteId, customerId }),
     run: ({ deps, principal }, input) =>
       getCustomer(deps, principal, input.siteId, input.customerId),

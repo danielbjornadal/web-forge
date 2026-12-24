@@ -1,9 +1,9 @@
 import type { RichTextDocument, SectionInput, SectionType } from "@forge/schema";
 
 /**
- * One example props object per built-in section type, shown by `forge_get_section_type`.
- * `MEDIA_ID` and `PAGE_ID` stand for ids from forge_import_media and forge_get_site, and
- * `bookings` for the slug of a data source from forge_save_data_source.
+ * One example props object per built-in section type, shown by `getSectionTypes`.
+ * `MEDIA_ID` and `PAGE_ID` stand for ids from `importMedia` and `getSite`, and
+ * `bookings` for the slug of a data source from `saveDataSource`.
  */
 
 const paragraphs = (...texts: string[]): RichTextDocument => ({

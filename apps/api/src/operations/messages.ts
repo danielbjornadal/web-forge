@@ -29,7 +29,7 @@ export const messageOperations = [
     route: `GET ${messages}`,
     agents: "read",
     description:
-      "The messages sent with the site's contact forms, newest first, and how many match in all. data holds what the visitor filled in: name, email, phone, message and consent, each only when given. Needs sites:write.",
+      "The messages sent with the site's contact forms, newest first. data holds what the visitor filled in: name, email, phone, message and consent, each only when given. Needs sites:write.",
     input: z.strictObject({
       siteId,
       status: z.enum(submissionStatuses).optional(),

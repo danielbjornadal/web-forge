@@ -64,6 +64,9 @@ const reasonHints: Partial<Record<string, string>> = {
   "forbidden:site_archived": "The site is archived and can only be read.",
 };
 
+/** Every hint, for the test that what they name exists. */
+export const allHints = [...Object.values(hints), ...Object.values(reasonHints)];
+
 /** The hint for a refusal by the function `name`, when there is one. */
 export function functionHint(name: string, code: string, details: unknown): string | undefined {
   const { reason, scope, field } = (details ?? {}) as Record<string, unknown>;

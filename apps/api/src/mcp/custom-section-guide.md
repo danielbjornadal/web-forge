@@ -1,15 +1,15 @@
 # Custom sections
 
-A custom section is a section type of one site, written as one TSX file. Use one only when no built-in section type and variant can express the content: check `forge_list_section_types` first. The sandbox compiles it when you save it and renders it to static HTML on preview and publish; no JavaScript of it reaches the browser.
+A custom section is a section type of one site, written as one TSX file. Use one only when no built-in section type and variant can express the content: check `listSectionTypes` first. The sandbox compiles it when you save it and renders it to static HTML on preview and publish; no JavaScript of it reaches the browser.
 
 ## Workflow
 
 1. Design the fields: the content the owner edits, with the same field kinds as a collection (`text`, `richText`, `image`, `file`, `link`, `number`, `boolean`, `select`, `colour`, `list`, `group`, `collectionRef`, `dataRef`). Text and rich text fields are translated on a site in several languages; give a `text` field that holds data rather than prose, such as a phone number or an address, `translate: false`.
-2. `forge_save_custom_section` with `siteId`, `slug`, `name`, `fields`, `source` and, for a section that shows data sources, `dataSources`. A refused compile answers `invalid_custom_section` with `details.diagnostics`: fix the source at each `line` and `column` and save again. To change a saved section, send the `revision` from `forge_get_custom_section` or the last save.
-3. Place it like any section: `forge_add_section` (or `forge_set_page_sections`, `forge_create_page`) with `type: "custom:<slug>"` and props for its fields. `forge_get_section_type` with `type: "custom:<slug>"` and `siteId` gives the JSON Schema of its props.
-4. Check it with `forge_create_preview_link` or `forge_screenshot_page`, then publish. A section that fails to render is an issue (`custom_render_failed`, with the sandbox's code as `reason`) and blocks publishing.
+2. `saveCustomSection` with `siteId`, `slug`, `name`, `fields`, `source` and, for a section that shows data sources, `dataSources`. A refused compile answers `invalid_custom_section` with `details.diagnostics`: fix the source at each `line` and `column` and save again. To change a saved section, send the `revision` from `getCustomSection` or the last save.
+3. Place it like any section: `addSection` (or `setPageSections`, `createPage`) with `type: "custom:<slug>"` and props for its fields. `getSectionTypes` with `types: ["custom:<slug>"]` and `siteId` shows its props.
+4. Check it with `createPreviewLink` or `forge_screenshot_page`, then publish. A section that fails to render is an issue (`custom_render_failed`, with the sandbox's code as `reason`) and blocks publishing.
 
-Changing the fields keeps the sections already placed; those whose props no longer fit come back as `instanceIssues` and as draft issues. Fix their props with `forge_update_section`. A section type that pages use cannot be deleted.
+Changing the fields keeps the sections already placed; those whose props no longer fit come back as `instanceIssues` and as draft issues. Fix their props with `updateSection`. A section type that pages use cannot be deleted.
 
 ## The source
 
@@ -51,7 +51,7 @@ Take the locale from `useRenderContext().locale`, not a literal, so the section 
 
 ## Data sources
 
-A section shows values of the site's data sources (`forge_list_data_sources`) in two ways, and is rendered again whenever their values change, without a publish:
+A section shows values of the site's data sources (`listDataSources`) in two ways, and is rendered again whenever their values change, without a publish:
 
 - **The whole value.** List the slugs in `dataSources` when saving, and read them with `useData("events")`. Use it for lists and tables, such as upcoming dates.
 - **One value an editor picks.** A `dataRef` field holds `{ source, path }`; read it with `useDataRef(props.figure)`. Its sources need not be in `dataSources`.
@@ -123,7 +123,7 @@ export default function Estimate({ hourlyRate, callOut }: Props) {
 ## Markup and accessibility
 
 - No `h1`: the page has one. Start at `h2` and do not skip levels.
-- Pictures only through `Image` with media ids from `forge_import_media`; `alt` from the image value, `""` only for decoration.
+- Pictures only through `Image` with media ids from `importMedia`; `alt` from the image value, `""` only for decoration.
 - Links through `Link` or `Button`; their text says where they lead. External addresses are `https:`, `http:`, `mailto:` or `tel:`.
 - No scripts, iframes, forms or event handlers, and no inputs besides the number inputs of a calculator: the sanitizer removes them, and the save lists what it removed in `warnings`. Interactive disclosure works with `<details>` and `<summary>`; numbers a visitor enters work with the kit's calculator.
 - Lists as `ul`/`ol`, tables with `th` and `scope`, decorative icons without `title`.

@@ -1,11 +1,11 @@
 import { defaultThemeTokens } from "@forge/schema";
 import { z } from "zod";
-import { groupIssues } from "../mcp/views";
 import { getDraft } from "../services/draft";
 import { createPreviewLink, createPreviewLinkInputSchema } from "../services/preview";
 import { getSnapshot, listSnapshots, publishSite, rollbackSite } from "../services/publish";
 import { getSite } from "../services/sites";
 import { siteId, snapshotId } from "./inputs";
+import { groupIssues } from "./issues";
 import { operation } from "./operation";
 import { siteUrl, exampleSnapshot as snapshot } from "./sites";
 
@@ -140,7 +140,7 @@ export const publishingOperations = [
     route: "POST /sites/:siteId/rollback",
     agents: "confirm",
     description:
-      "Serves an earlier snapshot again. The draft stays as it is, and the next publish replaces the rollback. Needs publish.",
+      "Undoes a publish by serving an earlier snapshot again. The draft stays as it is, and the next publish replaces the rollback. Needs publish.",
     input: z.strictObject({ siteId, snapshotId }),
     run: async ({ deps, principal }, { siteId: id, ...input }) => ({
       snapshot: await rollbackSite(
