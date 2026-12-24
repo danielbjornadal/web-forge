@@ -1,9 +1,9 @@
-import { createDb } from "@forge/db";
+import { createDb, customers, eq } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { pino } from "pino";
 import sharp from "sharp";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
@@ -33,11 +33,11 @@ const app = (deps = testServices(db)) =>
   });
 
 /** An MCP client that reaches the app in process, as a key holder on localhost. */
-async function connect(key: string, deps = testServices(db)) {
+async function connect(key: string, deps = testServices(db), query = "") {
   const forge = app(deps);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(
-    new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
+    new StreamableHTTPClientTransport(new URL(`http://localhost/mcp${query}`), {
       requestInit: { headers: { authorization: `Bearer ${key}`, host: "localhost" } },
       fetch: async (url, init) => forge.request(new Request(url, init)),
     }),
@@ -318,4 +318,37 @@ it.each([
   });
   expect(result.content[0]).toMatchObject(shown);
   await client.close();
+});
+
+describe("forge_confirm", () => {
+  const sandbox = { sandbox: fakeSandbox(), cache: createRenderCache() };
+  const seedCustomer = async () => {
+    const client = await connect(secret, services);
+    const { site } = await call<Created>(client, "forge_create_site", { name: "Bekreft" });
+    const { customer } = await call<{ customer: { id: string } }>(client, "forge_save_customer", {
+      siteId: site.id,
+      name: "Ola",
+    });
+    await client.close();
+    return { siteId: site.id, customerId: customer.id };
+  };
+
+  it.each([
+    { name: "deleteCustomer", key: () => secret, answer: { result: null } },
+    {
+      name: "deleteCustomer",
+      key: () => withoutBookings,
+      answer: { error: { code: "forbidden", details: { scope: "bookings" } } },
+    },
+    { name: "getCustomer", key: () => secret, answer: { error: { code: "not_confirm" } } },
+    { name: "dropTables", key: () => secret, answer: { error: { code: "unknown_function" } } },
+  ])("answers $name with $answer", async ({ name, key, answer }) => {
+    const input = await seedCustomer();
+    const deps = testServices(db, { customSections: sandbox });
+    const client = await connect(key(), deps, "?tools=code");
+    expect(await call(client, "forge_confirm", { function: name, input })).toMatchObject(answer);
+    const left = await db.select().from(customers).where(eq(customers.id, input.customerId));
+    expect(left).toHaveLength("result" in answer ? 0 : 1);
+    await client.close();
+  });
 });

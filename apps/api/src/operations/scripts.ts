@@ -1,10 +1,15 @@
-import { ZodError } from "zod";
 import { AppError } from "../errors";
-import type { Logger } from "../logger";
 import type { SandboxClient, ScriptAnswer, ScriptCall, ScriptStep } from "../services/sandbox";
 import { workSlots } from "../services/work-slots";
-import { operations } from "./index";
-import type { Operation, OperationContext } from "./operation";
+import {
+  agentFunctions,
+  type CallError,
+  callError,
+  callFunction,
+  type FunctionContext,
+  unknownFunction,
+} from "./functions";
+import type { AgentFunction } from "./operation";
 
 /** What a script may call: `read` the functions that read, `write` those that change data too. */
 export type ScriptAccess = "read" | "write";
@@ -24,20 +29,6 @@ const SANDBOX_GRACE_MS = 2_000;
 /** The sandbox has two script workers, and a waiting script keeps its one. */
 const slots = workSlots({ max: 2, perOwner: 1, maxWaiting: 10, maxWaitingPerOwner: 3 });
 
-type ScriptContext = OperationContext & { logger: Logger };
-
-type FunctionOperation = Extract<Operation, { agents: ScriptAccess }>;
-
-const isFunction = (operation: Operation): operation is FunctionOperation =>
-  operation.agents === "read" || operation.agents === "write";
-
-/** What scripts can call, by name. */
-export const scriptFunctions = new Map(
-  operations.filter(isFunction).map((operation) => [operation.name, operation]),
-);
-
-type CallError = { code: string; message: string; details?: unknown };
-
 /** One call as an agent sees it: `ids` are the ones it named, `created` the one it made. */
 export type CallRecord = {
   name: string;
@@ -52,66 +43,45 @@ export type ScriptOutcome = { calls: CallRecord[] } & (
   | { ok: false; reason: string; message: string }
 );
 
-const refusal = (code: string, message: string, details?: unknown): CallError => ({
-  code,
-  message,
-  ...(details !== undefined && { details }),
-});
-
-function unknownFunction(name: string): CallError {
-  const operation = operations.find((candidate) => candidate.name === name);
-  if (operation && typeof operation.agents === "object" && "tool" in operation.agents)
-    return refusal(
-      "own_tool",
-      `Scripts cannot call ${name}: use the tool ${operation.agents.tool}`,
-    );
-  return refusal("unknown_function", `There is no function ${name}; forge_search lists them`);
-}
-
-function callError(error: unknown, name: string, logger: Logger): CallError {
-  if (error instanceof AppError) return refusal(error.code, error.message, error.details);
-  if (error instanceof ZodError)
-    return refusal(
-      "validation_failed",
-      `The input of ${name} is invalid: ${error.issues
-        .map((issue) => `${issue.path.map(String).join(".") || "input"}: ${issue.message}`)
-        .join("; ")}`,
-    );
-  logger.error({ err: error, function: name }, "A script's call failed");
-  return refusal("internal_error", "Something went wrong");
+/** Why a script may not call the function, when it may not. */
+function refusalOf(operation: AgentFunction | undefined, name: string, access: ScriptAccess) {
+  if (!operation) return unknownFunction(name);
+  if (operation.agents === "confirm")
+    return { code: "needs_confirm", message: `Scripts cannot call ${name}: use forge_confirm` };
+  if (operation.agents === "write" && access === "read")
+    return { code: "read_only", message: `${name} changes data: run the script with forge_write` };
+  return null;
 }
 
 /** The ids of the route's parameters besides the site's. */
-function idsOf(operation: FunctionOperation, input: Record<string, unknown>) {
-  const ids = operation.params.filter((param) => param !== "siteId");
+function idsOf(operation: AgentFunction, input: Record<string, unknown> | null) {
+  const ids = operation.params.filter((param) => param !== "siteId" && input?.[param]);
   if (operation.agents === "read" || ids.length === 0) return undefined;
-  return Object.fromEntries(ids.map((id) => [id, String(input[id])]));
+  return Object.fromEntries(ids.map((id) => [id, String(input?.[id])]));
 }
 
 /** The id in the answer of a function that creates something, such as `{ customer: { id } }`. */
-function createdId(operation: FunctionOperation, answer: unknown): string | undefined {
-  if (operation.status !== 201 || typeof answer !== "object" || answer === null) return undefined;
+function createdId(operation: AgentFunction, answer: unknown): string | undefined {
+  if (operation.status === undefined || typeof answer !== "object" || answer === null)
+    return undefined;
   const [made] = Object.values(answer);
   return typeof made?.id === "string" ? made.id : undefined;
 }
 
 /** Makes one call for the script when the script and the key may, and answers it. */
-async function answerCall(ctx: ScriptContext, access: ScriptAccess, call: ScriptCall) {
+async function answerCall(ctx: FunctionContext, access: ScriptAccess, call: ScriptCall) {
   const refuse = (error: CallError, ids?: Record<string, string>) => ({
     answer: JSON.stringify({ ok: false, error }),
     record: { name: call.name, ...(ids && { ids }), ok: false, error } satisfies CallRecord,
   });
-  const operation = scriptFunctions.get(call.name);
-  if (!operation) return refuse(unknownFunction(call.name));
-  if (operation.agents === "write" && access === "read")
-    return refuse(
-      refusal("read_only", `${call.name} changes data: run the script with forge_write`),
-    );
+  const operation = agentFunctions.get(call.name);
+  const refusal = refusalOf(operation, call.name, access);
+  if (!operation || refusal) return refuse(refusal ?? unknownFunction(call.name));
   let ids: Record<string, string> | undefined;
   try {
-    const input = operation.input.parse(JSON.parse(call.input)) as Record<string, unknown>;
+    const input = JSON.parse(call.input);
     ids = idsOf(operation, input);
-    const value = await operation.run(ctx, input);
+    const value = await callFunction(operation, ctx, input);
     const created = createdId(operation, value);
     return {
       answer: JSON.stringify({ ok: true, value: value ?? null }),
@@ -133,7 +103,7 @@ async function answerCall(ctx: ScriptContext, access: ScriptAccess, call: Script
  * script fails stays, so the outcome lists every call.
  */
 export async function runScript(
-  ctx: ScriptContext,
+  ctx: FunctionContext,
   access: ScriptAccess,
   source: string,
 ): Promise<ScriptOutcome> {
@@ -164,7 +134,7 @@ export async function runScript(
 export function countCalls(calls: CallRecord[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const { name } of calls) {
-    const known = scriptFunctions.has(name) ? name : "unknown";
+    const known = agentFunctions.has(name) ? name : "unknown";
     counts[known] = (counts[known] ?? 0) + 1;
   }
   return counts;
@@ -172,7 +142,7 @@ export function countCalls(calls: CallRecord[]): Record<string, number> {
 
 /** Starts the script and answers its calls until it ends. */
 async function follow(
-  ctx: ScriptContext,
+  ctx: FunctionContext,
   access: ScriptAccess,
   sandbox: SandboxClient,
   source: string,

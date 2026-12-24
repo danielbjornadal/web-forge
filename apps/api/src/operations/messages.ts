@@ -1,6 +1,5 @@
 import { submissionStatuses } from "@forge/db";
 import { z } from "zod";
-import { paging } from "../mcp/inputs";
 import {
   deleteSubmission,
   getSubmission,
@@ -8,8 +7,8 @@ import {
   type SubmissionView,
   updateSubmission,
 } from "../services/forms/inbox";
-import { siteId, submissionId } from "./inputs";
-import { operation } from "./operation";
+import { paging, siteId, submissionId } from "./inputs";
+import { operation, removal } from "./operation";
 
 const messages = "/sites/:siteId/form-submissions" as const;
 
@@ -33,7 +32,7 @@ export const messageOperations = [
       "The messages sent with the site's contact forms, newest first, and how many match in all. data holds what the visitor filled in: name, email, phone, message and consent, each only when given. Needs sites:write.",
     input: z.strictObject({
       siteId,
-      status: z.enum(submissionStatuses).optional().describe("Only messages with this status."),
+      status: z.enum(submissionStatuses).optional(),
       ...paging(200, 50),
     }),
     run: ({ deps, principal }, { siteId: site, ...query }) =>
@@ -63,10 +62,10 @@ export const messageOperations = [
     }),
     example: { submission: { ...message, status: "read" } },
   }),
-  operation({
+  removal({
     name: "deleteMessage",
     route: `DELETE ${messages}/:submissionId`,
-    agents: { tool: "forge_delete_message" },
+    description: "Deletes a contact form message for good. Needs sites:write.",
     input: z.strictObject({ siteId, submissionId }),
     run: ({ deps, principal }, input) =>
       deleteSubmission(deps, principal, input.siteId, input.submissionId),

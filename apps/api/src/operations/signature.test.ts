@@ -1,0 +1,40 @@
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { type AgentFunction, operation } from "./operation";
+import { signature } from "./signature";
+
+it("writes a function as a signature an agent can call it by", () => {
+  const save = operation({
+    name: "saveThing",
+    route: "PUT /things/:slug",
+    agents: "write",
+    description: "Saves a thing.",
+    input: z.strictObject({
+      slug: z.string().describe("from listThings"),
+      status: z.enum(["on", "off"]).nullable().optional(),
+      limit: z.number().int().default(50),
+      labels: z.record(z.string(), z.string()).optional(),
+      parts: z.array(z.strictObject({ id: z.string(), size: z.number().describe("in cm") })),
+    }),
+    run: async () => ({
+      thing: { name: "Bord", tags: ["ny"], size: 3 },
+      log: [
+        { kind: "note", body: "x" },
+        { kind: "sale", price: 5 },
+      ],
+    }),
+    example: {
+      thing: { name: "Bord", tags: ["ny"], size: 3 },
+      log: [
+        { kind: "note", body: "x" },
+        { kind: "sale", price: 5 },
+      ],
+    },
+  });
+  expect(signature(save as AgentFunction)).toBe(
+    `/** write. Saves a thing.
+ * slug: from listThings
+ * parts.size: in cm */
+saveThing({ slug, status?: "on" | "off" | null, limit?: number = 50, labels?: Record<string, string>, parts: { id, size: number }[] }): { thing: { name, tags: string[], size: number }, log: ({ kind: "note", body } | { kind: "sale", price: number })[] }`,
+  );
+});

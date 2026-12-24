@@ -78,10 +78,10 @@ it.each<{ name: string; access: ScriptAccess; call: () => Call; scopes?: Scope[]
     code: "read_only",
   },
   {
-    name: "a function with a tool of its own",
+    name: "a function that needs forge_confirm",
     access: "write",
     call: () => ["deleteMessage", { siteId, submissionId }],
-    code: "own_tool",
+    code: "needs_confirm",
   },
   {
     name: "a function the key lacks the scope for",

@@ -37,6 +37,8 @@ export class ToolFailure extends Error {
     readonly code: string,
     message: string,
     readonly details?: unknown,
+    /** What to do about it, where the code alone does not say. */
+    readonly hint?: string,
   ) {
     super(message);
     this.name = "ToolFailure";
@@ -180,7 +182,9 @@ function firstIssuePerPath(issues: ZodError["issues"]) {
 
 function errorBody(error: unknown, logger: Logger) {
   if (error instanceof AppError || error instanceof ToolFailure) {
-    const hint = hintFor(error.code, error.details as Record<string, unknown> | undefined);
+    const hint =
+      (error instanceof ToolFailure ? error.hint : undefined) ??
+      hintFor(error.code, error.details as Record<string, unknown> | undefined);
     return {
       code: error.code,
       message: error.message,
@@ -244,11 +248,10 @@ export function defineTool<S extends z.ZodObject>(
       try {
         const output = await run(definition.input.parse(raw ?? {}));
         if ("content" in output) {
-          const { data } = output;
-          const content: ContentBlock[] = [
-            ...output.content,
-            { type: "text", text: output.summary },
-          ];
+          const { data, summary } = output;
+          const content: ContentBlock[] = summary
+            ? [...output.content, { type: "text", text: summary }]
+            : output.content;
           if (!data) return { content };
           return {
             structuredContent: data,

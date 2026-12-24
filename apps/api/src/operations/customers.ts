@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { paging } from "../mcp/inputs";
 import {
   addNote,
   type CustomerView,
@@ -7,6 +6,7 @@ import {
   customerInputSchema,
   deleteCustomer,
   deleteNote,
+  exportCustomers,
   getCustomer,
   listCustomerFields,
   listCustomers,
@@ -17,8 +17,8 @@ import {
   updateCustomer,
   updateNote,
 } from "../services/bookings/customers";
-import { customerId, noteId, siteId } from "./inputs";
-import { operation } from "./operation";
+import { customerId, noteId, paging, siteId } from "./inputs";
+import { operation, removal } from "./operation";
 
 const customers = "/sites/:siteId/customers" as const;
 
@@ -26,7 +26,7 @@ const customer: CustomerView = {
   id: "5d0c9a34-6f0b-4b52-8a51-8f6f0f0f9d21",
   name: "Kari Nordmann",
   email: "kari@example.com",
-  phone: null,
+  phone: "+47 900 00 000",
   tags: ["VIP"],
   fields: { Plan: "Pluss" },
   createdAt: "2030-01-02T10:00:00.000Z",
@@ -44,7 +44,7 @@ const note: NoteView = {
 const { q, tag, field, fieldValue } = listCustomersQuerySchema.shape;
 
 /**
- * The customer register of a site. The export, a CSV file, has a route of its own in
+ * The customer register of a site. The route of the export, which answers a file, is in
  * `routes/v1/bookings.ts`.
  */
 export const customerOperations = [
@@ -56,10 +56,10 @@ export const customerOperations = [
       "The site's customers by name, each with how many bookings they have and when the last one starts, and how many customers match in all. email and phone are null when not known. Needs bookings.",
     input: z.strictObject({
       siteId,
-      q: q.describe("Text to find in names, e-mail addresses, phone numbers and field values."),
-      tag: tag.describe("Only customers with this tag."),
-      field: field.describe("Only customers with this field, a key of their fields."),
-      fieldValue: fieldValue.describe("With field: only customers whose field has this value."),
+      q: q.describe("text in names, e-mail addresses, phone numbers and field values"),
+      tag,
+      field: field.describe("a key of fields the customer has"),
+      fieldValue: fieldValue.describe("with field: its value"),
       ...paging(200, 50),
     }),
     run: ({ deps, principal }, { siteId: site, ...query }) =>
@@ -129,7 +129,7 @@ export const customerOperations = [
     agents: "write",
     description:
       "Adds a customer. Another customer with the e-mail address refuses it with conflict (email_taken) and details.customerId. Needs bookings.",
-    input: customerInputSchema.extend({ siteId }),
+    input: z.strictObject({ siteId, ...customerInputSchema.shape }),
     status: 201,
     run: async ({ deps, principal }, { siteId: site, ...input }) => ({
       customer: await createCustomer(deps, principal, site, input),
@@ -142,16 +142,17 @@ export const customerOperations = [
     agents: "write",
     description:
       "Changes the details sent. tags and fields each replace all the customer has, so send the ones to keep too. Needs bookings.",
-    input: customerInputSchema.partial().extend({ siteId, customerId }),
+    input: z.strictObject({ siteId, customerId, ...customerInputSchema.partial().shape }),
     run: async ({ deps, principal }, { siteId: site, customerId: id, ...input }) => ({
       customer: await updateCustomer(deps, principal, site, id, input),
     }),
     example: { customer },
   }),
-  operation({
+  removal({
     name: "deleteCustomer",
     route: `DELETE ${customers}/:customerId`,
-    agents: { tool: "forge_delete_customer" },
+    description:
+      "Deletes a customer for good with their bookings, upcoming ones included, their notes and the contact form messages from their e-mail address. Nobody is e-mailed: cancel upcoming bookings first when the customer should know. Needs bookings, and sites:write when there are messages.",
     input: z.strictObject({ siteId, customerId }),
     run: ({ deps, principal }, input) =>
       deleteCustomer(deps, principal, input.siteId, input.customerId),
@@ -181,12 +182,25 @@ export const customerOperations = [
     }),
     example: { note },
   }),
-  operation({
+  removal({
     name: "deleteCustomerNote",
     route: `DELETE ${customers}/:customerId/notes/:noteId`,
-    agents: { tool: "forge_delete_customer_note" },
+    description:
+      "Deletes a note about a customer. A key deletes its own notes, and with workspace:admin anyone's. Needs bookings.",
     input: z.strictObject({ siteId, customerId, noteId }),
     run: ({ deps, principal }, input) =>
       deleteNote(deps, principal, input.siteId, input.customerId, input.noteId),
+  }),
+  operation({
+    name: "exportCustomers",
+    route: null,
+    agents: "confirm",
+    description:
+      "Every customer of the site as CSV, with contact details, tags, number of bookings and a column per free field. The audit log records it. Only when the whole register is asked for; listCustomers finds some of them. Needs bookings.",
+    input: z.strictObject({ siteId }),
+    run: async ({ deps, principal }, input) => ({
+      csv: await exportCustomers(deps, principal, input.siteId),
+    }),
+    example: { csv: "name,email,phone" },
   }),
 ];

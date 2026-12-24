@@ -446,9 +446,10 @@ An agent places a custom section with the section tools and the type `custom:<sl
 
 At `/mcp?tools=code` an agent works with contact form messages and customers in JavaScript instead of with a tool per function: it finds functions, calls several from one script and gets back only what the script returns. The address has all other tools as usual. It needs the [sandbox](apps/sandbox/README.md); without `SANDBOX_TOKEN` it answers the usual tools.
 
-- **`forge_search`** answers the functions whose name or description holds a word of `query`, or the ones it names, each with `access`, the JSON Schema of its input and an example of its answer. Without a query, or a match, it lists all of them without schemas. It works with any key.
-- **`forge_read`** runs a script that calls functions with the access `read`; any other is refused.
-- **`forge_write`** runs a script that calls every function the search lists.
+- **`forge_search`** shows how to call the functions `query` names: each as a signature with its input, its answer and how it is called, `read`, `write` or `confirm`. Other words answer at most ten functions they match, a line each. Its description lists every function by area. It works with any key.
+- **`forge_read`** runs a script that calls `read` functions; any other is refused.
+- **`forge_write`** runs a script that calls `read` and `write` functions.
+- **`forge_confirm`** runs one `confirm` function, named in `function` with its `input`, and answers `{ result }`. These delete, change what visitors see or who has access, or e-mail customers, so a client can ask a person about each call. Scripts cannot call them.
 
 ```js
 async () => {
@@ -460,9 +461,9 @@ async () => {
 };
 ```
 
-The functions are the ones [defined](#adding-a-function) with `agents: "read"` or `"write"`, with the input and the answers of their `/v1` routes. Deleting messages, customers and notes, and exporting all customers, keep tools of their own, so that a client can ask a person about each.
+The functions are the ones [defined](#adding-a-function) in `apps/api/src/operations/`, with the input and the answers of their `/v1` routes.
 
-**What a script may do.** The script runs in the sandbox, which has no network and never sees the key. It names a function and its input; the API makes the call as the key, with the checks, limits and audit entries of a tool call, one at a time and in order. A call that is refused throws an `Error` with `code`, `message` and `details` in the script. A script runs for at most 30 seconds, 2 of them computing, in 64 MB, makes at most 100 calls and returns at most 64 000 characters of JSON. A workspace runs one script at a time, and the API two; further ones wait.
+**What a script may do.** The script runs in the sandbox, which has no network and never sees the key. It names a function and its input; the API makes the call as the key, with the checks, limits and audit entries of a tool call, one at a time and in order. A call that is refused throws an `Error` with `code`, `message` and `details` in the script, and the answer of the tool adds a `hint` on what to do. A script runs for at most 30 seconds, 2 of them computing, in 64 MB, makes at most 100 calls and returns at most 64 000 characters of JSON. A workspace runs one script at a time, and the API two; further ones wait.
 
 **The answer** is `{ result, calls, refused? }`: what the script returned, how often it called each function, and the calls that were refused. A script that fails is the tool error `script_failed`, with `details.reason` (`runtime_error`, `timeout`, `memory`, `call_limit`, `read_limit`, `result_too_large`, `stuck`, `worker_failed` or `sandbox`) and `details.calls`, every call in order with whether it succeeded and the ids it changed. Changes made before the failure stay. The API logs the functions a script called and how often, never the script or its result.
 
@@ -785,10 +786,12 @@ Within each project the test files run one after another.
 Write the service in `apps/api/src/services/`, which checks the permission and the input, and define the function with `operation()` in the file of its area in `apps/api/src/operations/`. The definition makes the `/v1` route, and says what agents get:
 
 - **`route`** is the method and the path under `/v1`. Its parameters are named as in `input`, together with what a request sends: the query of a `GET`, else the JSON body. An answer is `200`, `201` with `status: 201`, or `204` when `run` answers nothing.
-- **`agents`** is required, so nothing compiles before it is decided. `read` and `write` are for functions that scripts of agents may call, `read` on a `GET` only. `{ tool: "forge_…" }` names the MCP tool of its own that does it, for what a person should be able to approve by itself: deleting, changing members, publishing, and e-mailing customers. `{ none: "…" }` says why agents get nothing.
-- **`description`** and **`example`** are what an agent reads to choose the function and use its answer. They are required with `read` and `write`, and `example` has the type of the answer.
+- **`route: null`** is for a function only agents have.
+- **`agents`** is required, so nothing compiles before it is decided. `read` (a `GET`) and `write` functions are called from [scripts](#scripts-instead-of-tools). `confirm` functions are called one at a time with `forge_confirm`: use it for deleting, changing what visitors see or who has access, and e-mailing customers. A route agents do not call has `{ tool: "forge_…" }`, the MCP tool that does the same, or `{ none: "…" }`, the reason.
+- **`description`** and **`example`** are what an agent reads to choose the function and use its answer. `example` has the type of the answer, and is shown as a signature, so give nullable properties a value and say in the description when they are null. Descriptions of inputs say only what the name does not.
+- **`answer`** makes what agents get from the answer of REST, where they need more or less than it.
 
-List the file's definitions in `apps/api/src/operations/index.ts`. Routes are matched in that order: put `/customers/tags` before `/customers/:customerId`. A route that answers a file or takes an upload is written by hand in `apps/api/src/routes/v1/`.
+List the file's definitions under their area in `apps/api/src/operations/index.ts`. Routes are matched in that order: put `/customers/tags` before `/customers/:customerId`. A route that answers a file or takes an upload is written by hand in `apps/api/src/routes/v1/`.
 
 ### Adding a migration
 

@@ -150,7 +150,7 @@ async function registeredTools(scripts = false): Promise<Set<string>> {
 }
 
 it("has a tool for every route, or a reason for none", async () => {
-  const defined = new Set<string>(operations.map((operation) => operation.route));
+  const defined = new Set<string | null>(operations.map((operation) => operation.route));
   const handwritten = v1Routes(services, testAuth())
     .routes.filter((route) => route.method !== "ALL")
     .map((route) => `${route.method} ${route.path}`)
@@ -170,7 +170,7 @@ it("has a tool for every route, or a reason for none", async () => {
 
 it("puts scripts in the place of the tools they cover and leaves the others", async () => {
   const usual = await registeredTools();
-  const scripts = ["forge_search", "forge_read", "forge_write"];
+  const scripts = ["forge_search", "forge_read", "forge_write", "forge_confirm"];
   expect([...(await registeredTools(true))].toSorted()).toEqual(
     [...usual, ...scripts].filter((tool) => !toolsScriptsReplace.has(tool)).toSorted(),
   );
