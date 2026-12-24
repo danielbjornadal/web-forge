@@ -100,6 +100,7 @@ export const schemaNb: Record<string, string> = {
   "Comment field label": "Navn på kommentarfeltet",
   "Prompt above the comment box": "Veiledning over kommentarfeltet",
   "Message after booking": "Melding etter bestilling",
+  "Message when booking is closed": "Melding når bestillingen er stengt",
   "When set, visitors tick a box with this text before booking.":
     "Når den er fylt ut, krysser besøkende av for denne teksten før de bestiller.",
   "Shown with the booking, usually to the site's privacy page.":
@@ -134,6 +135,7 @@ export const schemaNb: Record<string, string> = {
   "An e-mail address. Leave empty to use the business e-mail.":
     "En e-postadresse. La stå tomt for å bruke firmaets e-post.",
   "Leave empty for a standard thank-you.": "La stå tomt for en vanlig takk.",
+  "Leave empty for a standard text.": "La stå tomt for en standardtekst.",
 
   // Section type descriptions
   "Site header shown on every page: logo or site name, main navigation and an optional call-to-action button.":
@@ -156,8 +158,8 @@ export const schemaNb: Record<string, string> = {
     "Punkter i kategorier, som en meny, behandlinger eller timepriser, med eller uten pris.",
   "Opening hours by weekday plus upcoming exceptions; uses the site's business hours unless rows are given.":
     "Åpningstider per ukedag og kommende avvik, hentet fra firmaopplysningene.",
-  "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. Until booking is switched on there, the section says that online booking is not open.":
-    "Besøkende kan bestille eller be om en time eller et ankomstvindu for et besøk. De får en e-post med en lenke for å se eller avbestille besøket. Sett opp tjenester, ansatte og tider under Oppsett av bestilling i Studio. Før du slår på bestilling der, står det i seksjonen at nettbestillingen ikke er åpen.",
+  "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. While booking is off there or no service can be booked, the section shows its message for closed booking, or a standard text.":
+    "Besøkende kan bestille eller be om en time eller et ankomstvindu for et besøk. De får en e-post med en lenke for å se eller avbestille besøket. Sett opp tjenester, ansatte og tider under Oppsett av bestilling i Studio. Når bestilling er slått av der, eller ingen tjeneste kan bestilles, viser seksjonen meldingen for stengt bestilling, eller en standardtekst.",
   "How to reach the business: address, phone and e-mail, falling back to the site's business details, and a contact form whose messages are kept in the site's inbox and, once the site is live, also e-mailed to the business.":
     "Hvordan man når firmaet: adresse, telefon og e-post, og et kontaktskjema som lagrer meldingene i nettstedets innboks og, når nettstedet er live, også sender dem til firmaet på e-post.",
   "An embedded map pointing to an address, by default the site's business address.":

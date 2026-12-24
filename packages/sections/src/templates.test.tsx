@@ -11,6 +11,7 @@ import {
 } from "@forge/schema";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { nb } from "./messages/nb";
 import { SitePage } from "./page";
 import { templates } from "./templates";
 
@@ -313,4 +314,26 @@ it.each<[string, Record<string, unknown>, string]>([
   );
   const shown = /<dd[^>]*>(.*?)<\/dd>/.exec(html)?.[1];
   expect(shown).toBe(expected);
+});
+
+it.each<[string, string | undefined, string]>([
+  ["its own message", "Stengt for i år.\nGod jul!", "Stengt for i år.\nGod jul!"],
+  ["the standard text without a message", undefined, nb.booking.closed],
+  ["the standard text for a blank message", "  ", nb.booking.closed],
+])("gives the booking script %s for closed booking", (_name, closedMessage, expected) => {
+  const document = documentWith([sectionOf("b", "booking")], "minimal");
+  const page = document.pages[0];
+  const template = templates.classic;
+  if (!page?.sections[0] || !template) throw new Error("No section or template");
+  page.sections[0].props = { ...page.sections[0].props, closedMessage };
+  const booking = { action: (id: string) => `/_forge/booking/${id}` };
+  const html = renderToStaticMarkup(
+    <RenderContext value={{ ...context(document, "published"), booking }}>
+      <SitePage template={template} document={document} page={page} />
+    </RenderContext>,
+  );
+  const texts = /data-texts="([^"]*)"/.exec(html)?.[1]?.replaceAll("&quot;", '"') ?? "{}";
+  expect(JSON.parse(texts).closed).toBe(expected);
+  // Whether booking is open is unknown until the site answers.
+  expect(/<noscript>(.*?)<\/noscript>/s.exec(html)?.[1]).toContain(nb.booking.closed);
 });

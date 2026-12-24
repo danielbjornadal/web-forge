@@ -421,7 +421,7 @@ export const sectionTypes = {
   booking: defineSectionType({
     label: "Booking",
     description:
-      "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. Until booking is switched on there, the section says that online booking is not open.",
+      "Lets visitors book or request an appointment or an arrival window for a visit. They get an e-mail with a link to see or cancel the booking. Set up services, employees and hours in the Studio's booking setup. While booking is off there or no service can be booked, the section shows its message for closed booking, or a standard text.",
     variants: [
       { id: "split", label: "Split", description: "The introduction beside the booking." },
       { id: "centered", label: "Centered", description: "Everything centred in one column." },
@@ -449,6 +449,12 @@ export const sectionTypes = {
         multiline: true,
         maxLength: 300,
         help: "Leave empty for a standard thank-you.",
+      }),
+      closedMessage: f.text({
+        label: "Message when booking is closed",
+        multiline: true,
+        maxLength: 300,
+        help: "Leave empty for a standard text.",
       }),
     },
   }),

@@ -79,7 +79,8 @@ function Field({
  * The booking. The page holds a form for the visitor's details; the booking script asks
  * the site for the services and free times, builds the choices around the form and sends
  * it. In a preview it shows the draft's offer and the whole form, and sends nothing. Its
- * texts travel in `data-texts`.
+ * texts travel in `data-texts`: the script puts the section's own message for closed booking
+ * in place of the standard text once the site has answered that nothing can be booked.
  */
 function Booking({ sectionId, props }: { sectionId: string; props: SectionProps["booking"] }) {
   const context = useRenderContext();
@@ -88,7 +89,9 @@ function Booking({ sectionId, props }: { sectionId: string; props: SectionProps[
   const preview = context.mode === "preview";
   const closed = (
     <div className="space-y-4">
-      <p>{messages.closed}</p>
+      <p data-booking-closed-text className="whitespace-pre-line">
+        {messages.closed}
+      </p>
       {(business?.phone || business?.email) && (
         <ContactDetails address={[]} phone={business.phone} email={business.email} />
       )}
@@ -105,6 +108,7 @@ function Booking({ sectionId, props }: { sectionId: string; props: SectionProps[
   const turnstileSiteKey = preview ? undefined : context.form?.turnstileSiteKey;
   const texts = {
     ...messages,
+    closed: props.closedMessage?.trim() || messages.closed,
     confirmed: props.successMessage || messages.confirmed,
     requested: props.successMessage
       ? `${messages.statusRequested}. ${props.successMessage}`

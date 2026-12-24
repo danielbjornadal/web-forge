@@ -120,7 +120,10 @@ function setUp(root: HTMLElement) {
     closed.hidden = true;
     app.hidden = false;
   };
-  const showClosed = () => {
+  /** The section's own message shows only when the site answered that nothing can be booked. */
+  const showClosed = (answered: boolean) => {
+    const text = closed.querySelector<HTMLElement>("[data-booking-closed-text]");
+    if (answered && text) text.textContent = texts.closed;
     loading.hidden = true;
     closed.hidden = false;
   };
@@ -448,7 +451,7 @@ function setUp(root: HTMLElement) {
     const answer = response?.ok ? ((await response.json()) as Info) : null;
     if (!answer?.open || answer.services.length === 0) {
       if (previousId) say(texts.failed);
-      else showClosed();
+      else showClosed(answer !== null);
       return;
     }
     info = answer;
