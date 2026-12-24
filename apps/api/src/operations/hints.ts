@@ -1,7 +1,7 @@
 /** What an agent should do about each refusal of a function, by its code. */
 const hints: Partial<Record<string, string>> = {
   invalid_props:
-    "Fix the props at each issue path in details. getSectionTypes gives the props of a section type and an example.",
+    "Fix the props at each issue path in details. forge_get_section_type gives the props of a section type and an example.",
   invalid_document:
     "validateSite lists the issues by page and section. Fix them, then publish again.",
   revision_conflict:
@@ -17,7 +17,7 @@ const hints: Partial<Record<string, string>> = {
   sandbox_busy: "Wait details.retryAfterSeconds seconds and try again.",
   sandbox_unavailable: "Try again in a minute.",
   not_found:
-    "Check the ids. The tools forge_list_sites and forge_get_site list your sites and their pages, and the list functions the rest.",
+    "Check the ids. listSites lists your sites, getSite a site's pages, and the list functions the rest.",
   conflict: "Pick another slug or path, or change the existing one.",
   media_in_use:
     "details.usages lists where the media is used. Remove or replace those references first; a published snapshot keeps using it until the next publish.",

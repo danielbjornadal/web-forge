@@ -1,13 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../../env";
-import { getAttention, mailWorks } from "../../services/attention/attention";
+import { mailWorks } from "../../services/attention/attention";
 import type { ServiceDeps } from "../../services/deps";
-
-export function attentionRoutes(deps: ServiceDeps) {
-  return new Hono<AppEnv>().get("/attention", async (c) =>
-    c.json(await getAttention(deps, c.get("principal"))),
-  );
-}
 
 /**
  * `/status`, for an uptime monitor outside the cluster: `503` when the database does not answer

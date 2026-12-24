@@ -24,6 +24,34 @@ import { annotations, defineTool, type ToolContext, ToolFailure } from "../tool"
 
 /** The tools whose functions agents call by name instead. */
 export const toolsScriptsReplace: ReadonlySet<string> = new Set([
+  "forge_list_sites",
+  "forge_create_site",
+  "forge_get_site",
+  "forge_update_site_settings",
+  "forge_set_site_live",
+  "forge_archive_site",
+  "forge_restore_site",
+  "forge_delete_site",
+  "forge_list_attention",
+  "forge_validate_site",
+  "forge_create_preview_link",
+  "forge_publish_site",
+  "forge_list_snapshots",
+  "forge_get_snapshot",
+  "forge_rollback_site",
+  "forge_list_domains",
+  "forge_add_domain",
+  "forge_check_domain",
+  "forge_set_primary_domain",
+  "forge_remove_domain",
+  "forge_list_members",
+  "forge_invite_member",
+  "forge_update_member_roles",
+  "forge_remove_member",
+  "forge_revoke_invite",
+  "forge_create_claim_link",
+  "forge_list_claim_links",
+  "forge_revoke_claim_links",
   "forge_list_messages",
   "forge_get_message",
   "forge_update_message",
@@ -39,7 +67,7 @@ export const toolsScriptsReplace: ReadonlySet<string> = new Set([
 ]);
 
 export const scriptInstructions =
-  "Contact form messages and customers are functions without a tool of their own: forge_search shows how to call them, a script in forge_read or forge_write calls them, and forge_confirm runs one that deletes or exports.";
+  "What forge_search lists are functions without a tool of their own: it shows how to call them, a script in forge_read or forge_write calls them, and forge_confirm runs one that needs confirmation. Where a text names a tool you do not have, such as forge_get_site, use its function, getSite.";
 
 const names = (access?: AgentAccess) =>
   Object.entries(areas)

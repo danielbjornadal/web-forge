@@ -45,6 +45,10 @@ function inputType(schema: JsonSchema): string {
     return Object.keys(additionalProperties).length === 0
       ? "object"
       : `Record<string, ${inputType(additionalProperties)}>`;
+  const types = Object.values(properties).map(inputType);
+  // Weekdays, for example: the same long type is written once.
+  if (types.length > 1 && (types[0]?.length ?? 0) > 12 && new Set(types).size === 1)
+    return `Record<${Object.keys(properties).map(literal).join(" | ")}, ${types[0]}>`;
   return braces(
     Object.entries(properties).map(([name, value]) =>
       property(name, inputType(value), !required.includes(name), value.default),
@@ -69,10 +73,14 @@ function exampleType(value: unknown): string {
 /** What the inputs mean, by path: `settings.theme: …`. */
 function notes(schema: JsonSchema, path = ""): string[] {
   const inner = schema.items ?? schema;
-  return Object.entries(inner.properties ?? {}).flatMap(([name, value]) => {
-    const at = path ? `${path}.${name}` : name;
-    return [...(value.description ? [`${at}: ${value.description}`] : []), ...notes(value, at)];
-  });
+  const options = [inner, ...(inner.anyOf ?? [])];
+  return options.flatMap(({ properties = {} }) =>
+    Object.entries(properties).flatMap(([name, value]) => {
+      const at = path ? `${path}.${name}` : name;
+      const text = [value, ...(value.anyOf ?? [])].find(({ description }) => description);
+      return [...(text ? [`${at}: ${text.description}`] : []), ...notes(value, at)];
+    }),
+  );
 }
 
 export function signature({ name, agents, description, input, example }: AgentFunction): string {

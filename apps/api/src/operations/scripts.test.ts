@@ -1,4 +1,4 @@
-import { createDb, customers, eq, formSubmissions } from "@forge/db";
+import { createDb, customers, eq, formSubmissions, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -105,6 +105,19 @@ it.each<{ name: string; access: ScriptAccess; call: () => Call; scopes?: Scope[]
     .from(formSubmissions)
     .where(eq(formSubmissions.id, submissionId));
   expect(message?.status).toBe("new");
+});
+
+it("reports a site as created to a key that may not read it", async () => {
+  const header = { props: { navigation: [] } };
+  const { outcome, answers } = await run({
+    access: "write",
+    calls: [["createSite", { name: "Bakeri", home: { title: "Bakeri" }, settings: { header } }]],
+    scopes: ["sites:write"],
+  });
+  const [site] = await db.select().from(sites).where(eq(sites.name, "Bakeri"));
+  expect(site?.settings).toMatchObject({ header: { type: "header" } });
+  expect(outcome.calls).toEqual([{ name: "createSite", created: site?.id, ok: true }]);
+  expect(answers).toMatchObject([{ ok: true }]);
 });
 
 it("ends a script at its 101st call", async () => {

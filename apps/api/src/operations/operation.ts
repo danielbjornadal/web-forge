@@ -43,7 +43,7 @@ type ForAgents<S extends z.ZodObject, A, B> = {
     }
   | {
       /** What agents get in place of the answer of REST. */
-      answer(value: A, ctx: OperationContext): B | Promise<B>;
+      answer(value: A, ctx: OperationContext, input: z.output<S>): B | Promise<B>;
       example: NoInfer<B>;
     }
 );

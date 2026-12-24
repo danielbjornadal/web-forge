@@ -18,15 +18,31 @@ export const agentFunctions = new Map(
   operations.filter(isFunction).map((operation) => [operation.name, operation]),
 );
 
-/** Runs a function for an agent, with its input checked. */
+/**
+ * Runs a function for an agent, with its input checked. A change that was made is never
+ * answered as refused: when what `answer` adds cannot be read, such as with a key that may
+ * only write, the agent gets the answer `/v1` gives.
+ */
 export async function callFunction(
   operation: AgentFunction,
-  ctx: OperationContext,
+  ctx: FunctionContext,
   input: unknown,
 ): Promise<unknown> {
   const parsed = operation.input.parse(input);
-  const value = await operation.run(ctx, operation.prepare?.(parsed) ?? parsed);
-  return operation.answer ? operation.answer(value, ctx) : value;
+  const taken = operation.prepare?.(parsed) ?? parsed;
+  const value = await operation.run(ctx, taken);
+  if (!operation.answer) return value;
+  try {
+    return await operation.answer(value, ctx, taken);
+  } catch (error) {
+    if (operation.agents === "read") throw error;
+    if (!(error instanceof AppError))
+      ctx.logger.error(
+        { err: error, function: operation.name },
+        "An answer could not be completed",
+      );
+    return value;
+  }
 }
 
 export const unknownFunction = (name: string): CallError => ({

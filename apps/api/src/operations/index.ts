@@ -1,9 +1,17 @@
 import { customerOperations } from "./customers";
+import { domainOperations } from "./domains";
+import { memberOperations } from "./members";
 import { messageOperations } from "./messages";
 import type { Operation } from "./operation";
+import { publishingOperations } from "./publishing";
+import { siteOperations } from "./sites";
 
 /** The defined functions by area, as agents see them listed. */
 export const areas: Readonly<Record<string, readonly Operation[]>> = {
+  Sites: siteOperations,
+  Publishing: publishingOperations,
+  Domains: domainOperations,
+  "Members and claim links": memberOperations,
   "Contact form messages": messageOperations,
   Customers: customerOperations,
 };

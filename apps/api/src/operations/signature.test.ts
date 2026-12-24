@@ -14,6 +14,13 @@ it("writes a function as a signature an agent can call it by", () => {
       status: z.enum(["on", "off"]).nullable().optional(),
       limit: z.number().int().default(50),
       labels: z.record(z.string(), z.string()).optional(),
+      hours: z
+        .strictObject({
+          monday: z.array(z.strictObject({ opens: z.string(), closes: z.string() })),
+          sunday: z.array(z.strictObject({ opens: z.string(), closes: z.string() })),
+        })
+        .describe("Norwegian time")
+        .nullable(),
       parts: z.array(z.strictObject({ id: z.string(), size: z.number().describe("in cm") })),
     }),
     run: async () => ({
@@ -34,7 +41,8 @@ it("writes a function as a signature an agent can call it by", () => {
   expect(signature(save as AgentFunction)).toBe(
     `/** write. Saves a thing.
  * slug: from listThings
+ * hours: Norwegian time
  * parts.size: in cm */
-saveThing({ slug, status?: "on" | "off" | null, limit?: number = 50, labels?: Record<string, string>, parts: { id, size: number }[] }): { thing: { name, tags: string[], size: number }, log: ({ kind: "note", body } | { kind: "sale", price: number })[] }`,
+saveThing({ slug, status?: "on" | "off" | null, limit?: number = 50, labels?: Record<string, string>, hours: Record<"monday" | "sunday", { opens, closes }[]> | null, parts: { id, size: number }[] }): { thing: { name, tags: string[], size: number }, log: ({ kind: "note", body } | { kind: "sale", price: number })[] }`,
   );
 });
