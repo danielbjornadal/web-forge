@@ -17,7 +17,7 @@ const hints: Partial<Record<string, string>> = {
   sandbox_busy: "Wait details.retryAfterSeconds seconds and try again.",
   sandbox_unavailable: "Try again in a minute.",
   not_found:
-    "Check the ids. listSites lists your sites, getSite a site's pages, and the list functions the rest.",
+    "Check the ids. The tools forge_list_sites and forge_get_site list your sites and their pages, and the list functions the rest.",
   conflict: "Pick another slug or path, or change the existing one.",
   media_in_use:
     "details.usages lists where the media is used. Remove or replace those references first; a published snapshot keeps using it until the next publish.",

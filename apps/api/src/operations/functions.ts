@@ -45,6 +45,7 @@ export function callError(error: unknown, name: string, logger: Logger): CallErr
     return {
       code: "validation_failed",
       message: `The input of ${name} is invalid: ${problems(error)}`,
+      hint: `Fix the input and call it again; forge_search shows what ${name} takes.`,
     };
   if (!(error instanceof AppError)) {
     logger.error({ err: error, function: name }, "A function failed for an agent");
