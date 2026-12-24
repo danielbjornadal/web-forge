@@ -82,6 +82,7 @@ const liveDocument: SiteDocument = {
               },
             },
             { id: "board", type: "custom:board", props: {} },
+            { id: "reviews", type: "reviews", props: {} },
           ],
         }
       : page,
@@ -218,6 +219,10 @@ const app = createApp({
               bookings: { value: { available_today: 47 }, fetchedAt: "2026-11-26T11:59:00.000Z" },
             },
             rendered: { board: '<section id="board">Live board</section>' },
+            reviews: {
+              moderated: true,
+              items: [{ rating: 5, comment: "Veldig fornøyd", month: "2026-11" }],
+            },
           }
         : null,
   },
@@ -264,6 +269,7 @@ const app = createApp({
         const body = init.method === "POST" ? init.body : undefined;
         bookingCalls.push({ siteId, path, body });
         const startsAt = (body as { fields?: { startsAt?: string } } | undefined)?.fields?.startsAt;
+        if (path.startsWith("bookings/")) return { status: 200, body: { feedback: "given" } };
         if (startsAt === "taken") return { status: 409, body: { error: { code: "slot_taken" } } };
         return init.method === "POST"
           ? { status: 201, body: { status: "confirmed", serviceName: "Klipp" } }
@@ -780,8 +786,9 @@ it("answers a path of many slashes before a letter without stalling", async () =
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
-it("serves a published page with its live data and custom sections", async () => {
+it("serves a published page with its live data, custom sections and reviews", async () => {
   const body = await (await request("timebok.no", "/")).text();
+  expect(body).toContain("Veldig fornøyd");
   expect(body).toContain('<section id="board">Live board</section>');
   expect(body).toMatch(/<dd[^>]*>47<\/dd>/);
   expect(body).not.toMatch(/<dd[^>]*>46<\/dd>/);
@@ -840,6 +847,19 @@ it.each<{
     status: 409,
     forwarded: true,
     check: async (r) => expect(await r.json()).toMatchObject({ ok: false, code: "slot_taken" }),
+  },
+  {
+    name: "feedback on a booking, forwarding what the API takes",
+    path: "/_forge/booking/home-booking/feedback",
+    body: () => form({ token: "t", rating: "4", comment: "Fint", publish: "yes", siteId: "other" }),
+    status: 200,
+    forwarded: true,
+    check: () =>
+      expect(bookingCalls.at(-1)).toEqual({
+        siteId: "claimed",
+        path: "bookings/feedback",
+        body: { token: "t", rating: 4, comment: "Fint", displayName: "", publish: true },
+      }),
   },
   {
     name: "a booking on the preview host with 403",

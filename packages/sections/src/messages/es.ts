@@ -79,8 +79,28 @@ export const es: Messages = {
     statusConfirmed: "Confirmada",
     statusRequested: "Pendiente de confirmación",
     statusCancelled: "Cancelada",
+    statusCompleted: "Realizada",
+    statusDeclined: "Rechazada",
+    statusMissed: "Sin asistir",
+    feedbackTitle: "¿Qué tal fue?",
+    feedbackRating: "Valoración",
+    feedbackPublish: "Mi comentario se puede mostrar en el sitio",
+    feedbackName: "Nombre que se muestra con él",
+    feedbackSubmit: "Enviar opinión",
+    feedbackSent: "¡Gracias por tu opinión!",
+    feedbackFailed: "La opinión no se ha enviado. Inténtalo de nuevo en un momento.",
+    feedbackStop: "No volver a preguntarme",
+    feedbackStopped: "No volveremos a pedirte tu opinión.",
     minutes: "min",
     with: "con",
+  },
+  reviews: {
+    anonymous: "Cliente",
+    moderated:
+      "Opiniones escritas por clientes después de una reserva con nosotros. Las aprobamos antes de mostrarlas.",
+    unmoderated:
+      "Opiniones escritas por clientes después de una reserva con nosotros, mostradas sin nuestra aprobación.",
+    empty: "Aquí aparecen las opiniones de los clientes cuando hay alguna publicada.",
   },
   previewIssue: "Esta sección no aparece en el sitio hasta que se corrijan los errores.",
   previewIssues: (count) =>

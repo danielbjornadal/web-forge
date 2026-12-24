@@ -1,9 +1,16 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { type Issue, pagePathSchema, type SiteDocument } from "@forge/schema";
+import {
+  type Issue,
+  pagePathSchema,
+  type Reviews,
+  reviewsShown,
+  type SiteDocument,
+} from "@forge/schema";
 import { z } from "zod";
 import { authorizeSite } from "../auth/authorize";
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
+import { publishedReviews } from "./bookings/feedback";
 import { isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
 import { readDraft } from "./draft";
@@ -86,15 +93,16 @@ export async function createPreviewLink(
 }
 
 /**
- * The draft document a preview token shows, with its issues and its custom sections
- * rendered in preview mode. A custom section that cannot be rendered is an issue. The data
- * sources stay out, and an issue about one says only that it has no value: whoever holds the
- * link sees their values on the pages, not their addresses.
+ * The draft document a preview token shows, with its issues, the published comments its
+ * reviews sections show and its custom sections rendered in preview mode. A custom section
+ * that cannot be rendered is an issue. The data sources stay out, and an issue about one says
+ * only that it has no value: whoever holds the link sees their values on the pages, not their
+ * addresses.
  */
 export async function getPreviewDocument(
   deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "customSections" | "data">,
   token: string,
-): Promise<{ siteId: string; document: SiteDocument; issues: Issue[] }> {
+): Promise<{ siteId: string; document: SiteDocument; issues: Issue[]; reviews?: Reviews }> {
   const { siteId } = verifyPreviewToken(deps.preview.signingSecret, token, deps.clock.now());
   const draft = await readDraft(deps, siteId, "preview");
   const { dataSources: _, ...document } = draft.document;
@@ -103,5 +111,7 @@ export async function getPreviewDocument(
       ? { ...issue, message: "A data source has no value" }
       : issue,
   );
-  return { siteId, document, issues };
+  const shown = reviewsShown(draft.document);
+  const reviews = shown > 0 && { reviews: await publishedReviews(deps.db, siteId, shown) };
+  return { siteId, document, issues, ...reviews };
 }

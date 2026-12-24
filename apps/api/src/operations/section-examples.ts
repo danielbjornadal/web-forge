@@ -86,6 +86,7 @@ export const sectionExamples: { [K in SectionType]: SectionInput[K] } = {
       },
     ],
   },
+  reviews: { heading: "Kundene om oss", count: 6 },
   team: {
     heading: "Frisørene",
     members: [

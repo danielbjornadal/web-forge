@@ -1,9 +1,12 @@
 import {
   and,
   type Booking,
+  type BookingFeedback,
   bookingBlocks,
+  bookingFeedback,
   bookingSettings,
   bookings,
+  type Customer,
   eq,
   gt,
   inArray,
@@ -16,7 +19,7 @@ import {
 } from "@forge/db";
 import type { OpeningHours } from "@forge/schema";
 import type { DbOrTx } from "../db";
-import type { MailProblem } from "../mail/queue";
+import { bookingMailProblems, type MailProblem } from "../mail/queue";
 import type { BusyTime } from "./slots";
 
 /** How a site takes bookings; a site that never set them up has these. */
@@ -27,6 +30,10 @@ export type BookingSettingsView = {
   horizonDays: number;
   cancelNoticeHours: number;
   reminderHours: number;
+  /** Customers are asked for feedback after their booking. */
+  feedbackEnabled: boolean;
+  feedbackDelayHours: number;
+  feedbackAutoPublish: boolean;
   notifyEmail: string | null;
   hours: OpeningHours | null;
 };
@@ -38,9 +45,18 @@ export const defaultBookingSettings: BookingSettingsView = {
   horizonDays: 60,
   cancelNoticeHours: 24,
   reminderHours: 24,
+  feedbackEnabled: false,
+  feedbackDelayHours: 24,
+  feedbackAutoPublish: false,
   notifyEmail: null,
   hours: null,
 };
+
+/** A week, so a request never comes long after the visit it is about. */
+export const MAX_FEEDBACK_DELAY_HOURS = 168;
+
+/** Whether a snapshot has a page with a booking section, where links to a booking lead. */
+export const snapshotHasBooking = sql<boolean>`jsonb_path_exists(${snapshots.document}, '$.pages[*].sections[*] ? (@.type == "booking")')`;
 
 export async function readBookingSettings(
   db: DbOrTx,
@@ -59,6 +75,9 @@ export async function readBookingSettings(
     horizonDays: row.horizonDays,
     cancelNoticeHours: row.cancelNoticeHours,
     reminderHours: row.reminderHours,
+    feedbackEnabled: row.feedbackSince !== null,
+    feedbackDelayHours: row.feedbackDelayHours,
+    feedbackAutoPublish: row.feedbackAutoPublish,
     notifyEmail: row.notifyEmail,
     hours: row.hours,
   };
@@ -174,25 +193,54 @@ export type BookingView = {
   address: string | null;
   service: { id: string | null; name: string };
   employee: { id: string | null; name: string };
-  customer: { id: string; name: string; email: string | null; phone: string | null };
+  customer: {
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    /** The customer has asked not to be asked for feedback. */
+    feedbackOptOut: boolean;
+  };
   comment: string | null;
   /** The name and phone the visitor gave, where the customer's record has others. */
   given: { name: string | null; phone: string | null };
   /** The consent text the visitor accepted. */
   consent: string | null;
   reminderSentAt: string | null;
+  /** Whether the customer is asked for feedback afterwards, on a site that asks. */
+  askFeedback: boolean;
+  feedbackSentAt: string | null;
+  /** What the customer answered. */
+  feedback: Pick<BookingFeedback, "id" | "rating" | "comment" | "status"> | null;
   /** The e-mails about the booking that have failed and not gone out. */
   mailProblems: MailProblem[];
   createdAt: string;
   updatedAt: string;
 };
 
-export function bookingView(
-  row: Booking,
-  customer: { id: string; name: string; email: string | null; phone: string | null },
-  mailProblems: MailProblem[] = [],
-): BookingView {
-  return {
+/**
+ * Bookings with their customers as staff see them, in the same order, with the feedback on
+ * them and the e-mails about them that failed.
+ */
+export async function bookingViews(
+  db: DbOrTx,
+  rows: { booking: Booking; customer: Customer }[],
+): Promise<BookingView[]> {
+  const ids = rows.map(({ booking }) => booking.id);
+  if (ids.length === 0) return [];
+  const problems = await bookingMailProblems(db, ids);
+  const given = await db
+    .select({
+      bookingId: bookingFeedback.bookingId,
+      id: bookingFeedback.id,
+      rating: bookingFeedback.rating,
+      comment: bookingFeedback.comment,
+      status: bookingFeedback.status,
+    })
+    .from(bookingFeedback)
+    .where(inArray(bookingFeedback.bookingId, ids));
+  const feedback = new Map(given.map(({ bookingId, ...rest }) => [bookingId, rest]));
+  return rows.map(({ booking: row, customer }) => ({
     id: row.id,
     status: row.status,
     source: row.source,
@@ -203,13 +251,33 @@ export function bookingView(
     address: row.address,
     service: { id: row.serviceId, name: row.serviceName },
     employee: { id: row.employeeId, name: row.employeeName },
-    customer,
+    customer: {
+      id: customer.id,
+      name: customer.name,
+      email: customer.email,
+      phone: customer.phone,
+      feedbackOptOut: customer.feedbackOptOut,
+    },
     comment: row.comment,
     given: { name: row.givenName, phone: row.givenPhone },
     consent: row.consent,
     reminderSentAt: row.reminderSentAt?.toISOString() ?? null,
-    mailProblems,
+    askFeedback: row.askFeedback,
+    feedbackSentAt: row.feedbackSentAt?.toISOString() ?? null,
+    feedback: feedback.get(row.id) ?? null,
+    mailProblems: problems.get(row.id) ?? [],
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-  };
+  }));
+}
+
+/** One booking as staff see it. */
+export async function bookingView(
+  db: DbOrTx,
+  booking: Booking,
+  customer: Customer,
+): Promise<BookingView> {
+  const [view] = await bookingViews(db, [{ booking, customer }]);
+  if (!view) throw new Error("No view of the booking");
+  return view;
 }

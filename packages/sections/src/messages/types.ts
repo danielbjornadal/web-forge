@@ -82,8 +82,35 @@ export type Messages = {
     statusConfirmed: string;
     statusRequested: string;
     statusCancelled: string;
+    /** Of a booking that took place. */
+    statusCompleted: string;
+    statusDeclined: string;
+    /** Of a booking whose customer did not come. */
+    statusMissed: string;
+    feedbackTitle: string;
+    feedbackRating: string;
+    /** The box that lets the website show the comment. */
+    feedbackPublish: string;
+    /** The name the website shows with the comment. */
+    feedbackName: string;
+    feedbackSubmit: string;
+    feedbackSent: string;
+    feedbackFailed: string;
+    /** The button of a customer who does not want to be asked for feedback. */
+    feedbackStop: string;
+    feedbackStopped: string;
     minutes: string;
     with: string;
+  };
+  reviews: {
+    /** In place of the name of a customer who gave none. */
+    anonymous: string;
+    /** Where the reviews come from, on a site that approves them before they are shown. */
+    moderated: string;
+    /** Where the reviews come from, on a site that shows them at once. */
+    unmoderated: string;
+    /** Shown in a preview of a site without published reviews. */
+    empty: string;
   };
   previewIssue: string;
   previewIssues: (count: number) => string;

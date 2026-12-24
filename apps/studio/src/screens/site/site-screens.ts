@@ -23,6 +23,7 @@ export const siteScreens: readonly SiteScreenEntry[] = [
   { path: "publish", action: "publish", group: "website", label: (t) => t.nav.publish },
   { path: "bookings", action: "bookings", group: "daily", label: (t) => t.nav.bookings },
   { path: "customers", action: "bookings", group: "daily", label: (t) => t.nav.customers },
+  { path: "feedback", action: "bookings", group: "daily", label: (t) => t.nav.feedback },
   { path: "inbox", action: "inbox", group: "daily", label: (t) => t.nav.inbox },
   { path: "settings", action: "write", group: "setup", label: (t) => t.nav.settings },
   {

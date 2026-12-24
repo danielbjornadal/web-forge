@@ -162,6 +162,14 @@ const bookingData = {
   },
 };
 
+const reviews: RenderContextValue["reviews"] = {
+  moderated: true,
+  items: [
+    { rating: 5, comment: "Første linje\nAndre linje", author: "Kari N.", month: "2026-11" },
+    { rating: 3, comment: "Helt greit", month: "2026-10" },
+  ],
+};
+
 function context(document: SiteDocument, mode: RenderContextValue["mode"]): RenderContextValue {
   return {
     locale: document.site.locale,
@@ -205,7 +213,9 @@ it.each(cases)("%s renders %s (%s) with %s props", (templateId, type, variant, m
   for (const renderMode of ["published", "preview"] as const)
     expect(() =>
       renderToStaticMarkup(
-        <RenderContext value={context(document, renderMode)}>
+        <RenderContext
+          value={{ ...context(document, renderMode), ...(mode === "rich" && { reviews }) }}
+        >
           <SitePage template={template} document={document} page={page} />
         </RenderContext>,
       ),
@@ -245,6 +255,14 @@ it.each<[string, Section[], string, string?]>([
   [
     "a text section without a heading first",
     [sectionOf("a", "text"), sectionOf("b", "services", { heading: "Tjenester" })],
+    "Tjenester",
+  ],
+  [
+    "a reviews section without reviews first",
+    [
+      sectionOf("a", "reviews", { heading: "Omtaler" }),
+      sectionOf("b", "services", { heading: "Tjenester" }),
+    ],
     "Tjenester",
   ],
   [

@@ -34,6 +34,7 @@ import {
   listCustomers,
   listCustomerTags,
 } from "./customers";
+import { listFeedback } from "./feedback";
 import { forgetVisitorAddresses, purgeCustomers, queueBookingReminders } from "./jobs";
 import {
   createEmployee,
@@ -120,6 +121,8 @@ it.each([
   },
   { who: "an editor", principal: () => people.editor, call: "tags", expected: "forbidden" },
   { who: "an editor", principal: () => people.editor, call: "fields", expected: "forbidden" },
+  { who: "staff", principal: () => people.staff, call: "feedback", expected: "allowed" },
+  { who: "an editor", principal: () => people.editor, call: "feedback", expected: "forbidden" },
   { who: "an editor", principal: () => people.editor, call: "setup", expected: "allowed" },
   { who: "staff", principal: () => people.staff, call: "setup", expected: "forbidden" },
   {
@@ -134,6 +137,7 @@ it.each([
     customers: () => listCustomers(deps, principal(), ids.site, {}),
     tags: () => listCustomerTags(deps, principal(), ids.site),
     fields: () => listCustomerFields(deps, principal(), ids.site),
+    feedback: () => listFeedback(deps, principal(), ids.site, {}),
     setup: () => updateBookingSettings(deps, principal(), ids.site, { reminderHours: 24 }),
   };
   expect(await outcomeOf(calls[call as keyof typeof calls]())).toBe(expected);

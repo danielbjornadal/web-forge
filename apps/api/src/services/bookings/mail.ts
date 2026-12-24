@@ -10,7 +10,8 @@ export type CustomerMailKind =
   | "declined"
   | "cancelled"
   | "moved"
-  | "reminder";
+  | "reminder"
+  | "feedback";
 
 /** What an employee or the business is told about a booking. */
 export type StaffMailKind = "new" | "cancelled" | "moved";
@@ -26,7 +27,7 @@ export type BookingMailFacts = {
   customerName: string;
   /** How the customer reaches the business: its phone and e-mail, when the site has them. */
   business: { phone?: string; email?: string };
-  /** Where the customer sees and cancels the booking, when they can. */
+  /** Where the customer sees and cancels the booking and gives feedback on it, when they can. */
   manageUrl?: string;
 };
 
@@ -39,6 +40,7 @@ const texts = {
       cancelled: (site: string) => `Bestillingen din er avlyst – ${site}`,
       moved: (site: string) => `Bestillingen din er flyttet – ${site}`,
       reminder: (site: string) => `Påminnelse om bestillingen din – ${site}`,
+      feedback: (site: string) => `Hvordan var det? Gi oss en tilbakemelding – ${site}`,
     },
     customerIntro: {
       requested: "Takk for bestillingen. Vi sender en ny e-post når den er bekreftet.",
@@ -48,6 +50,7 @@ const texts = {
       cancelled: "Bestillingen din er avlyst.",
       moved: "Bestillingen din er flyttet til et nytt tidspunkt.",
       reminder: "Dette er en påminnelse om bestillingen din.",
+      feedback: "Takk for at du brukte oss. Vi vil gjerne høre hva du syntes.",
     },
     staffSubject: {
       new: (service: string, when: string) => `Ny bestilling: ${service} ${when}`,
@@ -67,6 +70,8 @@ const texts = {
       customer: "Kunde",
     },
     manage: "Se eller avbestill bestillingen:",
+    feedback: "Gi en vurdering og skriv en kommentar:",
+    feedbackStop: "Vil du ikke få slike e-poster fra oss, kan du si nei til dem på samme side.",
     contact: "Spørsmål? Kontakt oss:",
     at: " kl. ",
   },
@@ -78,6 +83,7 @@ const texts = {
       cancelled: (site: string) => `Your booking is cancelled – ${site}`,
       moved: (site: string) => `Your booking has moved – ${site}`,
       reminder: (site: string) => `A reminder of your booking – ${site}`,
+      feedback: (site: string) => `How was it? Give us your feedback – ${site}`,
     },
     customerIntro: {
       requested: "Thank you for your booking. We will e-mail you again once it is confirmed.",
@@ -87,6 +93,7 @@ const texts = {
       cancelled: "Your booking is cancelled.",
       moved: "Your booking has moved to a new time.",
       reminder: "This is a reminder of your booking.",
+      feedback: "Thank you for choosing us. We would like to hear what you thought.",
     },
     staffSubject: {
       new: (service: string, when: string) => `New booking: ${service} ${when}`,
@@ -106,6 +113,9 @@ const texts = {
       customer: "Customer",
     },
     manage: "See or cancel the booking:",
+    feedback: "Give a rating and write a comment:",
+    feedbackStop:
+      "If you do not want such e-mails from us, you can say no to them on the same page.",
     contact: "Questions? Get in touch:",
     at: ", ",
   },
@@ -205,7 +215,13 @@ export function customerMail(
   const text = textsFor(facts.locale);
   const site = oneLine(facts.siteName);
   const contact = [facts.business.phone, facts.business.email].filter(Boolean).join(" · ");
-  const holds = kind !== "declined" && kind !== "cancelled";
+  const link = facts.manageUrl;
+  const links =
+    !link || kind === "declined" || kind === "cancelled"
+      ? []
+      : kind === "feedback"
+        ? [{ text: text.feedback, link }, { text: text.feedbackStop }]
+        : [{ text: text.manage, link }];
   return message(
     to,
     text.customerSubject[kind](site),
@@ -215,10 +231,7 @@ export function customerMail(
       { label: text.labels.employee, value: facts.employeeName },
       whenFact(facts),
     ],
-    [
-      ...(holds && facts.manageUrl ? [{ text: text.manage, link: facts.manageUrl }] : []),
-      ...(contact ? [{ text: `${text.contact} ${contact}` }] : []),
-    ],
+    [...links, ...(contact ? [{ text: `${text.contact} ${contact}` }] : [])],
     facts.business.email,
   );
 }

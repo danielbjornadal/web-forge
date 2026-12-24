@@ -15,8 +15,15 @@ export type BookingSettings = {
   clientIpHeader: string;
 };
 
+/** What the booking script asks for with the token of a booking's link, by the last part of the path here and at the API. */
+const linkActions = ["manage", "cancel", "feedback", "stop-feedback"] as const;
+type LinkAction = (typeof linkActions)[number];
+
+export const isLinkAction = (action: string): action is LinkAction =>
+  (linkActions as readonly string[]).includes(action);
+
 /** What the booking script asks for: the section's offer, free times, booking, and a booking's link. */
-export type BookingAction = "info" | "slots" | "book" | "manage" | "cancel";
+export type BookingAction = "info" | "slots" | "book" | LinkAction;
 
 type Ctx = Context<AppEnv>;
 
@@ -32,6 +39,14 @@ const refusals: Record<string, { code: string; status: ContentfulStatusCode }> =
   rate_limited: { code: "rate_limited", status: 429 },
   not_found: { code: "link_invalid", status: 404 },
   conflict: { code: "too_late", status: 409 },
+  validation_failed: { code: "invalid", status: 422 },
+};
+
+/** The conflicts the script tells apart, by the reason the API gives. */
+const conflicts: Record<string, string> = {
+  status: "not_held",
+  feedback_given: "feedback_given",
+  feedback_closed: "feedback_closed",
 };
 
 function errorOf(body: unknown): { code?: string; details?: unknown } {
@@ -54,12 +69,12 @@ function relay(
     return c.json({ ok: false, code: "unavailable" }, 502, noStore);
   const { code, details } = errorOf(answer.body);
   const reason = (details as { reason?: unknown } | undefined)?.reason;
-  const refusal =
-    code === "conflict" && reason === "status"
-      ? { code: "not_held", status: 409 as const }
-      : code
-        ? refusals[code]
-        : undefined;
+  const conflict = code === "conflict" && typeof reason === "string" && conflicts[reason];
+  const refusal = conflict
+    ? { code: conflict, status: 409 as const }
+    : code
+      ? refusals[code]
+      : undefined;
   if (!refusal) return c.json({ ok: false, code: "unavailable" }, 502, noStore);
   const issues = (details as { issues?: unknown } | undefined)?.issues;
   return c.json(
@@ -68,6 +83,14 @@ function relay(
     noStore,
   );
 }
+
+/** The feedback form's values as the API takes them. */
+const feedbackOf = (values: ReadonlyMap<string, string>) => ({
+  rating: Number(values.get("rating")),
+  comment: values.get("comment") ?? "",
+  displayName: values.get("displayName") ?? "",
+  publish: values.get("publish") === "yes",
+});
 
 /** The free-time query the script sends, limited to the names the API reads. */
 function slotQuery(c: Ctx): URLSearchParams {
@@ -142,13 +165,14 @@ export async function bookingRequest(
   const body = await readBody(c.req.raw);
   if (!body.ok) return c.json({ ok: false, code: "invalid" }, body.status, noStore);
   const { values } = body;
-  if (input.action === "manage" || input.action === "cancel") {
+  if (isLinkAction(input.action)) {
     const token = values.get("token")?.slice(0, 200) ?? "";
+    const answer = input.action === "feedback" ? feedbackOf(values) : {};
     return relay(
       c,
       await settings.api.call(siteId, `bookings/${input.action}`, {
         method: "POST",
-        body: { token },
+        body: { token, ...answer },
       }),
       200,
     );

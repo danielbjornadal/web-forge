@@ -10,6 +10,9 @@ const control =
 
 type Input = keyof typeof bookingInputs;
 
+/** What the booking script says: the section's texts, and what each rating from 1 to 5 is called. */
+export type BookingTexts = Messages["booking"] & { ratings: string[] };
+
 function Field({
   sectionId,
   name,
@@ -84,7 +87,7 @@ function Field({
  */
 function Booking({ sectionId, props }: { sectionId: string; props: SectionProps["booking"] }) {
   const context = useRenderContext();
-  const { booking: messages } = useMessages();
+  const { booking: messages, rating } = useMessages();
   const business = context.site.business;
   const preview = context.mode === "preview";
   const closed = (
@@ -113,7 +116,8 @@ function Booking({ sectionId, props }: { sectionId: string; props: SectionProps[
     requested: props.successMessage
       ? `${messages.statusRequested}. ${props.successMessage}`
       : messages.requested,
-  };
+    ratings: [1, 2, 3, 4, 5].map(rating),
+  } satisfies BookingTexts;
   return (
     <div
       data-forge-booking

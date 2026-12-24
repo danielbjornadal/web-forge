@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api/endpoints";
-import type { BookingView } from "../../api/types";
+import type { BookingSetup, BookingView } from "../../api/types";
 import { catalogues, I18nProvider } from "../../i18n";
 import { ToastProvider } from "../../ui/toast";
 import { BookingDialog } from "./booking-dialogs";
@@ -25,31 +25,35 @@ const visit = (id: string): BookingView => ({
   arrivalWindow: true,
   service: { id: "service-1", name: "Visit" },
   employee: { id: "employee-1", name: "Crew" },
-  customer: { id: `customer-${id}`, name: "Same name", email: "same@example.com", phone: null },
+  customer: {
+    id: `customer-${id}`,
+    name: "Same name",
+    email: "same@example.com",
+    phone: null,
+    feedbackOptOut: false,
+  },
   address: `${id} street`,
   comment: null,
   given: { name: null, phone: null },
   consent: null,
   reminderSentAt: null,
+  askFeedback: true,
+  feedbackSentAt: null,
+  feedback: null,
   mailProblems: [],
   createdAt: "2099-12-01T10:00:00.000Z",
   updatedAt: "2099-12-01T10:00:00.000Z",
 });
 const [first, second] = [visit("first"), visit("second")];
 
-function open(bookings: [BookingView, ...BookingView[]]) {
+function open(bookings: [BookingView, ...BookingView[]], setup?: BookingSetup) {
   const onClose = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
         <I18nProvider lang="en">
           <ToastProvider closeLabel={t.common.close}>
-            <BookingDialog
-              siteId="site-1"
-              bookings={bookings}
-              setup={undefined}
-              onClose={onClose}
-            />
+            <BookingDialog siteId="site-1" bookings={bookings} setup={setup} onClose={onClose} />
           </ToastProvider>
         </I18nProvider>
       </MemoryRouter>
@@ -82,6 +86,20 @@ it("changes the booking switched to, without the choices made for the one before
   expect(vi.mocked(api.updateBooking).mock.calls).toEqual([
     ["site-1", second.id, { status: "confirmed", notify: true }],
   ]);
+});
+
+it("stops asking about a booking without closing it or e-mailing the customer", async () => {
+  const setup = {
+    settings: { feedbackEnabled: true },
+    services: [],
+    employees: [],
+  } as unknown as BookingSetup;
+  const { user, onClose } = open([first], setup);
+  await user.click(screen.getByRole("checkbox", { name: t.bookings.askFeedback }));
+  expect(vi.mocked(api.updateBooking).mock.calls).toEqual([
+    ["site-1", first.id, { askFeedback: false }],
+  ]);
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it("stays open with the new status in the list when there are several, and closes for one", async () => {

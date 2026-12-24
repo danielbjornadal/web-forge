@@ -31,7 +31,7 @@ it.each([
     actions: owner,
     groups: {
       website,
-      daily: ["bookings", "customers", "inbox"],
+      daily: ["bookings", "customers", "feedback", "inbox"],
       setup: ["settings", "booking-setup", "members", "domains"],
     },
     start: "edit",
@@ -45,7 +45,7 @@ it.each([
   {
     who: "staff",
     actions: staff,
-    groups: { daily: ["bookings", "customers", "inbox"] },
+    groups: { daily: ["bookings", "customers", "feedback", "inbox"] },
     start: "bookings",
   },
   { who: "a key that only reads", actions: ["read"] as SiteAction[], groups: {}, start: null },

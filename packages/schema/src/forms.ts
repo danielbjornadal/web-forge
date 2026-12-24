@@ -102,7 +102,13 @@ export function findBookingSection(
   return null;
 }
 
-/** The path of the first page with a booking section, where links to manage a booking lead. */
-export function bookingPagePath(document: SiteDocument): string | null {
-  return document.pages.find((p) => p.sections.some((s) => s.type === "booking"))?.path ?? null;
+/**
+ * The path of a page with a booking section, where links to a booking lead: `preferred` when
+ * that page has one, else the first page that does.
+ */
+export function bookingPagePath(document: SiteDocument, preferred?: string | null): string | null {
+  const paths = document.pages
+    .filter((page) => page.sections.some((section) => section.type === "booking"))
+    .map((page) => page.path);
+  return paths.find((path) => path === preferred) ?? paths[0] ?? null;
 }

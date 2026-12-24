@@ -3,6 +3,7 @@ export * from "./fields";
 export * from "./forms";
 export * from "./locales";
 export * from "./references";
+export * from "./reviews";
 export * from "./rich-text";
 export * from "./sections";
 export * from "./site";

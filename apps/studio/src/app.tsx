@@ -27,6 +27,7 @@ const SettingsScreen = screen(() => import("./screens/site/settings-screen"), "S
 const PublishScreen = screen(() => import("./screens/site/publish-screen"), "PublishScreen");
 const MembersScreen = screen(() => import("./screens/site/members-screen"), "MembersScreen");
 const InboxScreen = screen(() => import("./screens/site/inbox-screen"), "InboxScreen");
+const FeedbackScreen = screen(() => import("./screens/site/feedback-screen"), "FeedbackScreen");
 const DomainsScreen = screen(() => import("./screens/site/domains-screen"), "DomainsScreen");
 const BookingsScreen = screen(() => import("./screens/site/bookings-screen"), "BookingsScreen");
 const CustomersScreen = screen(() => import("./screens/site/customers-screen"), "CustomersScreen");
@@ -109,6 +110,7 @@ function Shell() {
             <Route path="publish" element={guarded("publish", <PublishScreen />)} />
             <Route path="bookings" element={guarded("bookings", <BookingsScreen />)} />
             <Route path="customers" element={guarded("customers", <CustomersScreen />)} />
+            <Route path="feedback" element={guarded("feedback", <FeedbackScreen />)} />
             <Route
               path="booking-setup"
               element={guarded("booking-setup", <BookingSetupScreen />)}

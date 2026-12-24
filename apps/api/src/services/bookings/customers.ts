@@ -24,8 +24,7 @@ import { recordAudit } from "../audit";
 import { hasChange, noChange } from "../changes";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { ServiceDeps } from "../deps";
-import { bookingMailProblems } from "../mail/queue";
-import { type BookingView, bookingView } from "./common";
+import { type BookingView, bookingViews } from "./common";
 
 /**
  * The customer register of a site: who booked, what staff noted about them, and what they
@@ -365,21 +364,15 @@ export async function getCustomer(
 ): Promise<{ customer: CustomerView; notes: NoteView[]; timeline: TimelineEntry[] }> {
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const customer = await findCustomer(deps.db, site.id, customerId);
-  const contact = {
-    id: customer.id,
-    name: customer.name,
-    email: customer.email,
-    phone: customer.phone,
-  };
   const booked = await deps.db
     .select()
     .from(bookings)
     .where(eq(bookings.customerId, customer.id))
     .orderBy(desc(bookings.startsAt))
     .limit(HISTORY_LIMIT);
-  const problems = await bookingMailProblems(
+  const views = await bookingViews(
     deps.db,
-    booked.map((b) => b.id),
+    booked.map((booking) => ({ booking, customer })),
   );
   const notes = await deps.db
     .select()
@@ -396,11 +389,7 @@ export async function getCustomer(
         .limit(HISTORY_LIMIT)
     : [];
   const timeline: TimelineEntry[] = [
-    ...booked.map((b) => ({
-      kind: "booking" as const,
-      at: b.startsAt.toISOString(),
-      booking: bookingView(b, contact, problems.get(b.id)),
-    })),
+    ...views.map((booking) => ({ kind: "booking" as const, at: booking.startsAt, booking })),
     ...notes.map((n) => ({
       kind: "note" as const,
       at: n.createdAt.toISOString(),

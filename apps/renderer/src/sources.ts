@@ -1,5 +1,5 @@
 import type { RendererSite } from "@forge/db/renderer";
-import type { DataValues, Issue, SiteDocument } from "@forge/schema";
+import type { DataValues, Issue, Reviews, SiteDocument } from "@forge/schema";
 
 export type { RendererSite };
 
@@ -18,7 +18,13 @@ export interface HostResolver {
 }
 
 export type PreviewResult =
-  | { ok: true; siteId: string; document: SiteDocument; issues: Issue[] }
+  | {
+      ok: true;
+      siteId: string;
+      document: SiteDocument;
+      issues: Issue[];
+      reviews?: Reviews | undefined;
+    }
   | { ok: false; reason: "invalid_token" | "unavailable" };
 
 export interface DocumentSource {
@@ -28,11 +34,18 @@ export interface DocumentSource {
   preview(token: string): Promise<PreviewResult>;
 }
 
-/** What changes on a published page as its data sources change: their values and the HTML of the custom sections that read them. */
-export type LiveOverlay = { data: DataValues; rendered: Record<string, string> };
+/**
+ * What changes on a published page without a publish: the values of its data sources, the HTML
+ * of the custom sections that read them, and the comments its reviews sections show.
+ */
+export type LiveOverlay = {
+  data: DataValues;
+  rendered: Record<string, string>;
+  reviews?: Reviews | undefined;
+};
 
 export interface LiveContent {
-  /** The live content of a site's published document; null when it has no data sources or none is known yet. */
+  /** The live content of a site's published document; null when it has no data sources and no reviews section, or none is known yet. */
   overlay(site: RendererSite, document: SiteDocument): Promise<LiveOverlay | null>;
 }
 

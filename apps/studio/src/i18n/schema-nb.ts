@@ -12,6 +12,7 @@ export const schemaNb: Record<string, string> = {
   Services: "Tjenester",
   Gallery: "Bildegalleri",
   Testimonials: "Kundeomtaler",
+  "Customer reviews": "Omtaler etter bestilling",
   Team: "Team",
   "Price list": "Prisliste",
   "Opening hours": "Åpningstider",
@@ -57,6 +58,7 @@ export const schemaNb: Record<string, string> = {
   Name: "Navn",
   "Role or place": "Rolle eller sted",
   Rating: "Vurdering",
+  "Reviews shown": "Antall omtaler",
   People: "Personer",
   Person: "Person",
   Role: "Rolle",
@@ -152,6 +154,8 @@ export const schemaNb: Record<string, string> = {
     "Bilder med valgfri bildetekst som åpnes i stort format.",
   "Quotes from happy customers with their name, role and an optional star rating.":
     "Sitater fra fornøyde kunder med navn, rolle og valgfri vurdering.",
+  "The newest comments and star ratings customers gave after a booking on the site, once the business has published them; it follows them without a publish and is left out while there are none. For quotes from elsewhere use testimonials.":
+    "De nyeste kommentarene og vurderingene fra kunder etter en bestilling på nettstedet, når firmaet har publisert dem. Seksjonen oppdateres uten ny publisering og vises ikke før det finnes noen. Bruk kundeomtaler for sitater fra andre steder.",
   "The people behind the business, each with name, role, a short bio, contact details, and an optional photo and link, such as a personal booking page.":
     "Menneskene bak firmaet med navn, rolle, kort omtale, kontaktinfo og valgfritt bilde og lenke, for eksempel til egen timebestilling.",
   "Items grouped in categories, such as a menu, treatments or hourly rates; prices are free text and optional, as on a menu without prices.":
@@ -213,6 +217,8 @@ export const schemaNb: Record<string, string> = {
   "One photo at a time with arrows.": "Ett bilde om gangen med piler.",
   "Quotes side by side.": "Sitater side om side.",
   "One quote at a time.": "Ett sitat om gangen.",
+  "Reviews side by side.": "Omtaler side om side.",
+  "One review at a time.": "Én omtale om gangen.",
   "Portrait cards in a grid.": "Portrettkort i rutenett.",
   "Rows with the photo beside the bio.": "Rader med bildet ved siden av omtalen.",
   "Categories in columns.": "Kategorier i kolonner.",

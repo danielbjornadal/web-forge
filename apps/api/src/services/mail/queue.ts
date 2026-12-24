@@ -3,6 +3,7 @@ import {
   asc,
   eq,
   formSubmissions,
+  gte,
   inArray,
   isLive,
   isNotNull,
@@ -76,6 +77,28 @@ export async function dropBookingMail(
     )
     .returning({ audience: outgoingEmails.audience });
   return dropped.map((row) => row.audience);
+}
+
+/** Whether an e-mail to `audience` about the booking, queued at `since` or later, has gone out. */
+export async function bookingMailSent(
+  db: DbOrTx,
+  bookingId: string,
+  audience: MailAudience,
+  since: Date,
+): Promise<boolean> {
+  const [sent] = await db
+    .select({ id: outgoingEmails.id })
+    .from(outgoingEmails)
+    .where(
+      and(
+        eq(outgoingEmails.bookingId, bookingId),
+        eq(outgoingEmails.audience, audience),
+        eq(outgoingEmails.status, "sent"),
+        gte(outgoingEmails.createdAt, since),
+      ),
+    )
+    .limit(1);
+  return sent !== undefined;
 }
 
 /**

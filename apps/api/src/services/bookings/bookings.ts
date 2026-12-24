@@ -27,14 +27,16 @@ import { authorizeSite } from "../../auth/authorize";
 import { actorLabel, type Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
+import { hasChange } from "../changes";
 import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
-import { bookingMailProblems, dropBookingMail, type NewMail, queueMail } from "../mail/queue";
+import { bookingMailSent, dropBookingMail, type NewMail, queueMail } from "../mail/queue";
 import {
   type BookingSettingsView,
   type BookingStatus,
   type BookingView,
   bookingView,
+  bookingViews,
   busyStatuses,
   busyTimes,
   employeeHours,
@@ -70,8 +72,6 @@ const transitions: Record<BookingStatus, readonly BookingStatus[]> = {
   declined: [],
   cancelled: [],
 };
-
-const contactOf = (c: Customer) => ({ id: c.id, name: c.name, email: c.email, phone: c.phone });
 
 const isoInstant = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
 
@@ -120,16 +120,7 @@ export async function listBookings(
     .limit(q.limit)
     .offset(q.offset);
   const [total] = await deps.db.select({ n: count() }).from(bookings).where(where);
-  const problems = await bookingMailProblems(
-    deps.db,
-    rows.map((r) => r.booking.id),
-  );
-  return {
-    items: rows.map((r) =>
-      bookingView(r.booking, contactOf(r.customer), problems.get(r.booking.id)),
-    ),
-    total: total?.n ?? 0,
-  };
+  return { items: await bookingViews(deps.db, rows), total: total?.n ?? 0 };
 }
 
 async function findBooking(db: DbOrTx, siteId: string, bookingId: string, lock = false) {
@@ -153,8 +144,7 @@ export async function getBooking(
 ): Promise<BookingView> {
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const { booking, customer } = await findBooking(deps.db, site.id, bookingId);
-  const problems = await bookingMailProblems(deps.db, [booking.id]);
-  return bookingView(booking, contactOf(customer), problems.get(booking.id));
+  return bookingView(deps.db, booking, customer);
 }
 
 /** The service of the site, refused when there is none or, with `active`, when it is inactive. */
@@ -334,6 +324,8 @@ export const createBookingInputSchema = z
     customer: contactSchema.optional(),
     address: z.string().trim().max(300).nullable().optional(),
     comment: z.string().trim().max(1000).nullable().optional(),
+    /** Ask the customer for feedback afterwards, on a site that asks; default true. */
+    askFeedback: z.boolean().optional(),
     /** E-mail the customer a confirmation; default true. */
     notify: z.boolean().optional(),
   })
@@ -353,6 +345,7 @@ export type NewBooking = {
   source: Booking["source"];
   address: string | null;
   comment: string | null;
+  askFeedback?: boolean | undefined;
   createdBy: string;
   /** For a website booking: where and by whom it was made, and what they gave and accepted. */
   website?: Pick<
@@ -382,6 +375,7 @@ export async function insertBooking(tx: DbOrTx, siteId: string, input: NewBookin
       source: input.source,
       address: input.address,
       comment: input.comment,
+      askFeedback: input.askFeedback,
       createdBy: input.createdBy,
       ...input.website,
     })
@@ -420,6 +414,7 @@ export async function createBooking(
       source: "studio",
       address: data.address || null,
       comment: data.comment ?? null,
+      askFeedback: data.askFeedback,
       createdBy: actorLabel(principal),
     });
     await recordAudit(tx, {
@@ -437,7 +432,7 @@ export async function createBooking(
     return { booking, customer };
   });
   deps.mail.wake();
-  return bookingView(booking, contactOf(customer));
+  return bookingView(deps.db, booking, customer);
 }
 
 async function customerById(tx: DbOrTx, siteId: string, customerId: string): Promise<Customer> {
@@ -457,11 +452,13 @@ export const updateBookingInputSchema = z
     status: z.enum(bookingStatuses).optional(),
     startsAt: isoInstant.optional(),
     employeeId: z.string().optional(),
+    /** Ask the customer for feedback afterwards, on a site that asks. */
+    askFeedback: z.boolean().optional(),
     /** E-mail the customer about the change; default true. */
     notify: z.boolean().optional(),
   })
-  .refine((v) => v.status !== undefined || v.startsAt !== undefined || v.employeeId !== undefined, {
-    message: "Send a status, a start or an employee",
+  .refine(({ notify: _, ...changes }) => hasChange(changes), {
+    message: "Send a status, a start, an employee or askFeedback",
   });
 
 export type UpdateBookingInput = z.input<typeof updateBookingInputSchema>;
@@ -472,7 +469,7 @@ const customerKindFor: Partial<Record<BookingStatus, CustomerMailKind>> = {
   cancelled: "cancelled",
 };
 
-/** Changes a booking's status, or moves it to another start or employee. */
+/** Changes a booking's status or whether to ask for feedback on it, or moves it to another start or employee. */
 export async function updateBooking(
   deps: Pick<ServiceDeps, "db" | "clock" | "mail" | "bookings" | "limits">,
   principal: Principal,
@@ -494,7 +491,8 @@ export async function updateBooking(
         from: booking.status,
         to: status,
       });
-    let changes: Partial<Booking> = { status };
+    const askFeedback = data.askFeedback ?? booking.askFeedback;
+    let changes: Partial<Booking> = { status, askFeedback };
     const holds = (s: BookingStatus) => (busyStatuses as readonly string[]).includes(s);
     if (moving) {
       if (status !== "requested" && status !== "confirmed")
@@ -529,6 +527,7 @@ export async function updateBooking(
         employeeId: employee.id,
         employeeName: employee.name,
         reminderSentAt: null,
+        feedbackSentAt: null,
       };
     }
     const target = { ...booking, ...changes };
@@ -540,24 +539,29 @@ export async function updateBooking(
           : { id: booking.serviceId, arrivalWindowCapacity: null };
       await requireCapacity(tx, site.id, target.employeeId, service, target, booking.id);
     }
-    const [row] = await tx
-      .update(bookings)
-      .set(changes)
-      .where(eq(bookings.id, booking.id))
-      .returning();
-    if (!row) throw bookingNotFound();
+    const store = async (values: Partial<Booking>) => {
+      const [stored] = await tx
+        .update(bookings)
+        .set(values)
+        .where(eq(bookings.id, booking.id))
+        .returning();
+      if (!stored) throw bookingNotFound();
+      return stored;
+    };
+    let row = await store(changes);
+    const statusChanged = row.status !== booking.status;
     await recordAudit(tx, {
       actor: principal,
       workspaceId: site.workspaceId,
       siteId: site.id,
-      action: moving ? "booking.move" : "booking.update_status",
+      action: moving ? "booking.move" : statusChanged ? "booking.update_status" : "booking.update",
       details: {
         bookingId: booking.id,
-        ...(status !== booking.status && { from: booking.status, to: status }),
+        ...(statusChanged && { from: booking.status, to: status }),
+        ...(askFeedback !== booking.askFeedback && { askFeedback }),
         ...(moving && { employeeChanged: row.employeeId !== booking.employeeId }),
       },
     });
-    const statusChanged = row.status !== booking.status;
     const moved =
       row.startsAt.getTime() !== booking.startsAt.getTime() ||
       row.employeeId !== booking.employeeId;
@@ -565,7 +569,14 @@ export async function updateBooking(
     const customerKind = statusChanged ? customerKindFor[row.status] : moved ? "moved" : undefined;
     const employeeKind: StaffMailKind | undefined =
       statusChanged && ended ? "cancelled" : moved ? "moved" : undefined;
-    if (statusChanged || moved) await dropBookingMail(tx, row.id, ["customer"]);
+    const unasked = booking.feedbackSentAt !== null && !askFeedback;
+    if (statusChanged || moved || unasked) {
+      const dropped = await dropBookingMail(tx, row.id, ["customer"]);
+      const asked = row.feedbackSentAt;
+      // A feedback request that never went out is queued again if the booking still allows it.
+      if (dropped.length > 0 && asked && !(await bookingMailSent(tx, row.id, "customer", asked)))
+        row = await store({ feedbackSentAt: null });
+    }
     // What staff have not been told yet is wrong once the time or the employee changes or the
     // booking ends; the business is then told of the booking as it is.
     const untold =
@@ -581,8 +592,7 @@ export async function updateBooking(
     return { changed: row, customer };
   });
   deps.mail.wake();
-  const problems = await bookingMailProblems(deps.db, [changed.id]);
-  return bookingView(changed, contactOf(customer), problems.get(changed.id));
+  return bookingView(deps.db, changed, customer);
 }
 
 /**
@@ -621,13 +631,15 @@ export type BookingMailKinds = {
   /** Told to the site's booking address, or its business e-mail. */
   business?: StaffMailKind | undefined;
   actor?: Principal;
+  /** When the e-mails have lost their point; the start of an upcoming booking when absent. */
+  expiresAt?: Date;
 };
 
 /**
  * Queues the e-mail to the customer, the employee and the business about the booking, when the
  * site is live and they have an address; run in the transaction that changes the booking, and
  * wake the worker after it. An employee is not told about their own change. An e-mail that has
- * not gone out when the booking starts is given up.
+ * not gone out when the booking starts, or by `expiresAt`, is given up.
  */
 export async function queueBookingMails(
   tx: DbOrTx,
@@ -640,11 +652,9 @@ export async function queueBookingMails(
   if (!isLive(site)) return;
   const facts = await mailFacts(tx, deps.bookings, site, booking, customer);
   const now = deps.clock.now();
-  const about = {
-    siteId: site.id,
-    bookingId: booking.id,
-    ...(booking.startsAt.getTime() > now.getTime() && { expiresAt: booking.startsAt }),
-  };
+  const expiresAt =
+    kinds.expiresAt ?? (booking.startsAt.getTime() > now.getTime() ? booking.startsAt : undefined);
+  const about = { siteId: site.id, bookingId: booking.id, ...(expiresAt && { expiresAt }) };
   const mails: NewMail[] = [];
   if (kinds.customer && customer.email)
     mails.push({

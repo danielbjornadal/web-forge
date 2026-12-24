@@ -90,6 +90,12 @@ export const bookingStatuses = [
   "no_show",
 ] as const;
 export const bookingSources = ["website", "studio"] as const;
+/**
+ * `private` feedback has no comment or the customer keeps it off the website, so it is never
+ * shown there; `pending` waits for staff, `published` is on the website and `hidden` was taken
+ * off it.
+ */
+export const feedbackStatuses = ["private", "pending", "published", "hidden"] as const;
 
 /** An operator of agents. Sites and API keys belong to a workspace. */
 export const workspaces = pgTable("workspaces", {
@@ -538,6 +544,12 @@ export const bookingSettings = pgTable("booking_settings", {
   cancelNoticeHours: integer("cancel_notice_hours").notNull().default(24),
   /** Hours before its start a confirmed booking's reminder goes out; 0 sends none. */
   reminderHours: integer("reminder_hours").notNull().default(24),
+  /** Since when customers are asked for feedback on bookings that end; null asks nobody. */
+  feedbackSince: timestamp("feedback_since", { withTimezone: true }),
+  /** Hours after its end a booking's feedback request goes out. */
+  feedbackDelayHours: integer("feedback_delay_hours").notNull().default(24),
+  /** Comments customers let the website show are published without waiting for staff. */
+  feedbackAutoPublish: boolean("feedback_auto_publish").notNull().default(false),
   /** Where new bookings and cancellations are announced; null uses the business e-mail. */
   notifyEmail: text("notify_email"),
   /** When the business takes bookings, in Norwegian time; null uses the published opening hours. */
@@ -646,6 +658,8 @@ export const customers = pgTable(
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     /** Free key/value details staff keep about the customer, such as `Plan Tier: Pluss`. */
     fields: jsonb("fields").$type<Record<string, string>>().notNull().default({}),
+    /** The customer has asked not to be asked for feedback. */
+    feedbackOptOut: boolean("feedback_opt_out").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -716,6 +730,9 @@ export const bookings = pgTable(
     /** HMAC of the visitor's address of a website booking, for the rate limits; cleared after a day. */
     ipHash: text("ip_hash"),
     reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
+    /** Whether the customer is asked for feedback afterwards, on a site that asks. */
+    askFeedback: boolean("ask_feedback").notNull().default(true),
+    feedbackSentAt: timestamp("feedback_sent_at", { withTimezone: true }),
     createdBy: text("created_by").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -731,9 +748,40 @@ export const bookings = pgTable(
     index("bookings_site_ip_created_idx").on(t.siteId, t.ipHash, t.createdAt),
     /** Reminders look for confirmed bookings starting soon. */
     index("bookings_status_starts_idx").on(t.status, t.startsAt),
+    /** Feedback requests look for bookings that ended lately. */
+    index("bookings_unasked_ends_idx").on(t.endsAt).where(sql`${t.feedbackSentAt} is null`),
     oneOf("bookings_status_check", t.status, bookingStatuses),
     oneOf("bookings_source_check", t.source, bookingSources),
     check("bookings_order", sql`${t.startsAt} < ${t.endsAt} and ${t.endsAt} <= ${t.busyUntil}`),
+  ],
+);
+
+/** What a customer thought of a booking, given once with the link in their e-mail. */
+export const bookingFeedback = pgTable(
+  "booking_feedback",
+  {
+    id: id(),
+    siteId: siteId(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .unique()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    rating: integer("rating").notNull(),
+    comment: text("comment"),
+    /** The name the website shows, as the customer wrote it; null shows none. */
+    displayName: text("display_name"),
+    status: text("status", { enum: feedbackStatuses }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("booking_feedback_site_status_idx").on(t.siteId, t.status, t.createdAt),
+    check("booking_feedback_rating_check", sql`${t.rating} between 1 and 5`),
+    oneOf("booking_feedback_status_check", t.status, feedbackStatuses),
+    check(
+      "booking_feedback_comment_check",
+      sql`${t.status} = 'private' or ${t.comment} is not null`,
+    ),
   ],
 );
 
@@ -825,4 +873,5 @@ export type BookingBlock = typeof bookingBlocks.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type CustomerNote = typeof customerNotes.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type BookingFeedback = typeof bookingFeedback.$inferSelect;
 export type OutgoingEmail = typeof outgoingEmails.$inferSelect;

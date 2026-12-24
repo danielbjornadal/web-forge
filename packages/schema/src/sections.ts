@@ -34,6 +34,9 @@ const formInput = <const D extends "required" | "optional" | "hidden">(
     default: fallback,
   });
 
+/** The most reviews a reviews section shows. */
+export const MAX_REVIEWS = 20;
+
 export const sectionTypes = {
   header: defineSectionType({
     label: "Header",
@@ -240,6 +243,27 @@ export const sectionTypes = {
             image: f.image({ label: "Photo" }),
           },
         }),
+      }),
+    },
+  }),
+
+  reviews: defineSectionType({
+    label: "Customer reviews",
+    description:
+      "The newest comments and star ratings customers gave after a booking on the site, once the business has published them; it follows them without a publish and is left out while there are none. For quotes from elsewhere use testimonials.",
+    variants: [
+      { id: "cards", label: "Cards", description: "Reviews side by side." },
+      { id: "carousel", label: "Carousel", description: "One review at a time." },
+    ],
+    fields: {
+      heading,
+      intro,
+      count: f.number({
+        label: "Reviews shown",
+        min: 1,
+        max: MAX_REVIEWS,
+        integer: true,
+        default: 6,
       }),
     },
   }),

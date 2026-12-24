@@ -1,4 +1,4 @@
-import { siteDocumentSchema } from "@forge/schema";
+import { reviewsSchema, siteDocumentSchema } from "@forge/schema";
 import { z } from "zod";
 import { TtlCache } from "../cache";
 import type { Logger } from "../logger";
@@ -21,6 +21,7 @@ const responseSchema = z.object({
       }),
     )
     .default([]),
+  reviews: reviewsSchema.optional(),
 });
 
 function parseJson(text: string): unknown {

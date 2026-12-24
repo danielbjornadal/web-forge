@@ -28,6 +28,11 @@ const notify = z
     "e-mail the customer about it; ask when you do not know whether the business wants that",
   );
 
+const askFeedback = z
+  .boolean()
+  .optional()
+  .describe("false keeps the customer from being asked for feedback on it");
+
 const booking: BookingView = {
   id: "8c9d0e1f-2a3b-4c4d-8e5f-607182930415",
   status: "confirmed",
@@ -44,11 +49,20 @@ const booking: BookingView = {
     name: "Kari Nordmann",
     email: "kari@example.com",
     phone: "+47 900 00 000",
+    feedbackOptOut: false,
   },
   comment: "Første gang",
   given: { name: "Kari N.", phone: "+47 900 00 001" },
   consent: "…",
   reminderSentAt: "2030-01-06T08:00:00.000Z",
+  askFeedback: true,
+  feedbackSentAt: "2030-01-08T09:00:00.000Z",
+  feedback: {
+    id: "ae1f2a3b-4c5d-4e6f-8a71-829304152637",
+    rating: 5,
+    comment: "Ble akkurat som jeg ønsket.",
+    status: "pending",
+  },
   mailProblems: [{ to: "customer", status: "failed" }],
   createdAt: "2030-01-05T09:00:00.000Z",
   updatedAt: "2030-01-05T09:00:00.000Z",
@@ -70,7 +84,7 @@ export const bookingOperations = [
     route: `GET ${bookings}`,
     agents: "read",
     description:
-      "The site's bookings, earliest first. status requested waits for an answer. Times are UTC, and the business works in Norwegian time. comment and address are what the visitor wrote, given the name and phone they gave where the customer's record has others, and mailProblems the e-mails about it that failed. Needs bookings.",
+      "The site's bookings, earliest first. status requested waits for an answer. Times are UTC, and the business works in Norwegian time. comment and address are what the visitor wrote, given the name and phone they gave where the customer's record has others, mailProblems the e-mails about it that failed, and feedback what the customer answered afterwards. Needs bookings.",
     input: z.strictObject({
       siteId,
       from: instant.optional().describe("starts at this time or later"),
@@ -104,6 +118,7 @@ export const bookingOperations = [
       customer: createBookingInputSchema.shape.customer,
       address: createBookingInputSchema.shape.address.describe("where a visit takes place"),
       comment: createBookingInputSchema.shape.comment,
+      askFeedback,
       notify,
     }),
     run: async ({ deps, principal }, { siteId: site, ...input }) => ({
@@ -127,13 +142,14 @@ export const bookingOperations = [
     route: `PATCH ${bookings}/:bookingId`,
     agents: "confirm",
     description:
-      "Changes a booking's status, or moves it to another start or employee. requested becomes confirmed, declined or cancelled; confirmed becomes cancelled, completed or no_show, and the last two can go back; declined and cancelled are final. On a live site the employee is e-mailed about a new time or a cancellation, and the customer when notify is true. Needs bookings.",
+      "Changes a booking's status or whether the customer is asked for feedback on it, or moves it to another start or employee. requested becomes confirmed, declined or cancelled; confirmed becomes cancelled, completed or no_show, and the last two can go back; declined and cancelled are final. On a live site the employee is e-mailed about a new time or a cancellation, and the customer when notify is true. Needs bookings.",
     input: z.strictObject({
       siteId,
       bookingId,
       status: z.enum(bookingStatuses).optional(),
       startsAt: start.optional(),
       employeeId: employeeId.optional(),
+      askFeedback,
       notify,
     }),
     run: async ({ deps, principal }, { siteId: site, bookingId: id, ...input }) => ({

@@ -1,4 +1,10 @@
-import { dataValuesSchema, MAX_RENDERED_SECTION_LENGTH, sectionIdSchema } from "@forge/schema";
+import {
+  dataValuesSchema,
+  MAX_RENDERED_SECTION_LENGTH,
+  reviewsSchema,
+  reviewsShown,
+  sectionIdSchema,
+} from "@forge/schema";
 import { z } from "zod";
 import type { Logger } from "../logger";
 import type { LiveContent, LiveOverlay } from "../sources";
@@ -6,12 +12,13 @@ import type { LiveContent, LiveOverlay } from "../sources";
 const answerSchema = z.object({
   data: dataValuesSchema,
   rendered: z.record(sectionIdSchema, z.string().max(MAX_RENDERED_SECTION_LENGTH)),
+  reviews: reviewsSchema.optional(),
   maxAgeSeconds: z.number().int().min(1).max(86_400),
 });
 
 /** How long a failed load waits before the next try, while the last overlay (or none) is served. */
 const RETRY_MS = 30_000;
-/** How long one load may take; only the first load of a snapshot holds up a page, and that for `waitMs` at most. */
+/** How long one load may take; it holds up a page for `waitMs` at most. */
 const LOAD_TIMEOUT_MS = 30_000;
 const MAX_ENTRIES = 1_000;
 
@@ -21,8 +28,9 @@ type Entry = { overlay: LiveOverlay | null; expires: number; pending?: Promise<v
  * The live content of published snapshots from the content API:
  * `GET <apiUrl>/internal/sites/<siteId>/snapshots/<snapshotId>/live` with the internal token.
  * An overlay is reused for its `maxAgeSeconds` and then loaded again in the background while
- * the old one is served. The first load of a snapshot holds a page up for `waitMs` at most;
- * when it takes longer or fails, the page is served as published.
+ * the old one is served. The first load of a snapshot, and one that replaces old reviews, holds
+ * a page up for `waitMs` at most; when it takes longer or fails, the page is served as
+ * published, or with the old overlay.
  */
 export function createApiLiveSource(options: {
   apiUrl: string;
@@ -59,8 +67,8 @@ export function createApiLiveSource(options: {
         );
         return null;
       }
-      const { data, rendered, maxAgeSeconds } = parsed.data;
-      return { overlay: { data, rendered }, maxAgeSeconds };
+      const { maxAgeSeconds, ...overlay } = parsed.data;
+      return { overlay, maxAgeSeconds };
     } catch (error) {
       options.logger.warn({ siteId, err: error }, "Live content request failed");
       return null;
@@ -85,7 +93,8 @@ export function createApiLiveSource(options: {
   return {
     async overlay(site, document) {
       const snapshotId = site.publishedSnapshotId;
-      if (!snapshotId || !document.dataSources?.length) return null;
+      if (!snapshotId || (!document.dataSources?.length && reviewsShown(document) === 0))
+        return null;
       const key = `${site.id}/${snapshotId}`;
       let entry = entries.get(key);
       if (!entry) {
@@ -93,7 +102,8 @@ export function createApiLiveSource(options: {
         entries.set(key, entry);
       }
       if (!entry.pending && entry.expires <= now()) refresh(key, site.id, snapshotId, entry);
-      if (entry.overlay || !entry.pending) return entry.overlay;
+      // Old reviews may hold a comment hidden since, so they are shown only when the load is slow.
+      if ((entry.overlay && !entry.overlay.reviews) || !entry.pending) return entry.overlay;
       let timer: NodeJS.Timeout | undefined;
       const waited = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, options.waitMs);

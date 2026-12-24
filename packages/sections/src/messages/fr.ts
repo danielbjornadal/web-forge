@@ -79,8 +79,28 @@ export const fr: Messages = {
     statusConfirmed: "Confirmé",
     statusRequested: "En attente de confirmation",
     statusCancelled: "Annulé",
+    statusCompleted: "Terminé",
+    statusDeclined: "Refusé",
+    statusMissed: "Non honoré",
+    feedbackTitle: "Comment cela s’est-il passé ?",
+    feedbackRating: "Note",
+    feedbackPublish: "Mon commentaire peut être affiché sur le site",
+    feedbackName: "Nom affiché avec le commentaire",
+    feedbackSubmit: "Envoyer mon avis",
+    feedbackSent: "Merci pour votre avis !",
+    feedbackFailed: "L’avis n’a pas été envoyé. Réessayez dans un instant.",
+    feedbackStop: "Ne plus me demander",
+    feedbackStopped: "Nous ne vous demanderons plus votre avis.",
     minutes: "min",
     with: "avec",
+  },
+  reviews: {
+    anonymous: "Client",
+    moderated:
+      "Avis écrits par des clients après une réservation chez nous. Nous les validons avant de les afficher.",
+    unmoderated:
+      "Avis écrits par des clients après une réservation chez nous, affichés sans validation de notre part.",
+    empty: "Les avis des clients s’affichent ici dès que certains sont publiés.",
   },
   previewIssue:
     "Cette section n’apparaît pas sur le site tant que les erreurs ne sont pas corrigées.",

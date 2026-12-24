@@ -3,11 +3,11 @@
  * free, a day and a free time, fills in the form the page holds and books; while the site
  * takes no bookings, the section says so. A page opened from the link in a booking e-mail
  * (`#booking=<token>`) shows that booking, with a button to cancel it while that is
- * allowed. In a draft preview (`data-preview`) the form shows from the start and sends
+ * allowed, and a form for feedback once the customer is asked for it. In a draft preview (`data-preview`) the form shows from the start and sends
  * nothing.
  */
 
-import type { Messages } from "@forge/sections";
+import type { BookingTexts } from "@forge/sections";
 import { bookingTime, bookingZone } from "./booking-time";
 
 type Service = {
@@ -40,6 +40,7 @@ type Managed = BookingTiming & {
   serviceName: string;
   employeeName: string;
   canCancel: boolean;
+  feedback: "open" | "given" | null;
 };
 
 const DAYS_SHOWN = 7;
@@ -48,6 +49,8 @@ const choice =
   "rounded-theme border border-text/30 px-3 py-2 text-left hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-background";
 const fullChoice =
   "cursor-not-allowed rounded-theme border border-text/15 bg-text/10 px-3 py-2 text-left text-muted";
+const control =
+  "mt-1 block w-full rounded-theme border border-text/30 bg-background px-3 py-2.5 font-normal text-text";
 const button =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-theme px-5 py-2.5 font-semibold border-2 border-current text-primary hover:bg-primary/10 disabled:opacity-50";
 
@@ -82,7 +85,7 @@ function addDays(date: string, days: number): string {
 
 function setUp(root: HTMLElement) {
   const endpoint = root.dataset.endpoint ?? "";
-  const texts = JSON.parse(root.dataset.texts ?? "{}") as Messages["booking"];
+  const texts = JSON.parse(root.dataset.texts ?? "{}") as BookingTexts;
   const locale = root.dataset.locale || "nb-NO";
   const norwegian = locale === "nb-NO" || locale === "nn-NO";
   const preview = root.dataset.preview !== undefined;
@@ -144,7 +147,105 @@ function setUp(root: HTMLElement) {
       body: body instanceof URLSearchParams ? body : JSON.stringify(body),
     });
 
-  /** The booking a link names, and cancelling it. */
+  const group = (label: string, children: HTMLElement[]) => {
+    const fieldset = el("fieldset", "space-y-2");
+    fieldset.append(el("legend", "mb-2 font-semibold", label));
+    const row = el("div", "flex flex-wrap gap-2");
+    row.append(...children);
+    fieldset.append(row);
+    return fieldset;
+  };
+
+  /**
+   * A form for a rating and a comment. Only a comment can be shown on the website, so the
+   * choice to allow that comes with one.
+   */
+  const feedbackForm = (token: string) => {
+    const feedback = el("form", "space-y-4");
+    const stars = texts.ratings.map((label, index) => {
+      const value = String(index + 1);
+      const option = el("label", "inline-flex min-h-11 cursor-pointer items-center gap-2 pr-3");
+      const input = el("input", "size-4 accent-primary");
+      Object.assign(input, { type: "radio", name: "rating", value, required: true });
+      input.setAttribute("aria-label", label);
+      const text = el("span", "", `${value} ★`);
+      text.setAttribute("aria-hidden", "true");
+      option.append(input, text);
+      return option;
+    });
+    const comment = el("textarea", control);
+    Object.assign(comment, { name: "comment", rows: 4, maxLength: 1000 });
+    const commentLabel = el("label", "block font-medium", `${texts.comment} (${texts.optional})`);
+    commentLabel.append(comment);
+    const publish = el("input", "mt-1 size-4 shrink-0 accent-primary");
+    Object.assign(publish, { type: "checkbox", name: "publish", value: "yes" });
+    const publishLabel = el("label", "flex items-start gap-3");
+    publishLabel.append(publish, el("span", "", texts.feedbackPublish));
+    const name = el("input", control);
+    Object.assign(name, { name: "displayName", maxLength: 80, autocomplete: "name" });
+    const nameLabel = el("label", "block font-medium", `${texts.feedbackName} (${texts.optional})`);
+    nameLabel.append(name);
+    const showChoices = () => {
+      publishLabel.hidden = !comment.value.trim();
+      nameLabel.hidden = publishLabel.hidden || !publish.checked;
+    };
+    showChoices();
+    feedback.addEventListener("input", showChoices);
+    const send = el("button", button, texts.feedbackSubmit);
+    send.type = "submit";
+    feedback.append(
+      el("h3", "text-xl font-semibold", texts.feedbackTitle),
+      group(texts.feedbackRating, stars),
+      commentLabel,
+      publishLabel,
+      nameLabel,
+      send,
+    );
+    feedback.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (send.disabled) return;
+      send.disabled = true;
+      const body = Object.fromEntries(new FormData(feedback));
+      const response = await post("/feedback", { ...body, token }).catch(() => null);
+      const answer = (await response?.json().catch(() => null)) as { code?: string } | null;
+      if (response?.ok || answer?.code === "feedback_given") {
+        feedback.remove();
+        say(texts.feedbackSent);
+      } else {
+        send.disabled = false;
+        say(texts.feedbackFailed);
+      }
+    });
+    return feedback;
+  };
+
+  /** The question how the booking was, and the choice not to be asked again. */
+  const feedbackBox = (token: string, state: "open" | "given") => {
+    const box = el("div", "space-y-4 border-t border-text/15 pt-6");
+    box.append(state === "open" ? feedbackForm(token) : el("p", "", texts.feedbackSent));
+    const stop = el("button", "min-h-11 text-left text-muted underline", texts.feedbackStop);
+    stop.type = "button";
+    stop.addEventListener("click", async () => {
+      stop.disabled = true;
+      const answer = await post("/stop-feedback", { token }).catch(() => null);
+      if (answer?.ok) stop.remove();
+      else stop.disabled = false;
+      say(answer?.ok ? texts.feedbackStopped : texts.feedbackFailed);
+    });
+    box.append(stop);
+    return box;
+  };
+
+  const statusTexts: Partial<Record<string, string>> = {
+    requested: texts.statusRequested,
+    confirmed: texts.statusConfirmed,
+    completed: texts.statusCompleted,
+    no_show: texts.statusMissed,
+    declined: texts.statusDeclined,
+    cancelled: texts.statusCancelled,
+  };
+
+  /** The booking a link names, cancelling it, and giving feedback on it. */
   const manage = async (token: string) => {
     show();
     form.hidden = true;
@@ -156,14 +257,11 @@ function setUp(root: HTMLElement) {
       return;
     }
     say("");
-    const statusText =
-      booking.status === "confirmed"
-        ? texts.statusConfirmed
-        : booking.status === "requested"
-          ? texts.statusRequested
-          : texts.statusCancelled;
+    const over = Date.parse(booking.endsAt) <= Date.now();
+    // Staff need not mark a booking completed once it has taken place.
+    const shown = over && booking.status === "confirmed" ? "completed" : booking.status;
     const box = el("div", "space-y-3");
-    const statusLine = el("p", "text-muted", statusText);
+    const statusLine = el("p", "text-muted", statusTexts[shown]);
     box.append(
       el("h3", "text-xl font-semibold", texts.manageTitle),
       el(
@@ -190,8 +288,9 @@ function setUp(root: HTMLElement) {
         }
       });
       box.append(cancel);
-    } else if (booking.status === "confirmed" || booking.status === "requested")
+    } else if (shown === "confirmed" || shown === "requested")
       box.append(el("p", "", texts.cannotCancel));
+    if (booking.feedback) box.append(feedbackBox(token, booking.feedback));
     steps.replaceChildren(box);
     root.scrollIntoView({ block: "start" });
   };
@@ -238,15 +337,6 @@ function setUp(root: HTMLElement) {
     render();
   };
 
-  const group = (label: string, children: HTMLElement[]) => {
-    const fieldset = el("fieldset", "space-y-2");
-    fieldset.append(el("legend", "mb-2 font-semibold", label));
-    const row = el("div", "flex flex-wrap gap-2");
-    row.append(...children);
-    fieldset.append(row);
-    return fieldset;
-  };
-
   const render = () => {
     if (!info) return;
     const parts: HTMLElement[] = [];
@@ -280,10 +370,7 @@ function setUp(root: HTMLElement) {
       const employees = info.employees.filter((e) => e.serviceIds.includes(service.id));
       if (employees.length > 1) {
         const label = el("label", "block font-semibold", texts.chooseEmployee);
-        const select = el(
-          "select",
-          "mt-1 block w-full rounded-theme border border-text/30 bg-background px-3 py-2.5 text-text",
-        );
+        const select = el("select", control);
         select.append(new Option(texts.anyone, ""));
         for (const employee of employees)
           select.append(

@@ -14,6 +14,7 @@ import { LogosSection } from "./sections/logos";
 import { MapSection } from "./sections/map";
 import { OpeningHoursSection } from "./sections/opening-hours";
 import { PriceListSection } from "./sections/price-list";
+import { ReviewsSection } from "./sections/reviews";
 import { ServicesSection } from "./sections/services";
 import { TeamSection } from "./sections/team";
 import { TestimonialsSection } from "./sections/testimonials";
@@ -31,6 +32,7 @@ export const builtInSections: Template["sections"] = {
   services: ServicesSection,
   gallery: GallerySection,
   testimonials: TestimonialsSection,
+  reviews: ReviewsSection,
   team: TeamSection,
   priceList: PriceListSection,
   openingHours: OpeningHoursSection,

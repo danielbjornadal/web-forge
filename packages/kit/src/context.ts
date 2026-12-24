@@ -2,6 +2,7 @@ import type {
   DataValue,
   MediaRef,
   MediaVariant,
+  Reviews,
   SiteLocale,
   SiteSettings,
   ThemeTokens,
@@ -40,6 +41,8 @@ export type RenderContextValue = {
   };
   /** Where a booking section's script asks for free times and books; absent where it cannot ask. */
   booking?: { action(sectionId: string): string };
+  /** The comments of customers the site shows; absent where none are loaded. */
+  reviews?: Reviews;
   /** The path of the page being rendered, for marking the current menu item. */
   currentPath: string;
   /** Today in the site's time zone, as an ISO date (`2026-11-26`). */

@@ -1,5 +1,6 @@
 import {
   and,
+  bookingFeedback,
   bookings,
   count,
   customers,
@@ -51,8 +52,8 @@ import type { DaySlots } from "./slots";
 
 /**
  * Booking on a published site, as the renderer forwards it from the booking section:
- * what the section offers, its free times, booking, and seeing or cancelling a booking
- * with the link from its e-mail. A site takes bookings once it is live and booking is
+ * what the section offers, its free times, booking, and seeing, cancelling or giving feedback
+ * on a booking with the link from its e-mail. A site takes bookings once it is live and booking is
  * switched on; the section must be in its published snapshot.
  */
 
@@ -550,6 +551,8 @@ export type ManagedBooking = {
   employeeName: string;
   /** Whether the customer may still cancel it with the link. */
   canCancel: boolean;
+  /** `open` while the customer is asked for feedback, `given` once they have answered. */
+  feedback: "open" | "given" | null;
 };
 
 const linkNotFound = () => new AppError("not_found", "The link names no booking of this site");
@@ -569,10 +572,23 @@ async function bookingOfLink(deps: Pick<ServiceDeps, "db" | "bookings">, input: 
   return row;
 }
 
+/** Whether the customer has been asked about the booking and may answer. */
+const asksFeedback = (
+  booking: typeof bookings.$inferSelect,
+  settings: BookingSettingsView,
+  now: Date,
+): boolean =>
+  settings.feedbackEnabled &&
+  booking.askFeedback &&
+  booking.feedbackSentAt !== null &&
+  (booking.status === "confirmed" || booking.status === "completed") &&
+  booking.endsAt.getTime() <= now.getTime();
+
 function managed(
   booking: typeof bookings.$inferSelect,
   settings: BookingSettingsView,
   now: Date,
+  feedbackGiven = false,
 ): ManagedBooking {
   const deadline = booking.startsAt.getTime() - settings.cancelNoticeHours * 3_600_000;
   return {
@@ -584,16 +600,119 @@ function managed(
     employeeName: booking.employeeName,
     canCancel:
       (busyStatuses as readonly string[]).includes(booking.status) && now.getTime() <= deadline,
+    feedback: feedbackGiven ? "given" : asksFeedback(booking, settings, now) ? "open" : null,
   };
 }
 
-/** The booking a link names, and whether its customer may still cancel it. */
+/** The booking a link names, whether its customer may still cancel it, and whether they are asked for feedback. */
 export async function manageBooking(
   deps: Pick<ServiceDeps, "db" | "clock" | "bookings">,
   input: ManageInput,
 ): Promise<ManagedBooking> {
   const { booking } = await bookingOfLink(deps, input);
-  return managed(booking, await readBookingSettings(deps.db, booking.siteId), deps.clock.now());
+  const settings = await readBookingSettings(deps.db, booking.siteId);
+  const given = await deps.db
+    .select({ id: bookingFeedback.id })
+    .from(bookingFeedback)
+    .where(eq(bookingFeedback.bookingId, booking.id));
+  return managed(booking, settings, deps.clock.now(), given.length > 0);
+}
+
+const visitorText = (maxLength: number) =>
+  z
+    .string()
+    .trim()
+    .max(maxLength)
+    .refine((text) => !hasControlCharacter(text), "Control characters are not allowed");
+
+export const giveFeedbackInputSchema = manageInputSchema.extend({
+  rating: z.number().int().min(1).max(5),
+  comment: visitorText(1000).optional(),
+  /** The name the website shows with the comment. */
+  displayName: visitorText(80).optional(),
+  /** Whether the customer lets the website show the comment. */
+  publish: z.boolean().optional(),
+});
+
+export type GiveFeedbackInput = z.input<typeof giveFeedbackInputSchema>;
+
+/**
+ * Stores what the customer a link belongs to thought of the booking, once. A comment they let
+ * the website show waits for staff, or is published at once on a site that does so; anything
+ * else stays private. Refuses with `409 conflict` and `details.reason` `feedback_given` when
+ * they have answered, and `feedback_closed` when they are not asked.
+ */
+export async function giveFeedback(
+  deps: Pick<ServiceDeps, "db" | "clock" | "bookings">,
+  input: GiveFeedbackInput,
+): Promise<ManagedBooking> {
+  const { siteId, token, rating, ...data } = giveFeedbackInputSchema.parse(input);
+  const { site, booking: named } = await bookingOfLink(deps, { siteId, token });
+  const now = deps.clock.now();
+  return deps.db.transaction(async (tx) => {
+    const [booking] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, named.id))
+      .for("update");
+    if (!booking) throw linkNotFound();
+    const [given] = await tx
+      .select({ id: bookingFeedback.id })
+      .from(bookingFeedback)
+      .where(eq(bookingFeedback.bookingId, booking.id));
+    if (given)
+      throw new AppError("conflict", "Feedback on the booking has been given", {
+        reason: "feedback_given",
+      });
+    const settings = await readBookingSettings(tx, site.id);
+    if (!asksFeedback(booking, settings, now))
+      throw new AppError("conflict", "The booking takes no feedback", {
+        reason: "feedback_closed",
+      });
+    const comment = data.comment || null;
+    const mayShow = comment !== null && data.publish === true;
+    const [row] = await tx
+      .insert(bookingFeedback)
+      .values({
+        siteId: site.id,
+        bookingId: booking.id,
+        rating,
+        comment,
+        displayName: (mayShow && data.displayName?.replace(/\s+/g, " ")) || null,
+        status: !mayShow ? "private" : settings.feedbackAutoPublish ? "published" : "pending",
+        createdAt: now,
+      })
+      .returning();
+    if (!row) throw new Error("Insert returned no row");
+    await recordAudit(tx, {
+      actor: website,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking_feedback.create",
+      details: { feedbackId: row.id, bookingId: booking.id, status: row.status },
+    });
+    return managed(booking, settings, now, true);
+  });
+}
+
+/** Stops asking the customer a link belongs to for feedback, on this and every later booking. */
+export async function stopFeedback(
+  deps: Pick<ServiceDeps, "db" | "bookings">,
+  input: ManageInput,
+): Promise<{ stopped: true }> {
+  const { site, customer } = await bookingOfLink(deps, input);
+  if (!customer.feedbackOptOut)
+    await deps.db.transaction(async (tx) => {
+      await tx.update(customers).set({ feedbackOptOut: true }).where(eq(customers.id, customer.id));
+      await recordAudit(tx, {
+        actor: website,
+        workspaceId: site.workspaceId,
+        siteId: site.id,
+        action: "customer.feedback_opt_out",
+        details: { customerId: customer.id },
+      });
+    });
+  return { stopped: true };
 }
 
 /**

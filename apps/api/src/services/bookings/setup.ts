@@ -13,6 +13,9 @@ import {
   gt,
   inArray,
   max,
+  sites,
+  snapshots,
+  sql,
 } from "@forge/db";
 import { openingHoursSchema } from "@forge/schema";
 import { z } from "zod";
@@ -27,7 +30,9 @@ import {
   type BookingSettingsView,
   busyStatuses,
   lockSiteBookings,
+  MAX_FEEDBACK_DELAY_HOURS,
   readBookingSettings,
+  snapshotHasBooking,
 } from "./common";
 
 /**
@@ -130,13 +135,22 @@ export async function loadSetup(db: DbOrTx, siteId: string): Promise<BookingSetu
   };
 }
 
+/** The setup, and whether the published site has a page with a booking section, where links to a booking lead. */
 export async function getBookingSetup(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
   siteId: string,
-): Promise<BookingSetup> {
+): Promise<BookingSetup & { hasBookingPage: boolean }> {
   const site = await authorizeSite(deps.db, principal, siteId, "read");
-  return loadSetup(deps.db, site.id);
+  const [published] = await deps.db
+    .select({ hasBooking: snapshotHasBooking })
+    .from(sites)
+    .innerJoin(snapshots, eq(snapshots.id, sites.publishedSnapshotId))
+    .where(eq(sites.id, site.id));
+  return {
+    ...(await loadSetup(deps.db, site.id)),
+    hasBookingPage: published?.hasBooking ?? false,
+  };
 }
 
 const nullableText = (maxLength: number) => z.string().trim().max(maxLength).nullable();
@@ -148,36 +162,51 @@ export const updateBookingSettingsInputSchema = z.strictObject({
   horizonDays: z.number().int().min(1).max(365).optional(),
   cancelNoticeHours: z.number().int().min(0).max(720).optional(),
   reminderHours: z.number().int().min(0).max(168).optional(),
+  feedbackEnabled: z.boolean().optional(),
+  feedbackDelayHours: z.number().int().min(0).max(MAX_FEEDBACK_DELAY_HOURS).optional(),
+  feedbackAutoPublish: z.boolean().optional(),
   notifyEmail: z.email().max(254).nullable().optional(),
   hours: openingHoursSchema.nullable().optional(),
 });
 
 export type UpdateBookingSettingsInput = z.input<typeof updateBookingSettingsInputSchema>;
 
-/** Changes the fields sent; `null` clears `notifyEmail` and `hours`. */
+/**
+ * Changes the fields sent; `null` clears `notifyEmail` and `hours`. Switching feedback on asks
+ * about the bookings that end from then on.
+ */
 export async function updateBookingSettings(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "clock">,
   principal: Principal,
   siteId: string,
   input: UpdateBookingSettingsInput,
 ): Promise<BookingSettingsView> {
-  const data = updateBookingSettingsInputSchema.parse(input);
+  const { feedbackEnabled, ...data } = updateBookingSettingsInputSchema.parse(input);
+  const now = deps.clock.now();
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   return deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
     await tx
       .insert(bookingSettings)
-      .values({ siteId: site.id, ...data })
+      .values({ siteId: site.id, ...data, feedbackSince: feedbackEnabled ? now : null })
       .onConflictDoUpdate({
         target: bookingSettings.siteId,
-        set: { ...data, updatedAt: new Date() },
+        set: {
+          ...data,
+          ...(feedbackEnabled !== undefined && {
+            feedbackSince: feedbackEnabled
+              ? sql`coalesce(${bookingSettings.feedbackSince}, ${now.toISOString()}::timestamptz)`
+              : null,
+          }),
+          updatedAt: new Date(),
+        },
       });
     await recordAudit(tx, {
       actor: principal,
       workspaceId: site.workspaceId,
       siteId: site.id,
       action: "booking_settings.update",
-      details: { fields: Object.keys(data) },
+      details: { fields: Object.keys(input) },
     });
     return readBookingSettings(tx, site.id);
   });

@@ -81,9 +81,13 @@ export type SitePageProps = {
   customSection?: CustomSectionRenderer;
 };
 
-/** Whether a built-in section shows a heading of its own: a non-empty `heading`, or opening hours' default one. */
-function hasHeading(section: Section): boolean {
+/**
+ * Whether a built-in section shows a heading of its own: a non-empty `heading`, or opening
+ * hours' default one. A reviews section shows nothing while there are none.
+ */
+function hasHeading(section: Section, hasReviews: boolean): boolean {
   if (!isSectionType(section.type)) return false;
+  if (section.type === "reviews" && !hasReviews) return false;
   const parsed = sectionPropsSchema(section.type).safeParse(section.props);
   if (!parsed.success) return false;
   if (section.type === "openingHours") return true;
@@ -96,22 +100,28 @@ function hasHeading(section: Section): boolean {
  * that is the hero's own heading, so none is chosen; otherwise the first section with a
  * heading. A hero whose props are invalid renders a notice instead, so it does not count.
  */
-function mainHeadingSectionId(sections: readonly Section[]): string | undefined {
-  if (sections.some((section) => section.type === "hero" && hasHeading(section))) return undefined;
-  return sections.find(hasHeading)?.id;
+function mainHeadingSectionId(
+  sections: readonly Section[],
+  hasReviews: boolean,
+): string | undefined {
+  const headed = sections.filter((section) => hasHeading(section, hasReviews));
+  return headed.some((section) => section.type === "hero") ? undefined : headed[0]?.id;
 }
 
 /** The body of a page: the template's Layout with the site's header and footer around the page's sections. */
 export function SitePage({ template, document, page, banner, customSection }: SitePageProps) {
   const { header, footer } = document.site;
   const { Layout } = template;
+  const { reviews } = useRenderContext();
   return (
     <Layout
       banner={banner}
       header={header && <SectionView template={template} section={header} />}
       footer={footer && <SectionView template={template} section={footer} />}
     >
-      <MainHeadingContext value={mainHeadingSectionId(page.sections)}>
+      <MainHeadingContext
+        value={mainHeadingSectionId(page.sections, Boolean(reviews?.items.length))}
+      >
         {page.sections.map((section) => (
           <SectionView
             key={section.id}

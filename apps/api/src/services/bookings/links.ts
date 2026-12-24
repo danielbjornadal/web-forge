@@ -1,13 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, type Booking, domains, eq, type Site, siteHostLabel, snapshots } from "@forge/db";
-import { bookingPagePath, type SiteDocument } from "@forge/schema";
+import { bookingPagePath } from "@forge/schema";
 import { type DbOrTx, isUuid } from "../db";
 import type { BookingSettings } from "../deps";
 
 export type LinkSettings = Pick<BookingSettings, "sitesBaseUrl" | "linkSecret">;
 
 /**
- * The links customers see and cancel their booking with: `<site><page>#booking=<token>`,
+ * The links customers see and cancel their booking with, and give feedback on it: `<site><page>#booking=<token>`,
  * where the token is the booking's id and an HMAC of it. Nothing about the link is stored,
  * so every e-mail about a booking carries the same link, and it works until the booking is
  * deleted or the key changes. The token sits in the address fragment, which browsers do not
@@ -46,9 +46,8 @@ async function siteOrigin(db: DbOrTx, site: Site, sitesBaseUrl: string): Promise
 }
 
 /**
- * The link to see and cancel the booking: on the page it was booked on, or for a booking
- * made in the Studio the first page of the published site with a booking section. None when
- * the site has no such page.
+ * The link to the booking: on the page it was booked on while that has a booking section, else
+ * on the first page of the published site with one. None when the site has no such page.
  */
 export async function manageUrl(
   db: DbOrTx,
@@ -56,15 +55,13 @@ export async function manageUrl(
   site: Site,
   booking: Pick<Booking, "id" | "pagePath">,
 ): Promise<string | undefined> {
-  let path = booking.pagePath;
-  if (!path && site.publishedSnapshotId) {
-    const [snapshot] = await db
-      .select({ document: snapshots.document })
-      .from(snapshots)
-      .where(eq(snapshots.id, site.publishedSnapshotId))
-      .limit(1);
-    path = snapshot ? bookingPagePath(snapshot.document as SiteDocument) : null;
-  }
+  if (!site.publishedSnapshotId) return undefined;
+  const [snapshot] = await db
+    .select({ document: snapshots.document })
+    .from(snapshots)
+    .where(eq(snapshots.id, site.publishedSnapshotId))
+    .limit(1);
+  const path = snapshot && bookingPagePath(snapshot.document, booking.pagePath);
   if (!path) return undefined;
   const origin = await siteOrigin(db, site, settings.sitesBaseUrl);
   return `${origin}${path}#booking=${bookingLinkToken(settings.linkSecret, booking.id)}`;

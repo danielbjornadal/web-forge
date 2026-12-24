@@ -87,6 +87,23 @@ function NumberField({
   );
 }
 
+/** The settings of each card on their own, so saving one card leaves what is typed in the others. */
+function rulesOf({
+  hours: _hours,
+  feedbackEnabled: _enabled,
+  feedbackDelayHours: _delay,
+  feedbackAutoPublish: _publish,
+  ...rules
+}: BookingSettings) {
+  return rules;
+}
+
+const feedbackSettingsOf = ({
+  feedbackEnabled,
+  feedbackDelayHours,
+  feedbackAutoPublish,
+}: BookingSettings) => ({ feedbackEnabled, feedbackDelayHours, feedbackAutoPublish });
+
 function RulesCard({
   siteId,
   settings,
@@ -99,7 +116,8 @@ function RulesCard({
   const { t } = useI18n();
   const save = useSetupSaver(siteId);
   const notifyId = useFieldId();
-  const [value, setValue] = useState(settings);
+  const saved = rulesOf(settings);
+  const [value, setValue] = useState(saved);
   const invalid = (
     [
       [value.slotIntervalMinutes, 5, 240],
@@ -109,14 +127,13 @@ function RulesCard({
       [value.reminderHours, 0, 168],
     ] as const
   ).some(([v, min, max]) => !Number.isInteger(v) || v < min || v > max);
-  const { hours: _hours, ...rules } = value;
   return (
     <Card>
       <form
         className="space-y-4"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!invalid) await save(() => api.updateBookingSettings(siteId, rules));
+          if (!invalid) await save(() => api.updateBookingSettings(siteId, value));
         }}
       >
         <div className="flex items-start justify-between gap-4">
@@ -182,11 +199,78 @@ function RulesCard({
           </FieldShell>
         </div>
         <div className="flex justify-end border-t border-line pt-4">
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={invalid || deepEqual({ ...settings, hours: null }, { ...value, hours: null })}
-          >
+          <Button type="submit" variant="primary" disabled={invalid || deepEqual(saved, value)}>
+            {t.common.save}
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+/** Whether customers are asked for feedback after their booking, when, and what happens to their comments. */
+function FeedbackCard({
+  siteId,
+  setup,
+  live,
+}: {
+  siteId: string;
+  setup: BookingSetup;
+  live: boolean;
+}) {
+  const { t } = useI18n();
+  const save = useSetupSaver(siteId);
+  const saved = feedbackSettingsOf(setup.settings);
+  const [value, setValue] = useState(saved);
+  const delay = value.feedbackDelayHours;
+  const invalid = !Number.isInteger(delay) || delay < 0 || delay > 168;
+  return (
+    <Card>
+      <form
+        className="space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!invalid) await save(() => api.updateBookingSettings(siteId, value));
+        }}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold">{t.bookingSetup.feedback}</h2>
+            <p className="mt-0.5 text-sm text-ink-soft">{t.bookingSetup.feedbackHelp}</p>
+          </div>
+          <Switch
+            label={t.bookingSetup.feedback}
+            checked={value.feedbackEnabled}
+            onChange={(enabled) =>
+              setValue({ ...(enabled ? value : saved), feedbackEnabled: enabled })
+            }
+          />
+        </div>
+        {value.feedbackEnabled && (
+          <>
+            {!setup.hasBookingPage ? (
+              <Notice tone="warn">{t.bookingSetup.feedbackNoPage}</Notice>
+            ) : (
+              !live && <Notice tone="warn">{t.bookingSetup.feedbackNotLive}</Notice>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <NumberField
+                label={t.bookingSetup.feedbackDelay}
+                value={delay}
+                min={0}
+                max={168}
+                onChange={(feedbackDelayHours) => setValue({ ...value, feedbackDelayHours })}
+              />
+            </div>
+            <Checkbox
+              label={t.bookingSetup.feedbackAutoPublish}
+              checked={value.feedbackAutoPublish}
+              onChange={(e) => setValue({ ...value, feedbackAutoPublish: e.target.checked })}
+            />
+          </>
+        )}
+        <div className="flex justify-end border-t border-line pt-4">
+          <Button type="submit" variant="primary" disabled={invalid || deepEqual(saved, value)}>
             {t.common.save}
           </Button>
         </div>
@@ -567,7 +651,7 @@ export function BookingSetupScreen() {
       ) : (
         <div className="space-y-6">
           <RulesCard
-            key={JSON.stringify(setup.data.settings)}
+            key={`rules-${JSON.stringify(rulesOf(setup.data.settings))}`}
             siteId={siteId}
             settings={setup.data.settings}
             live={Boolean(site.data?.liveAt)}
@@ -576,6 +660,12 @@ export function BookingSetupScreen() {
             key={JSON.stringify(setup.data.settings.hours)}
             siteId={siteId}
             settings={setup.data.settings}
+          />
+          <FeedbackCard
+            key={`feedback-${JSON.stringify(feedbackSettingsOf(setup.data.settings))}`}
+            siteId={siteId}
+            setup={setup.data}
+            live={Boolean(site.data?.liveAt)}
           />
           <Card className="space-y-3">
             <div className="flex items-start justify-between gap-3">

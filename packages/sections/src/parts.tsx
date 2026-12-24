@@ -1,5 +1,5 @@
-import { field, Heading, Icon, type IconName, useRenderContext } from "@forge/kit";
-import type { BusinessDetails } from "@forge/schema";
+import { field, Heading, Icon, type IconName, Image, useRenderContext } from "@forge/kit";
+import type { BusinessDetails, ImageValue } from "@forge/schema";
 import { createContext, type ReactNode, use } from "react";
 import { useMessages } from "./messages";
 import { cx, useTemplateStyle } from "./style";
@@ -184,6 +184,66 @@ export function Stars({ rating }: { rating: number }) {
         <Icon key={n} name="star" filled={n <= stars} className="size-5" />
       ))}
     </p>
+  );
+}
+
+/** What a customer said, as an item of a list or a carousel: their stars, words and name. */
+export function QuoteCard({
+  quote,
+  rating,
+  author,
+  detail,
+  image,
+  carousel,
+  mark,
+}: {
+  quote: string;
+  rating?: number | undefined;
+  author: string;
+  /** What stands under the name, such as the customer's role. */
+  detail?: string | undefined;
+  image?: ImageValue | undefined;
+  carousel: boolean;
+  /** Marks the card as a field of its section, from `field()`. */
+  mark?: Record<string, string>;
+}) {
+  const style = useTemplateStyle();
+  return (
+    <li
+      className={cx(
+        style.card,
+        "flex flex-col",
+        carousel && "w-full shrink-0 snap-center sm:w-[80%] lg:w-[60%]",
+      )}
+      data-carousel-item={carousel ? "" : undefined}
+      {...mark}
+    >
+      <figure className="flex h-full flex-col">
+        <Icon name="quote" className="size-8 text-accent" />
+        {rating !== undefined && (
+          <div className="mt-3">
+            <Stars rating={rating} />
+          </div>
+        )}
+        <blockquote className={cx("mt-4 flex-1 text-lg", carousel && "sm:text-xl")}>
+          <p className="whitespace-pre-line break-words">{quote}</p>
+        </blockquote>
+        <figcaption className="mt-6 flex items-center gap-3">
+          {image && (
+            <Image
+              image={image}
+              alt=""
+              sizes="3rem"
+              className="size-12 rounded-full object-cover"
+            />
+          )}
+          <span>
+            <span className="block font-semibold">{author}</span>
+            {detail && <span className="block text-sm text-muted">{detail}</span>}
+          </span>
+        </figcaption>
+      </figure>
+    </li>
   );
 }
 

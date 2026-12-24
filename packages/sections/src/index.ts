@@ -7,6 +7,7 @@ export { mapEmbedUrl, videoEmbedUrl } from "./embeds";
 export { SiteLayout } from "./layout";
 export { type Messages, messages } from "./messages";
 export { type CustomSectionRenderer, SectionView, SitePage, type SitePageProps } from "./page";
+export type { BookingTexts } from "./sections/booking";
 export { classicStyle, modernStyle, type TemplateStyle, useTemplateStyle } from "./style";
 export {
   builtInSections,

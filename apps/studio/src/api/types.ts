@@ -320,6 +320,10 @@ export type BookingSettings = {
   horizonDays: number;
   cancelNoticeHours: number;
   reminderHours: number;
+  /** Customers are asked for feedback after the bookings that end while this is on. */
+  feedbackEnabled: boolean;
+  feedbackDelayHours: number;
+  feedbackAutoPublish: boolean;
   notifyEmail: string | null;
   /** Null: the published opening hours. */
   hours: OpeningHours | null;
@@ -354,6 +358,8 @@ export type BookingSetup = {
   settings: BookingSettings;
   services: BookingServiceView[];
   employees: BookingEmployeeView[];
+  /** Whether the published site has a page with a booking section, where links to a booking lead. */
+  hasBookingPage: boolean;
 };
 
 export type BookingContact = {
@@ -379,7 +385,8 @@ export type BookingView = {
   arrivalWindow: boolean;
   service: { id: string | null; name: string };
   employee: { id: string | null; name: string };
-  customer: BookingContact;
+  /** `feedbackOptOut`: the customer has asked not to be asked for feedback. */
+  customer: BookingContact & { feedbackOptOut: boolean };
   address: string | null;
   comment: string | null;
   /** The name and phone the visitor gave, where the customer's record has others. */
@@ -387,8 +394,33 @@ export type BookingView = {
   /** The consent text the visitor accepted. */
   consent: string | null;
   reminderSentAt: string | null;
+  /** Whether the customer is asked for feedback afterwards, on a site that asks. */
+  askFeedback: boolean;
+  feedbackSentAt: string | null;
+  feedback: Pick<FeedbackView, "id" | "rating" | "comment" | "status"> | null;
   /** The e-mails about the booking that have failed and not gone out. */
   mailProblems: MailProblem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * `private` has no comment or the customer keeps it off the website, `pending` waits for staff,
+ * `published` is on the website and `hidden` was taken off it.
+ */
+export type FeedbackStatus = "private" | "pending" | "published" | "hidden";
+
+/** What a customer thought of a booking. */
+export type FeedbackView = {
+  id: string;
+  status: FeedbackStatus;
+  /** 1 to 5. */
+  rating: number;
+  comment: string | null;
+  /** The name the website shows with the comment. */
+  displayName: string | null;
+  booking: { id: string; startsAt: string; service: string; employee: string };
+  customer: { id: string; name: string };
   createdAt: string;
   updatedAt: string;
 };
@@ -467,5 +499,6 @@ export type NewBooking = {
   startsAt: string;
   address?: string | null;
   comment?: string | null;
+  askFeedback?: boolean;
   notify?: boolean;
 } & ({ customerId: string } | { customer: { name: string; email?: string; phone?: string } });

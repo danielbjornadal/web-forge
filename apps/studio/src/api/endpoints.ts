@@ -26,6 +26,8 @@ import type {
   DaySlots,
   DomainView,
   DraftResult,
+  FeedbackStatus,
+  FeedbackView,
   Invite,
   InviteDetails,
   ItemView,
@@ -412,7 +414,13 @@ export const api = {
   updateBooking: (
     siteId: string,
     bookingId: string,
-    change: { status?: BookingStatus; startsAt?: string; employeeId?: string; notify?: boolean },
+    change: {
+      status?: BookingStatus;
+      startsAt?: string;
+      employeeId?: string;
+      askFeedback?: boolean;
+      notify?: boolean;
+    },
   ) =>
     request<{ booking: BookingView }>(`${site(siteId)}/bookings/${enc(bookingId)}`, {
       method: "PATCH",
@@ -422,6 +430,17 @@ export const api = {
     siteId: string,
     query: { serviceId: string; employeeId?: string; from: string; to: string; except?: string },
   ) => request<{ days: DaySlots[] }>(`${site(siteId)}/booking-slots`, { query }),
+  listFeedback: (
+    siteId: string,
+    query: { status?: FeedbackStatus; limit?: number; offset?: number },
+  ) => request<{ items: FeedbackView[]; total: number }>(`${site(siteId)}/feedback`, { query }),
+  updateFeedback: (siteId: string, feedbackId: string, status: "published" | "hidden") =>
+    request<{ feedback: FeedbackView }>(`${site(siteId)}/feedback/${enc(feedbackId)}`, {
+      method: "PATCH",
+      body: { status },
+    }).then((r) => r.feedback),
+  deleteFeedback: (siteId: string, feedbackId: string) =>
+    request<void>(`${site(siteId)}/feedback/${enc(feedbackId)}`, { method: "DELETE" }),
   listBlocks: (siteId: string, query: { from: string; to: string }) =>
     request<{ blocks: BookingBlock[] }>(`${site(siteId)}/booking-blocks`, { query }).then(
       (r) => r.blocks,

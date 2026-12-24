@@ -79,8 +79,29 @@ export const de: Messages = {
     statusConfirmed: "Bestätigt",
     statusRequested: "Wartet auf Bestätigung",
     statusCancelled: "Abgesagt",
+    statusCompleted: "Abgeschlossen",
+    statusDeclined: "Abgelehnt",
+    statusMissed: "Nicht wahrgenommen",
+    feedbackTitle: "Wie war es?",
+    feedbackRating: "Bewertung",
+    feedbackPublish: "Mein Kommentar darf auf der Website erscheinen",
+    feedbackName: "Name, der dabei steht",
+    feedbackSubmit: "Bewertung senden",
+    feedbackSent: "Vielen Dank für Ihre Bewertung!",
+    feedbackFailed:
+      "Die Bewertung wurde nicht gesendet. Bitte versuchen Sie es gleich noch einmal.",
+    feedbackStop: "Nicht mehr fragen",
+    feedbackStopped: "Wir bitten Sie nicht mehr um eine Bewertung.",
     minutes: "Min.",
     with: "bei",
+  },
+  reviews: {
+    anonymous: "Kundenbewertung",
+    moderated:
+      "Von Kunden nach einer Buchung bei uns geschrieben. Wir geben Bewertungen frei, bevor sie erscheinen.",
+    unmoderated:
+      "Von Kunden nach einer Buchung bei uns geschrieben und ohne unsere Freigabe veröffentlicht.",
+    empty: "Hier erscheinen Kundenbewertungen, sobald welche veröffentlicht sind.",
   },
   previewIssue: "Dieser Abschnitt erscheint erst auf der Website, wenn die Fehler behoben sind.",
   previewIssues: (count) =>

@@ -5,6 +5,7 @@ import { customSectionOperations } from "./custom-sections";
 import { customerOperations } from "./customers";
 import { dataSourceOperations } from "./data-sources";
 import { domainOperations } from "./domains";
+import { feedbackOperations } from "./feedback";
 import { mediaOperations } from "./media";
 import { memberOperations } from "./members";
 import { messageOperations } from "./messages";
@@ -31,6 +32,7 @@ export const areas: Readonly<Record<string, readonly Operation[]>> = {
   "Contact form messages": messageOperations,
   "Booking setup": bookingSetupOperations,
   Bookings: bookingOperations,
+  "Customer feedback": feedbackOperations,
   Customers: customerOperations,
 };
 

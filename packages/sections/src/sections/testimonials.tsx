@@ -1,6 +1,6 @@
-import { Container, field, Icon, Image, Section } from "@forge/kit";
-import { Carousel, headingId, itemKey, SectionIntro, Stars } from "../parts";
-import { cx, useTemplateStyle } from "../style";
+import { Container, field, Section } from "@forge/kit";
+import { Carousel, headingId, itemKey, QuoteCard, SectionIntro } from "../parts";
+import { useTemplateStyle } from "../style";
 import type { SectionComponentProps } from "../types";
 
 export function TestimonialsSection({ id, variant, props }: SectionComponentProps<"testimonials">) {
@@ -8,42 +8,16 @@ export function TestimonialsSection({ id, variant, props }: SectionComponentProp
   const carousel = variant === "carousel";
 
   const items = props.items.map((item, index) => (
-    <li
+    <QuoteCard
       key={itemKey(index, item.author)}
-      className={cx(
-        style.card,
-        "flex flex-col",
-        carousel && "w-full shrink-0 snap-center sm:w-[80%] lg:w-[60%]",
-      )}
-      data-carousel-item={carousel ? "" : undefined}
-      {...field(`items.${index}`)}
-    >
-      <figure className="flex h-full flex-col">
-        <Icon name="quote" className="size-8 text-accent" />
-        {item.rating !== undefined && (
-          <div className="mt-3">
-            <Stars rating={item.rating} />
-          </div>
-        )}
-        <blockquote className={cx("mt-4 flex-1 text-lg", carousel && "sm:text-xl")}>
-          <p className="whitespace-pre-line">{item.quote}</p>
-        </blockquote>
-        <figcaption className="mt-6 flex items-center gap-3">
-          {item.image && (
-            <Image
-              image={item.image}
-              alt=""
-              sizes="3rem"
-              className="size-12 rounded-full object-cover"
-            />
-          )}
-          <span>
-            <span className="block font-semibold">{item.author}</span>
-            {item.role && <span className="block text-sm text-muted">{item.role}</span>}
-          </span>
-        </figcaption>
-      </figure>
-    </li>
+      quote={item.quote}
+      rating={item.rating}
+      author={item.author}
+      detail={item.role}
+      image={item.image}
+      carousel={carousel}
+      mark={field(`items.${index}`)}
+    />
   ));
 
   return (

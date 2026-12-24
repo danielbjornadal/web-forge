@@ -1,31 +1,37 @@
 import { and, eq, sites, snapshots } from "@forge/db";
-import type { DataValues } from "@forge/schema";
+import { type DataValues, type Reviews, reviewsShown } from "@forge/schema";
 import { AppError } from "../errors";
+import { publishedReviews } from "./bookings/feedback";
 import { osloDate, renderCustomSections } from "./custom-render";
 import { readDataValues } from "./data/values";
 import { isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
 
 /**
- * What changes on a published page as its data sources change: their values, the HTML of
- * the custom sections that read them, and how long the renderer may reuse this answer.
+ * What changes on a published page without a publish: the values of its data sources, the HTML
+ * of the custom sections that read them, the published comments of customers for its reviews
+ * sections, and how long the renderer may reuse this answer.
  */
 export type LiveContent = {
   data: DataValues;
   rendered: Record<string, string>;
+  reviews?: Reviews;
   maxAgeSeconds: number;
 };
 
-/** How long an answer for a snapshot without data sources holds: nothing in it changes. */
+/** How long an answer holds for a snapshot in which nothing changes. */
 const STATIC_MAX_AGE_SECONDS = 3600;
+/** How long an answer with reviews holds, so a comment that is hidden soon leaves the site; no data source is due sooner. */
+const REVIEWS_MAX_AGE_SECONDS = 60;
 const LIVE_RENDER_BUDGET_MS = 8000;
 
 /**
  * The live content of a site's published snapshot: each data source's value, fetched when due
  * (the snapshot's own value when it cannot be), and the custom sections that read data
  * rendered with it, from the bundles stored with the snapshot, so later edits of the draft
- * never show. A section that does not render is left out and keeps its published HTML. A
- * snapshot that is not the site's published one answers `not_found`.
+ * never show. A section that does not render is left out and keeps its published HTML. For a
+ * snapshot with a reviews section, the site's published comments. A snapshot that is not the
+ * site's published one answers `not_found`.
  */
 export async function liveContent(
   deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "logger">,
@@ -47,8 +53,13 @@ export async function liveContent(
   const owner = row.workspaceId;
   const { document } = row;
   const sources = document.dataSources ?? [];
+  const shown = reviewsShown(document);
+  const reviews = shown > 0 && {
+    reviews: await publishedReviews(deps.db, siteId, shown),
+    maxAgeSeconds: REVIEWS_MAX_AGE_SECONDS,
+  };
   if (sources.length === 0)
-    return { data: {}, rendered: {}, maxAgeSeconds: STATIC_MAX_AGE_SECONDS };
+    return { data: {}, rendered: {}, maxAgeSeconds: STATIC_MAX_AGE_SECONDS, ...reviews };
 
   const published = document.data ?? {};
   for (const source of sources)
@@ -86,5 +97,6 @@ export async function liveContent(
     data,
     rendered,
     maxAgeSeconds: Math.min(...sources.map((source) => source.refreshSeconds)),
+    ...reviews,
   };
 }

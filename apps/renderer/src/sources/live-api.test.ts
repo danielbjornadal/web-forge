@@ -13,23 +13,25 @@ const site: RendererSite = {
   liveAt: new Date("2026-12-01T10:00:00Z"),
 };
 const document = {
+  pages: [],
   dataSources: [
     { slug: "bookings", name: "Bookings", url: "https://bookings.example/api", refreshSeconds: 60 },
   ],
-} as SiteDocument;
+} as unknown as SiteDocument;
 const answer = {
   data: { bookings: { value: { available_today: 47 }, fetchedAt: "2026-12-03T14:30:07Z" } },
   rendered: { availability: "<section>47</section>" },
   maxAgeSeconds: 60,
 };
 
-const source = (fetch: typeof globalThis.fetch) =>
+const source = (fetch: typeof globalThis.fetch, now?: () => number) =>
   createApiLiveSource({
     apiUrl: "http://api.test",
     token: "internal-token",
     logger: pino({ level: "silent" }),
     waitMs: 50,
     fetch,
+    ...(now && { now }),
   });
 
 it("serves the page as published while the first load is slow, and the overlay once it is in", async () => {
@@ -47,6 +49,25 @@ it("serves the page as published while the first load is slow, and the overlay o
     data: answer.data,
     rendered: answer.rendered,
   });
+});
+
+it("does not show a hidden comment once the answer it came with has expired", async () => {
+  const withReviews = {
+    pages: [
+      { id: "home", path: "/", title: "Hjem", sections: [{ id: "r", type: "reviews", props: {} }] },
+    ],
+  } as unknown as SiteDocument;
+  const review = { rating: 1, comment: "Hidden later", month: "2026-12" };
+  let items = [review];
+  let clock = 0;
+  const live = source(
+    async () => Response.json({ ...answer, reviews: { moderated: false, items } }),
+    () => clock,
+  );
+  expect((await live.overlay(site, withReviews))?.reviews?.items).toEqual([review]);
+  items = [];
+  clock = 60_000;
+  expect((await live.overlay(site, withReviews))?.reviews?.items).toEqual([]);
 });
 
 it.each([

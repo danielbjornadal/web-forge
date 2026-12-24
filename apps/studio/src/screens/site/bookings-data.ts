@@ -133,6 +133,7 @@ export function useBookingActions(siteId: string) {
           status?: BookingStatus;
           startsAt?: string;
           employeeId?: string;
+          askFeedback?: boolean;
           notify?: boolean;
         },
       ): Promise<BookingView> => {

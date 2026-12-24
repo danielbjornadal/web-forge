@@ -4,6 +4,7 @@ import type { RenderContextValue } from "@forge/kit";
 import {
   type Issue,
   localeOfPrefix,
+  type Reviews,
   type SiteDocument,
   type SiteLocale,
   siteLanguages,
@@ -16,6 +17,7 @@ import {
   type BookingAction,
   type BookingSettings,
   bookingRequest,
+  isLinkAction,
   previewBookingRequest,
 } from "./booking/route";
 import { clientIp, crossOriginPost, type FormSettings, receiveFormPost } from "./forms/route";
@@ -41,7 +43,7 @@ const mediaPath = /^\/_media\/([^/]+)\/([^/]+)$/;
 const formPath = /^(?:\/([a-z]{2}))?\/_forge\/forms\/([A-Za-z0-9_-]{1,64})$/;
 const previewFormPath = /^\/_preview\/[^/]+(?:\/[a-z]{2})?\/_forge\/forms\/[^/]+$/;
 const bookingRequestPath =
-  /^(?:\/([a-z]{2}))?\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(?:\/(slots|manage|cancel))?$/;
+  /^(?:\/([a-z]{2}))?\/_forge\/booking\/([A-Za-z0-9_-]{1,64})(?:\/(slots|manage|cancel|feedback|stop-feedback))?$/;
 const previewBookingPath = /^\/_preview\/[^/]+(?:\/[a-z]{2})?\/_forge\/booking\//;
 /** The requests that go on to the API: contact form posts and the booking sections' requests. */
 const forwardedPath = /^(?:\/_preview\/[^/]+)?(?:\/[a-z]{2})?\/_forge\/(?:forms|booking)\//;
@@ -55,8 +57,7 @@ const noStoreHeaders = { Allow: "GET, POST", "Cache-Control": "no-store" };
 
 /** What a request to a booking path asks for, or null for a method the path does not take. */
 function bookingActionOf(method: string, sub: string | undefined): BookingAction | null {
-  if (method === "POST")
-    return sub === undefined ? "book" : sub === "manage" || sub === "cancel" ? sub : null;
+  if (method === "POST") return sub === undefined ? "book" : isLinkAction(sub) ? sub : null;
   if (method === "GET" || method === "HEAD")
     return sub === undefined ? "info" : sub === "slots" ? "slots" : null;
   return null;
@@ -67,7 +68,7 @@ export type AppDeps = {
   logger: Logger;
   hosts: HostResolver;
   documents: DocumentSource;
-  /** The live content of published documents with data sources; absent, they are served as published. */
+  /** The live content of published documents with data sources or reviews; absent, they are served as published. */
   live?: LiveContent;
   media: MediaStore;
   assets: SiteAssets;
@@ -240,8 +241,10 @@ export function createApp(deps: AppDeps) {
       document: SiteDocument;
       /** The further languages to serve under their prefixes. */
       served: readonly SiteLocale[];
-      /** What changed on the published page since it was published, from its data sources. */
+      /** What changed on the published page since it was published, from its data sources and reviews. */
       overlay?: LiveOverlay | null | undefined;
+      /** The comments of customers a draft's reviews sections show; a published page's come with its overlay. */
+      reviews?: Reviews | undefined;
       template: Template;
       urls: SiteUrls;
       requestPath: string;
@@ -273,6 +276,7 @@ export function createApp(deps: AppDeps) {
       studioOrigin: deps.studioOrigin,
       now: now(),
       form: input.form,
+      reviews: input.overlay?.reviews ?? input.reviews,
       languages: pageLanguages(input.document, input.served, page.id, locale, input.urls),
       ...(deps.bookings && {
         booking: { action: (sectionId: string) => bookingPath(urls, sectionId) },
@@ -337,6 +341,7 @@ export function createApp(deps: AppDeps) {
       mode: "preview",
       noindex: true,
       issues: result.issues,
+      reviews: result.reviews,
       headers: previewHeaders,
       form: formContext(result.siteId),
     });

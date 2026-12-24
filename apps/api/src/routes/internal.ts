@@ -9,12 +9,15 @@ import {
   createPublicBooking,
   draftBookingInfo,
   draftSlots,
+  type GiveFeedbackInput,
+  giveFeedback,
   type ManageInput,
   manageBooking,
   type PublicBookingDeps,
   type PublicBookingInput,
   publicBookingInfo,
   publicSlots,
+  stopFeedback,
 } from "../services/bookings/public";
 import type { ServiceDeps } from "../services/deps";
 import {
@@ -93,6 +96,22 @@ export function internalRoutes(options: InternalOptions) {
     .post("/sites/:siteId/bookings/cancel", async (c) =>
       c.json(
         await cancelBookingByLink(options.bookings, {
+          ...((await readJson(c)) as Omit<ManageInput, "siteId">),
+          siteId: c.req.param("siteId"),
+        }),
+      ),
+    )
+    .post("/sites/:siteId/bookings/feedback", async (c) =>
+      c.json(
+        await giveFeedback(options.bookings, {
+          ...((await readJson(c)) as Omit<GiveFeedbackInput, "siteId">),
+          siteId: c.req.param("siteId"),
+        }),
+      ),
+    )
+    .post("/sites/:siteId/bookings/stop-feedback", async (c) =>
+      c.json(
+        await stopFeedback(options.bookings, {
           ...((await readJson(c)) as Omit<ManageInput, "siteId">),
           siteId: c.req.param("siteId"),
         }),

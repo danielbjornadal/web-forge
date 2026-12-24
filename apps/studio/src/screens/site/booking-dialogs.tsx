@@ -12,7 +12,7 @@ import type {
   DaySlots,
 } from "../../api/types";
 import { type Messages, useI18n } from "../../i18n";
-import { formatCalendarDate, formatTime, formatTimeRange } from "../../i18n/format";
+import { formatCalendarDate, formatDateTime, formatTime, formatTimeRange } from "../../i18n/format";
 import { Button } from "../../ui/button";
 import { cx } from "../../ui/cx";
 import { Dialog } from "../../ui/dialog";
@@ -20,6 +20,7 @@ import { Checkbox, FieldShell, Input, Select, Textarea, useFieldId } from "../..
 import { Badge, type BadgeTone, Notice, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
 import { nextStatuses, todayInNorway, useBookingActions, useSlots } from "./bookings-data";
+import { Rating } from "./rating";
 
 export const statusTone: Record<BookingStatus, BadgeTone> = {
   requested: "warn",
@@ -225,6 +226,24 @@ export function BookingDialog({
       setBusy(false);
     }
   };
+  /** Stays open: whether to ask for feedback is no step in handling the booking. */
+  const setAskFeedback = async (askFeedback: boolean) => {
+    setBusy(true);
+    try {
+      const updated = await actions.update(booking.id, { askFeedback });
+      setItems((all) => all.map((b) => (b.id === updated.id ? updated : b)));
+    } catch (error) {
+      toast.show({ tone: "error", message: bookingFailure(error, t) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const mayAskFeedback =
+    setup?.settings.feedbackEnabled === true &&
+    booking.customer.email !== null &&
+    booking.feedbackSentAt === null &&
+    !booking.feedback &&
+    ["requested", "confirmed", "completed"].includes(booking.status);
   const employees =
     setup?.employees.filter(
       (e) => e.active && booking.service.id && e.serviceIds.includes(booking.service.id),
@@ -329,6 +348,24 @@ export function BookingDialog({
                 <dd>{booking.consent}</dd>
               </>
             )}
+            {(booking.feedback || booking.feedbackSentAt) && (
+              <>
+                <dt className="text-ink-soft">{t.bookings.feedback}</dt>
+                <dd className="whitespace-pre-wrap">
+                  {booking.feedback ? (
+                    <>
+                      <Rating value={booking.feedback.rating} />
+                      {booking.feedback.comment && (
+                        <span className="block">{booking.feedback.comment}</span>
+                      )}
+                    </>
+                  ) : (
+                    booking.feedbackSentAt &&
+                    t.bookings.feedbackAsked(formatDateTime(booking.feedbackSentAt, locale))
+                  )}
+                </dd>
+              </>
+            )}
           </dl>
           {moving ? (
             <div className="space-y-3 border-t border-line pt-4">
@@ -403,6 +440,19 @@ export function BookingDialog({
                 )}
             </div>
           )}
+          {mayAskFeedback &&
+            !moving &&
+            (booking.customer.feedbackOptOut ? (
+              <p className="text-sm text-ink-soft">{t.bookings.feedbackOptOut}</p>
+            ) : (
+              <Checkbox
+                className="flex"
+                label={t.bookings.askFeedback}
+                checked={booking.askFeedback}
+                disabled={busy}
+                onChange={(e) => void setAskFeedback(e.target.checked)}
+              />
+            ))}
           {booking.customer.email && (moving || offered.length > 0) && (
             <Checkbox
               label={t.bookings.notify}
@@ -466,6 +516,7 @@ export function NewBookingDialog({
   const [contact, setContact] = useState({ name: "", email: "", phone: "" });
   const [address, setAddress] = useState("");
   const [comment, setComment] = useState("");
+  const [askFeedback, setAskFeedback] = useState(true);
   const [notify, setNotify] = useState(true);
   const [saving, setSaving] = useState(false);
   const service = services.find((s) => s.id === serviceId) ?? services[0];
@@ -486,6 +537,7 @@ export function NewBookingDialog({
     setContact({ name: "", email: "", phone: "" });
     setAddress("");
     setComment("");
+    setAskFeedback(true);
     setNotify(true);
   };
   const close = () => {
@@ -507,6 +559,7 @@ export function NewBookingDialog({
         startsAt: slot.startsAt,
         ...(address.trim() && { address: address.trim() }),
         ...(comment.trim() && { comment: comment.trim() }),
+        askFeedback,
         notify,
         ...(customer
           ? { customerId: customer.id }
@@ -693,6 +746,14 @@ export function NewBookingDialog({
                 onChange={(e) => setComment(e.target.value)}
               />
             </FieldShell>
+            {setup?.settings.feedbackEnabled && (customer?.email || contact.email.trim()) && (
+              <Checkbox
+                className="flex"
+                label={t.bookings.askFeedback}
+                checked={askFeedback}
+                onChange={(e) => setAskFeedback(e.target.checked)}
+              />
+            )}
             {(customer?.email || contact.email.trim()) && (
               <Checkbox
                 label={t.bookings.notify}

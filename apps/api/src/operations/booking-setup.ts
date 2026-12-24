@@ -70,6 +70,9 @@ const settings: BookingSettingsView = {
   horizonDays: 60,
   cancelNoticeHours: 24,
   reminderHours: 24,
+  feedbackEnabled: true,
+  feedbackDelayHours: 24,
+  feedbackAutoPublish: false,
   notifyEmail: "post@example.com",
   hours: null,
 };
@@ -81,21 +84,25 @@ export const bookingSetupOperations = [
     route: "GET /sites/:siteId/booking-setup",
     agents: "read",
     description:
-      "The booking rules, services and employees of a site. hours are null when they follow the published opening hours (settings) or the site's booking hours (an employee). Needs sites:read.",
+      "The booking rules, services and employees of a site. hours are null when they follow the published opening hours (settings) or the site's booking hours (an employee). hasBookingPage tells whether the published site has a page with a booking section, where the links in booking e-mails lead. Needs sites:read.",
     input: z.strictObject({ siteId }),
     run: ({ deps, principal }, input) => getBookingSetup(deps, principal, input.siteId),
-    example: { settings, services: [service], employees: [employee] },
+    example: { settings, services: [service], employees: [employee], hasBookingPage: true },
   }),
   operation({
     name: "updateBookingSettings",
     route: "PATCH /sites/:siteId/booking-setup",
     agents: "confirm",
     description:
-      "Changes the booking rules sent. Visitors can book once the site is live and enabled is true. Needs sites:write.",
+      "Changes the booking rules sent. Visitors can book once the site is live and enabled is true. With feedbackEnabled, customers are e-mailed after the bookings that end from then on and asked for a rating and a comment; without hasBookingPage in getBookingSetup none is sent. Needs sites:write.",
     input: z.strictObject({
       siteId,
       ...rules,
       reminderHours: rules.reminderHours.describe("before a booking; 0 sends none"),
+      feedbackDelayHours: rules.feedbackDelayHours.describe("after the end of a booking"),
+      feedbackAutoPublish: rules.feedbackAutoPublish.describe(
+        "comments show on the site without waiting for updateFeedback",
+      ),
       notifyEmail: rules.notifyEmail.describe("hears of every booking"),
       hours: rules.hours.describe("null follows the published opening hours"),
     }),

@@ -16,6 +16,7 @@ import { Drawer } from "../../ui/dialog";
 import { Icon, Notice, Spinner } from "../../ui/misc";
 import { useRequestedCount } from "./bookings-data";
 import { useLiveSiteUrl, useSite } from "./data";
+import { usePendingFeedbackCount } from "./feedback-data";
 import { useUnreadCount } from "./inbox-data";
 import { allowedGroups, type SiteScreenGroupEntry, startScreen } from "./site-screens";
 
@@ -45,8 +46,9 @@ export function SiteLayout() {
   const site = useSite(siteId);
   const liveSiteUrl = useLiveSiteUrl();
   const unread = useUnreadCount(siteId).data ?? 0;
-  const requested =
-    useRequestedCount(siteId, site.data?.actions.includes("bookings") === true).data ?? 0;
+  const handlesBookings = site.data?.actions.includes("bookings") === true;
+  const requested = useRequestedCount(siteId, handlesBookings).data ?? 0;
+  const pendingFeedback = usePendingFeedbackCount(siteId, handlesBookings).data ?? 0;
   const inEditor = useMatch({ path: "/sites/:siteId/edit", end: false }) !== null;
   // The drawer is open on the address it was opened on, so following a link closes it.
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -60,6 +62,7 @@ export function SiteLayout() {
   const badges: Record<string, Badge> = {
     inbox: { count: unread, label: t.nav.unread },
     bookings: { count: requested, label: t.nav.requested },
+    feedback: { count: pendingFeedback, label: t.nav.pendingFeedback },
   };
   const nav = (
     <SiteNav
@@ -73,7 +76,7 @@ export function SiteLayout() {
   const menuButton = (
     <MenuButton
       name={site.data?.name ?? "…"}
-      count={unread + requested}
+      count={unread + requested + pendingFeedback}
       open={drawerOpen}
       onOpen={() => setDrawerPath(pathname)}
     />

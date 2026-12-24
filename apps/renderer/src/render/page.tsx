@@ -1,5 +1,5 @@
 import { RenderContext, type RenderContextValue, type ResolvedMedia } from "@forge/kit";
-import type { Issue, Page, SiteDocument } from "@forge/schema";
+import type { Issue, Page, Reviews, SiteDocument } from "@forge/schema";
 import { themeToCss } from "@forge/schema";
 import { messages, SitePage, type Template } from "@forge/sections";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -40,6 +40,8 @@ export type PageRenderInput = {
   languages?: readonly PageLanguage[];
   /** Where booking sections send their requests; absent where they cannot ask for free times. */
   booking?: NonNullable<RenderContextValue["booking"]>;
+  /** The comments of customers for reviews sections. */
+  reviews?: Reviews | undefined;
 };
 
 /** Whether the page holds a booking section. */
@@ -101,6 +103,7 @@ export function createRenderContext(input: PageRenderInput): RenderContextValue 
         })),
       }),
     ...(input.booking && { booking: input.booking }),
+    ...(input.reviews && { reviews: input.reviews }),
     currentPath: input.page.path,
     today: osloDate(input.now),
     renderedAt: input.now.getTime(),
