@@ -6,6 +6,8 @@ export const scopes = [
   "content:read",
   "workspace:admin",
   "bookings",
+  "members",
+  "sites:delete",
 ] as const;
 
 export type Scope = (typeof scopes)[number];

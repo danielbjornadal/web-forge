@@ -471,6 +471,12 @@ export async function createCustomer(
   return customerView(row);
 }
 
+const updateCustomerInputSchema = customerInputSchema
+  .partial()
+  .refine((details) => Object.values(details).some((value) => value !== undefined), {
+    message: "Send at least one detail to change",
+  });
+
 export async function updateCustomer(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
@@ -478,7 +484,7 @@ export async function updateCustomer(
   customerId: string,
   input: Partial<CustomerInput>,
 ): Promise<CustomerView> {
-  const { email, ...data } = customerInputSchema.partial().parse(input);
+  const { email, ...data } = updateCustomerInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   if (!isUuid(customerId)) throw customerNotFound();
   const lower = email?.toLowerCase() ?? email;

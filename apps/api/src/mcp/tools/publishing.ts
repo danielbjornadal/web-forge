@@ -5,16 +5,18 @@ import { z } from "zod";
 import { createClaimLink, createClaimLinkInputSchema } from "../../services/claims";
 import { getDraft } from "../../services/draft";
 import { createPreviewLink, createPreviewLinkInputSchema } from "../../services/preview";
-import { listSnapshots, publishSite, rollbackSite } from "../../services/publish";
+import { getSnapshot, listSnapshots, publishSite, rollbackSite } from "../../services/publish";
 import { createScreenshotLink } from "../../services/screenshot-links";
 import { getSite } from "../../services/sites";
 import { siteId } from "../inputs";
 import { captureScreenshot } from "../screenshot";
-import { annotations, defineTool, type ToolContext } from "../tool";
-import { groupIssues, osloTime, siteAddress } from "../views";
+import { annotations, defineTool, type ToolContext, ToolFailure } from "../tool";
+import { groupIssues, osloTime, sectionOutline, siteAddress } from "../views";
 
 /** How long the preview link the screenshot service loads lives. */
 const CAPTURE_PREVIEW_TTL_SECONDS = 300;
+
+const snapshotId = z.string().describe("A snapshot id from forge_list_snapshots.");
 
 const snapshotOutput = z.looseObject({
   snapshot: z.looseObject({ id: z.string(), number: z.number() }),
@@ -200,6 +202,46 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
   defineTool(
     server,
     ctx,
+    "forge_get_snapshot",
+    {
+      title: "Get a snapshot",
+      description:
+        "What the site held in a published version: its settings and the outline of its pages, and with path that page in full with every section's props. Use it to compare with the draft or to bring back content that was changed; forge_rollback_site serves the whole version again.",
+      input: z.strictObject({
+        siteId,
+        snapshotId,
+        path: pagePathSchema.optional().describe("The path of a page to answer in full."),
+      }),
+      output: snapshotOutput,
+      annotations: annotations.read,
+    },
+    async ({ siteId: site, snapshotId: id, path }) => {
+      const { snapshot, document } = await getSnapshot(deps, principal, site, id);
+      const page = document.pages.find((p) => p.path === path);
+      if (path !== undefined && !page)
+        throw new ToolFailure("not_found", `The snapshot has no page at ${path}`, {
+          paths: document.pages.map((p) => p.path),
+        });
+      return {
+        summary: `Snapshot ${snapshot.number}, published ${osloTime(snapshot.createdAt)}: ${document.pages.length} pages${page ? `, with ${page.path} in full` : ""}.`,
+        data: {
+          snapshot,
+          settings: document.site,
+          pages: document.pages.map(({ id: pageId, path: at, title, sections }) => ({
+            id: pageId,
+            path: at,
+            title,
+            sections: sections.map(sectionOutline),
+          })),
+          ...(page && { page }),
+        },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
     "forge_rollback_site",
     {
       title: "Roll back the site",
@@ -207,13 +249,13 @@ export function registerPublishingTools(server: McpServer, ctx: ToolContext) {
         "Serves an earlier snapshot of the site again. The draft stays as it is; the next publish replaces the rollback.",
       input: z.strictObject({
         siteId,
-        snapshotId: z.string().describe("A snapshot id from forge_list_snapshots."),
+        snapshotId,
       }),
       output: snapshotOutput,
       annotations: { ...annotations.update, destructiveHint: true },
     },
-    async ({ siteId: site, snapshotId }) => {
-      const snapshot = await rollbackSite(deps, principal, site, snapshotId);
+    async ({ siteId: site, snapshotId: id }) => {
+      const snapshot = await rollbackSite(deps, principal, site, id);
       return { summary: `Serving snapshot ${snapshot.number} again.`, data: { snapshot } };
     },
   );

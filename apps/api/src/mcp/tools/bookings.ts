@@ -24,7 +24,7 @@ const setupOutput = z.looseObject({
 
 /**
  * Booking setup for agents: the rules, services and employees a site's booking section
- * offers. Bookings and customers stay with the business in the Studio.
+ * offers.
  */
 export function registerBookingTools(server: McpServer, ctx: ToolContext) {
   const { deps, principal } = ctx;

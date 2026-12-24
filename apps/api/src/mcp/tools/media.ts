@@ -1,14 +1,17 @@
+import { buffer } from "node:stream/consumers";
 import { mediaKinds } from "@forge/schema";
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { ContentBlock, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { AppError } from "../../errors";
 import {
   deleteMedia,
+  getMedia,
   importMediaFromUrl,
   importMediaInputSchema,
   listMedia,
   listMediaInputSchema,
   type MediaView,
+  openMediaContent,
   reprocessMedia,
   updateMedia,
   updateMediaInputSchema,
@@ -20,6 +23,13 @@ import { mediaSummary } from "../views";
 
 /** The largest file `forge_upload_media` takes in one call. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+/** The largest PDF `forge_get_media` answers. */
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+/** The widest copy of an image it shows. */
+const SHOWN_IMAGE_WIDTH = 1600;
+/** The longest text it answers in full; a longer one comes back cut. */
+const MAX_TEXT_CHARS = 64_000;
 
 const alt = z
   .string()
@@ -42,8 +52,55 @@ const stored = (result: { media: MediaView; created: boolean }) => ({
   data: { media: mediaSummary(result.media), created: result.created },
 });
 
+/** The file name of the largest WebP copy that is not too wide to show. */
+function shownCopy(media: MediaView): string | undefined {
+  const [largest] = media.variants
+    .filter((v) => v.format === "webp" && v.width <= SHOWN_IMAGE_WIDTH)
+    .toSorted((a, b) => b.width - a.width);
+  return largest?.storageKey.split("/").pop();
+}
+
+const isText = (media: MediaView) =>
+  media.mime === "image/svg+xml" ||
+  media.mime === "application/json" ||
+  media.mime.startsWith("text/");
+
 export function registerMediaTools(server: McpServer, ctx: ToolContext) {
   const { deps, principal } = ctx;
+
+  /** The file as an agent can take it in, or null with why it is left out. */
+  async function shown(
+    site: string,
+    media: MediaView,
+  ): Promise<{ content: ContentBlock | null; note: string }> {
+    const read = async (variant?: string) =>
+      buffer((await openMediaContent(deps, principal, site, media.id, variant)).body);
+    const copy = shownCopy(media);
+    if (copy) {
+      const data = (await read(copy)).toString("base64");
+      return {
+        content: { type: "image", data, mimeType: "image/webp" },
+        note: "shown as a resized copy",
+      };
+    }
+    if (isText(media)) {
+      const text = (await read()).toString("utf8");
+      const cut = text.length > MAX_TEXT_CHARS;
+      return {
+        content: { type: "text", text: cut ? `${text.slice(0, MAX_TEXT_CHARS)}…` : text },
+        note: cut ? `its first ${MAX_TEXT_CHARS} characters` : "its text in full",
+      };
+    }
+    if (media.mime === "application/pdf" && media.byteSize <= MAX_PDF_BYTES) {
+      const blob = (await read()).toString("base64");
+      const uri = `forge://sites/${site}/media/${media.id}`;
+      return {
+        content: { type: "resource", resource: { uri, mimeType: media.mime, blob } },
+        note: "attached",
+      };
+    }
+    return { content: null, note: "details only: the file is too large or not one to show" };
+  }
 
   defineTool(
     server,
@@ -121,6 +178,28 @@ export function registerMediaTools(server: McpServer, ctx: ToolContext) {
       return {
         summary: `${media.length} of ${total} media items`,
         data: { media: media.map(mediaSummary), total },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_get_media",
+    {
+      title: "Get media",
+      description: `One media item with its file: an image as a copy at most ${SHOWN_IMAGE_WIDTH} pixels wide, SVG, JSON, TXT and CSV as text, a PDF up to ${MAX_PDF_BYTES / 1024 / 1024} MB as a file. Video, audio and larger PDFs answer their details only. Use it to see what an image shows before you write its alt text or place it.`,
+      input: z.strictObject({ siteId, mediaId }),
+      output: z.looseObject({ media: z.looseObject({ id: z.string(), kind: z.string() }) }),
+      annotations: annotations.read,
+    },
+    async ({ siteId: site, mediaId: id }) => {
+      const media = await getMedia(deps, principal, site, id);
+      const { content, note } = await shown(site, media);
+      return {
+        summary: `${media.kind} ${media.id}${imageFacts(media)}, ${media.byteSize} bytes, ${note}.`,
+        content: content ? [content] : [],
+        data: { media: mediaSummary(media) },
       };
     },
   );

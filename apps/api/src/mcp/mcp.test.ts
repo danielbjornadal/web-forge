@@ -2,6 +2,7 @@ import { createDb } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { pino } from "pino";
+import sharp from "sharp";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   allScopes,
@@ -13,23 +14,27 @@ import {
 } from "../../test/support";
 import { createApp } from "../app";
 import { createApiKey } from "../auth/api-keys";
+import type { Scope } from "../auth/principal";
 import { createRenderCache } from "../services/custom-render";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let secret: string;
+let withoutBookings: string;
+/** At a fixed time, with files that outlive a request. */
+const services = testServices(db, { clock: { now: () => new Date("2030-01-01T08:00:00Z") } });
 
-const app = (services = testServices(db)) =>
+const app = (deps = testServices(db)) =>
   createApp({
     logger: pino({ level: "silent" }),
     readiness: {},
-    services,
+    services: deps,
     auth: testAuth(),
     mcp: { allowedHosts: ["localhost"], sitesBaseUrl: "http://localhost:3200", screenshot: null },
   });
 
 /** An MCP client that reaches the app in process, as a key holder on localhost. */
-async function connect(key: string, services = testServices(db)) {
-  const forge = app(services);
+async function connect(key: string, deps = testServices(db)) {
+  const forge = app(deps);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL("http://localhost/mcp"), {
@@ -55,10 +60,12 @@ type Created = { site: { id: string }; homePage: { id: string } };
 beforeAll(async () => {
   await truncateAll(db);
   const workspaceId = await seedWorkspace(db, "mcp");
-  ({ secret } = await createApiKey(
-    db,
-    { kind: "system", name: "test" },
-    { workspaceId, name: "agent", scopes: allScopes },
+  const key = (name: string, scopes: Scope[]) =>
+    createApiKey(db, { kind: "system", name: "test" }, { workspaceId, name, scopes });
+  ({ secret } = await key("agent", allScopes));
+  ({ secret: withoutBookings } = await key(
+    "builder",
+    allScopes.filter((scope) => scope !== "bookings"),
   ));
 });
 afterAll(() => close());
@@ -190,5 +197,125 @@ it("adds a domain and guides it from DNS records to primary", async () => {
     domainId: added.domain.id,
   });
   expect(checked.domain).toMatchObject({ status: "active", next: { action: "make_primary" } });
+  await client.close();
+});
+
+it("books, moves and cancels for a customer, with a key that has the bookings scope", async () => {
+  const client = await connect(secret, services);
+  const { site } = await call<Created>(client, "forge_create_site", { name: "Klipp og Kaffe" });
+  const { service } = await call<{ service: { id: string } }>(
+    client,
+    "forge_save_booking_service",
+    { siteId: site.id, name: "Klipp", durationMinutes: 60 },
+  );
+  const { employee } = await call<{ employee: { id: string } }>(
+    client,
+    "forge_save_booking_employee",
+    {
+      siteId: site.id,
+      name: "Kari",
+      serviceIds: [service.id],
+      hours: { weekly: { monday: [{ opens: "09:00", closes: "11:00" }] } },
+    },
+  );
+
+  const freeStarts = async () => {
+    const { days } = await call<{ days: { slots: { startsAt: string }[] }[] }>(
+      client,
+      "forge_list_booking_slots",
+      { siteId: site.id, serviceId: service.id, from: "2030-01-07", to: "2030-01-07" },
+    );
+    return days.flatMap((day) => day.slots.map((slot) => slot.startsAt));
+  };
+  const [first = "", ...later] = await freeStarts();
+  const last = later.at(-1) ?? "";
+  expect([first, last]).toEqual(["2030-01-07T08:00:00.000Z", "2030-01-07T09:00:00.000Z"]);
+
+  const wanted = {
+    siteId: site.id,
+    serviceId: service.id,
+    employeeId: employee.id,
+    startsAt: first,
+    customer: { name: "Ola", email: "ola@example.com" },
+  };
+  const unsaid = await call<{ error: unknown }>(client, "forge_create_booking", wanted);
+  expect(unsaid.error).toMatchObject({
+    code: "validation_failed",
+    details: [expect.objectContaining({ path: ["notify"] })],
+  });
+
+  type Answer = { booking: { id: string; status: string; startsAt: string } };
+  const book = { ...wanted, notify: false };
+  const { booking } = await call<Answer>(client, "forge_create_booking", book);
+  expect(booking).toMatchObject({ status: "confirmed", startsAt: first });
+  expect(await call(client, "forge_create_booking", book)).toMatchObject({
+    error: { code: "slot_taken" },
+  });
+
+  const change = { siteId: site.id, bookingId: booking.id, notify: false };
+  expect(await call(client, "forge_update_booking", { ...change, startsAt: last })).toMatchObject({
+    booking: { status: "confirmed", startsAt: last },
+  });
+  expect(
+    await call(client, "forge_update_booking", { ...change, status: "cancelled" }),
+  ).toMatchObject({ booking: { status: "cancelled" } });
+  expect(await freeStarts()).toEqual([first, ...later]);
+  expect(
+    await call(client, "forge_list_bookings", {
+      siteId: site.id,
+      status: ["requested", "cancelled"],
+    }),
+  ).toMatchObject({ total: 1, bookings: [{ id: booking.id }] });
+  await client.close();
+
+  const builder = await connect(withoutBookings, services);
+  expect(await call(builder, "forge_list_bookings", { siteId: site.id })).toMatchObject({
+    error: { code: "forbidden", details: { reason: "missing_scope", scope: "bookings" } },
+  });
+  await builder.close();
+});
+
+it("refuses a customer change without a detail instead of failing", async () => {
+  const client = await connect(secret, services);
+  const { site } = await call<Created>(client, "forge_create_site", { name: "Kunder" });
+  const { customer } = await call<{ customer: { id: string } }>(client, "forge_save_customer", {
+    siteId: site.id,
+    name: "Ola",
+  });
+  const refused = await call(client, "forge_save_customer", {
+    siteId: site.id,
+    customerId: customer.id,
+  });
+  expect(refused).toMatchObject({ error: { code: "validation_failed" } });
+  await client.close();
+});
+
+it.each([
+  {
+    file: "photo.png",
+    bytes: () =>
+      sharp({ create: { width: 2000, height: 1000, channels: 3, background: "#c33" } })
+        .png()
+        .toBuffer(),
+    shown: { type: "image", mimeType: "image/webp" },
+  },
+  {
+    file: "data.json",
+    bytes: async () => Buffer.from('{"open":true}'),
+    shown: { type: "text", text: '{"open":true}' },
+  },
+])("shows what $file holds", async ({ file, bytes, shown }) => {
+  const client = await connect(secret, services);
+  const { site } = await call<Created>(client, "forge_create_site", { name: file });
+  const { media } = await call<{ media: { id: string } }>(client, "forge_upload_media", {
+    siteId: site.id,
+    filename: file,
+    data: (await bytes()).toString("base64"),
+  });
+  const result = await client.callTool({
+    name: "forge_get_media",
+    arguments: { siteId: site.id, mediaId: media.id },
+  });
+  expect(result.content[0]).toMatchObject(shown);
   await client.close();
 });

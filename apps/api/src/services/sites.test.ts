@@ -207,7 +207,8 @@ describe("deleting a site", () => {
   const cases = [
     { who: "a platform admin", archived: true, outcome: "deleted" },
     { who: "an owner", archived: true, outcome: "forbidden:platform_admin_only" },
-    { who: "a key with every scope", archived: true, outcome: "forbidden:people_only" },
+    { who: "a key with every scope", archived: true, outcome: "deleted" },
+    { who: "a key without sites:delete", archived: true, outcome: "forbidden:missing_scope" },
     { who: "a platform admin", archived: false, outcome: "conflict:site_not_archived" },
   ] as const;
 
@@ -241,6 +242,10 @@ describe("deleting a site", () => {
       "a platform admin": userPrincipal(crypto.randomUUID(), "admin@example.com", true),
       "an owner": userPrincipal(owner.id, owner.email),
       "a key with every scope": keyPrincipal(workspaceId, allScopes),
+      "a key without sites:delete": keyPrincipal(
+        workspaceId,
+        allScopes.filter((scope) => scope !== "sites:delete"),
+      ),
     };
 
     const result = await deleteSite({ ...deps, storage }, by[testCase.who], siteId).then(

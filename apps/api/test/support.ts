@@ -292,4 +292,6 @@ export const allScopes: Scope[] = [
   "publish",
   "workspace:admin",
   "bookings",
+  "members",
+  "sites:delete",
 ];

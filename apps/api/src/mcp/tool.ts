@@ -105,6 +105,11 @@ const hints: Partial<Record<string, string>> = {
   unsupported_media_type:
     "The file is not an accepted image, document, video or audio file, or it is an SVG with scripts.",
   payload_too_large: "The file is over the limit in details.maxBytes; use a smaller version.",
+  slot_taken:
+    "The employee has another booking or time off then, or the arrival window is full. Pick a start from forge_list_booking_slots.",
+  last_owner:
+    "Every site keeps an owner. Give another member the owner role with forge_update_member_roles first, or invite one with forge_invite_member.",
+  rate_limited: "Too many requests of this kind. Wait details.retryAfterSeconds seconds.",
   busy: "The screenshot service is busy. Wait details.retryAfterSeconds seconds and try again.",
   timeout: "The page took too long to capture. Try again, or capture with fullPage false.",
   navigation_failed:
@@ -118,6 +123,18 @@ const hints: Partial<Record<string, string>> = {
 const reasonHints: Partial<Record<string, string>> = {
   "conflict:hostname_taken":
     "Another site uses this hostname. Check the site and the hostname; never remove another site's domain to free it.",
+  "conflict:email_taken":
+    "details.customerId is the customer who has the e-mail address. Change that one with forge_save_customer, or leave the address out.",
+  "conflict:status":
+    "The booking's status (details.from) does not allow it. Declined and cancelled bookings are final: make a new one with forge_create_booking.",
+  "conflict:service_gone":
+    "The booking's service was deleted, so the booking cannot be moved. Cancel it and book another service.",
+  "conflict:already_member":
+    "The person already works on the site. Change their roles with forge_update_member_roles.",
+  "conflict:site_not_archived":
+    "Only an archived site can be restored or deleted. forge_archive_site takes a site offline.",
+  "forbidden:not_author":
+    "A key changes its own notes only, unless it has the scope workspace:admin. Add a note of your own instead.",
   "conflict:storage_limit":
     "The workspace's media take all the space they may (details.maxBytes). Delete media no site uses with forge_delete_media, or ask the operator for more.",
   "conflict:domain_limit":

@@ -48,6 +48,19 @@ export function siteSummary(site: SiteView) {
   };
 }
 
+/** A section without its props. */
+export function sectionOutline(section: {
+  id: string;
+  type: string;
+  variant?: string | undefined;
+}) {
+  return {
+    id: section.id,
+    type: section.type,
+    ...(section.variant !== undefined && { variant: section.variant }),
+  };
+}
+
 export function pageOutline(page: PageSummary | PageView) {
   return {
     id: page.id,
@@ -57,11 +70,7 @@ export function pageOutline(page: PageSummary | PageView) {
     ...(page.noindex !== undefined && { noindex: page.noindex }),
     position: page.position,
     revision: page.revision,
-    sections: page.sections.map((s) => ({
-      id: s.id,
-      type: s.type,
-      ...(s.variant !== undefined && { variant: s.variant }),
-    })),
+    sections: page.sections.map(sectionOutline),
   };
 }
 

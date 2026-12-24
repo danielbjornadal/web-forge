@@ -10,12 +10,14 @@ import {
 import { templates } from "@forge/sections";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { getAttention } from "../../services/attention/attention";
 import { listPages } from "../../services/pages";
 import { listSnapshots } from "../../services/publish";
 import {
   archiveSite,
   createSite,
   createSiteInputSchema,
+  deleteSite,
   getSite,
   listSites,
   restoreSite,
@@ -170,7 +172,7 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Get a site",
       description:
-        "A site's settings, its pages (id, path, title, revision, section outline), the draft revision, the published snapshot and the address it is served on.",
+        "A site's settings, its pages (id, path, title, revision, section outline), the draft revision, the published snapshot, the address it is served on, and actions, what your API key may do with the site: read, write, media, publish, manage_members (needs workspace:admin; also archiving, domains and claim links), inbox (messages), bookings (with customers) and bookings_setup. Changing members and deleting the site need scopes of their own.",
       input: z.strictObject({ siteId }),
       output: siteOutput,
       annotations: annotations.read,
@@ -185,7 +187,12 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
       return {
         summary: `${site.name}: ${pages.length} pages, draft revision ${site.draftRevision}, ${published ? `published snapshot ${published.number}` : "not published"}.`,
         data: {
-          site: { ...located(site), claimedAt: site.claimedAt, settings: site.settings },
+          site: {
+            ...located(site),
+            claimedAt: site.claimedAt,
+            actions: site.actions,
+            settings: site.settings,
+          },
           pages: pages.map(pageOutline),
           published,
         },
@@ -298,6 +305,45 @@ export function registerSiteTools(server: McpServer, ctx: ToolContext) {
       return {
         summary: `Restored ${site.name}; status ${site.status}.`,
         data: { site: siteSummary(site) },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_delete_site",
+    {
+      title: "Delete an archived site for good",
+      description:
+        "Deletes an archived site with everything in it: pages, media, snapshots, members, domains, messages, bookings and customers. Nothing brings it back, so do it only when the person you work for asked for this site to be deleted, not merely taken offline: forge_archive_site does that and can be undone. A site that is not archived is refused with conflict (site_not_archived). Needs the scopes sites:read and sites:delete.",
+      input: z.strictObject({ siteId }),
+      output: z.looseObject({ deleted: z.string() }),
+      annotations: annotations.remove,
+    },
+    async ({ siteId: id }) => {
+      await deleteSite(deps, principal, id);
+      return { summary: `Deleted site ${id} for good.`, data: { deleted: id } };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_list_attention",
+    {
+      title: "List what needs attention",
+      description:
+        "What is wrong with the sites this API key can reach: unreachable (a domain does not bring visitors to its site), hidden (a published site with a domain of its own is private, so search engines are kept out), mail (e-mails that failed or are being tried again) and requests (booking requests that have waited long for an answer). An empty list means nothing is wrong. Needs the workspace:admin scope.",
+      input: z.strictObject({}),
+      output: z.looseObject({ items: z.array(z.looseObject({ kind: z.string() })) }),
+      annotations: annotations.read,
+    },
+    async () => {
+      const { items } = await getAttention(deps, principal);
+      return {
+        summary: items.length === 0 ? "Nothing needs attention." : `${items.length} need attention`,
+        data: { items },
       };
     },
   );

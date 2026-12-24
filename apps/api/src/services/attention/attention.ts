@@ -18,7 +18,7 @@ import {
   sites,
   sql,
 } from "@forge/db";
-import { requirePerson } from "../../auth/authorize";
+import { requireScope } from "../../auth/authorize";
 import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import type { DbOrTx } from "../db";
@@ -67,18 +67,36 @@ export type AttentionItem =
   /** A job outside the API, such as a backup, that has not succeeded for too long. */
   | { kind: "job"; site: null; name: string; since: string };
 
-/** What needs attention now, in the order to deal with it. */
-export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionItem[]> {
+/** The sites of one workspace, or one of them. */
+type SitesWithin = { workspaceId: string; siteId: string | null };
+
+/**
+ * What needs attention now, in the order to deal with it. `within` leaves only what concerns
+ * those sites, without the jobs and the e-mail that belong to no site.
+ */
+export async function listAttention(
+  db: DbOrTx,
+  now: Date,
+  within?: SitesWithin,
+): Promise<AttentionItem[]> {
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const site = { id: sites.id, name: sites.name };
+  const listed = within
+    ? and(
+        eq(sites.workspaceId, within.workspaceId),
+        within.siteId === null ? undefined : eq(sites.id, within.siteId),
+      )
+    : undefined;
 
-  const jobs = await db
-    .select({ name: heartbeats.name, since: heartbeats.lastAt })
-    .from(heartbeats)
-    .where(
-      sql`${heartbeats.lastAt} + make_interval(mins => ${heartbeats.maxAgeMinutes}) < ${now.toISOString()}::timestamptz`,
-    )
-    .orderBy(heartbeats.lastAt);
+  const jobs = within
+    ? []
+    : await db
+        .select({ name: heartbeats.name, since: heartbeats.lastAt })
+        .from(heartbeats)
+        .where(
+          sql`${heartbeats.lastAt} + make_interval(mins => ${heartbeats.maxAgeMinutes}) < ${now.toISOString()}::timestamptz`,
+        )
+        .orderBy(heartbeats.lastAt);
 
   const hidden = await db
     .select({ site, hostname: domains.hostname })
@@ -86,6 +104,7 @@ export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionIte
     .innerJoin(sites, eq(sites.id, domains.siteId))
     .where(
       and(
+        listed,
         eq(domains.status, "active"),
         isNull(sites.liveAt),
         ne(sites.status, "archived"),
@@ -105,6 +124,7 @@ export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionIte
     .innerJoin(sites, eq(sites.id, domains.siteId))
     .where(
       and(
+        listed,
         eq(domains.status, "active"),
         isNotNull(sites.liveAt),
         ne(sites.status, "archived"),
@@ -128,6 +148,7 @@ export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionIte
     .leftJoin(formSubmissions, eq(formSubmissions.id, outgoingEmails.submissionId))
     .where(
       and(
+        listed,
         or(
           and(
             failed,
@@ -157,6 +178,7 @@ export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionIte
     .innerJoin(sites, eq(sites.id, bookings.siteId))
     .where(
       and(
+        listed,
         eq(bookings.status, "requested"),
         gt(bookings.startsAt, now),
         ne(sites.status, "archived"),
@@ -204,16 +226,21 @@ export async function listAttention(db: DbOrTx, now: Date): Promise<AttentionIte
   ];
 }
 
-/** `listAttention` for a platform admin signed in to the Studio. */
+/**
+ * `listAttention` for a platform admin signed in to the Studio, or for a key with
+ * `workspace:admin`, which sees the sites it reaches.
+ */
 export async function getAttention(
   deps: Pick<ServiceDeps, "db" | "clock">,
   principal: Principal,
 ): Promise<{ items: AttentionItem[] }> {
-  if (!requirePerson(principal).isPlatformAdmin)
+  requireScope(principal, "workspace:admin");
+  if (principal.kind === "user" && !principal.isPlatformAdmin)
     throw new AppError("forbidden", "Only a platform admin sees every site", {
       reason: "platform_admin_only",
     });
-  return { items: await listAttention(deps.db, deps.clock.now()) };
+  const within = principal.kind === "api_key" ? principal : undefined;
+  return { items: await listAttention(deps.db, deps.clock.now(), within) };
 }
 
 /**

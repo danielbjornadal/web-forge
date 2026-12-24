@@ -9,10 +9,16 @@ import {
   testServices,
   userPrincipal,
 } from "../../test/support";
-import type { Principal } from "../auth/principal";
+import type { Principal, Scope } from "../auth/principal";
 import { AppError } from "../errors";
 import type { ServiceDeps } from "./deps";
-import { acceptInvite, createInvite, removeMember, updateMemberRoles } from "./members";
+import {
+  acceptInvite,
+  createInvite,
+  removeMember,
+  revokeInvite,
+  updateMemberRoles,
+} from "./members";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 3 });
 let deps: ServiceDeps;
@@ -92,13 +98,31 @@ it.each<[string, (key: Principal, siteId: string, userId: string) => Promise<unk
     (key, siteId, userId) => updateMemberRoles(deps, key, siteId, userId, { roles: ["owner"] }),
   ],
   ["remove a member", (key, siteId, userId) => removeMember(deps, key, siteId, userId)],
-])("a workspace:admin key cannot %s", async (_name, change) => {
+  [
+    "withdraw an invitation",
+    async (key, siteId) => {
+      const admin = userPrincipal(crypto.randomUUID(), "admin@example.com", true);
+      await createInvite(deps, admin, siteId, { email: "invited@example.com", roles: ["staff"] });
+      const [invite] = await db
+        .select()
+        .from(siteInvites)
+        .where(and(eq(siteInvites.siteId, siteId), isNull(siteInvites.revokedAt)));
+      await revokeInvite(deps, key, siteId, invite?.id ?? "");
+    },
+  ],
+])("a key needs both workspace:admin and members to %s", async (_name, change) => {
   const team = await seedTeam(1, 1);
-  const key = keyPrincipal(workspaceId, ["workspace:admin"]);
-  await expect(change(key, team.siteId, team.editors[0] ?? "")).rejects.toMatchObject({
-    code: "forbidden",
-    details: { reason: "people_only" },
-  });
+  const as = (...scopes: Scope[]) =>
+    change(keyPrincipal(workspaceId, scopes), team.siteId, team.editors[0] ?? "");
+  for (const [scope, missing] of [
+    ["workspace:admin", "members"],
+    ["members", "workspace:admin"],
+  ] as const)
+    await expect(as(scope)).rejects.toMatchObject({
+      code: "forbidden",
+      details: { reason: "missing_scope", scope: missing },
+    });
+  expect(await outcomeOf(as("workspace:admin", "members"))).toBe("ok");
 });
 
 it("an invitation racing another to the same address leaves one open", async () => {

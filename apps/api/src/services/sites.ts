@@ -32,7 +32,7 @@ import {
   themeTokensSchema,
 } from "@forge/schema";
 import { z } from "zod";
-import { authorizeSite, requirePerson, requireScope, siteActionsOf } from "../auth/authorize";
+import { authorizeSite, requireScope, siteActionsOf } from "../auth/authorize";
 import type { Principal, SiteAction } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
@@ -542,9 +542,9 @@ export async function restoreSite(
 
 /**
  * Deletes an archived site for good: the site with everything that belongs to it, then its
- * files, so a site is never left without them. Only a platform admin signed in to the Studio
- * may. A failure to remove the files is logged with the folder that holds them. The audit
- * log keeps its entries.
+ * files, so a site is never left without them. Only a platform admin and a key with
+ * `sites:delete` may. A failure to remove the files is logged with the folder that holds them.
+ * The audit log keeps its entries.
  */
 export async function deleteSite(
   deps: Pick<ServiceDeps, "db" | "logger" | "storage">,
@@ -552,8 +552,8 @@ export async function deleteSite(
   siteId: string,
 ): Promise<void> {
   const site = await authorizeSite(deps.db, principal, siteId, "read");
-  const person = requirePerson(principal);
-  if (!person.isPlatformAdmin)
+  requireScope(principal, "sites:delete");
+  if (principal.kind === "user" && !principal.isPlatformAdmin)
     throw new AppError("forbidden", "Only a platform admin can delete a site", {
       reason: "platform_admin_only",
     });

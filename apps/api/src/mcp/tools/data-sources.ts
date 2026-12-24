@@ -5,6 +5,7 @@ import {
   deleteDataSource,
   getDataSource,
   listDataSources,
+  refreshDataSource,
   saveDataSource,
   saveDataSourceInputSchema,
 } from "../../services/data-sources";
@@ -106,6 +107,27 @@ export function registerDataSourceTools(server: McpServer, ctx: ToolContext) {
       const dataSource = await saveDataSource(deps, principal, site, input);
       return {
         summary: `Saved ${summary(dataSource)}`,
+        data: { dataSource: compact(dataSource) },
+      };
+    },
+  );
+
+  defineTool(
+    server,
+    ctx,
+    "forge_refresh_data_source",
+    {
+      title: "Read a data source again",
+      description:
+        "Fetches the data source's address now instead of at its next refresh, and answers it like forge_get_data_source. Use it after the address got new values or was repaired. Sites read a source again by themselves every refreshSeconds. Needs sites:write.",
+      input: z.strictObject({ siteId, slug }),
+      output: dataSourceOutput,
+      annotations: { ...annotations.update, openWorldHint: true },
+    },
+    async ({ siteId: site, slug: name }) => {
+      const dataSource = await refreshDataSource(deps, principal, site, name);
+      return {
+        summary: `Read again: ${summary(dataSource)}`,
         data: { dataSource: compact(dataSource) },
       };
     },

@@ -25,6 +25,7 @@ import {
   testServices,
   userPrincipal,
 } from "../../../test/support";
+import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { getAttention, listAttention, mailWorks } from "./attention";
 import { checkDomainHealth } from "./domain-health";
@@ -184,18 +185,42 @@ describe("what needs attention", () => {
       by: () => userPrincipal(crypto.randomUUID(), "b@x.no"),
       refused: "platform_admin_only",
     },
+    { who: "a key with every scope", by: () => keyPrincipal(workspaceId, allScopes) },
     {
-      who: "a key with every scope",
-      by: () => keyPrincipal(workspaceId, allScopes),
-      refused: "people_only",
+      who: "a key without workspace:admin",
+      by: () =>
+        keyPrincipal(
+          workspaceId,
+          allScopes.filter((scope) => scope !== "workspace:admin"),
+        ),
+      refused: "missing_scope",
     },
-  ])("is for platform admins only: $who", async ({ by, refused }) => {
+  ])("is for platform admins and workspace:admin keys: $who", async ({ by, refused }) => {
     const reason = await getAttention(deps, by()).then(
       () => undefined,
       (error: unknown) =>
         error instanceof AppError ? (error.details as { reason: string }).reason : error,
     );
     expect(reason).toBe(refused);
+  });
+
+  it("shows a key what concerns the sites it reaches and nothing else", async () => {
+    await domain(ids.hidden, "www.hidden.no");
+    await request(25, 200);
+    await email({ lastError: "ECONNECTION" });
+    await email({ lastError: "ECONNECTION", siteId: null, audience: "operator" });
+    await db.insert(heartbeats).values({ name: "late", lastAt: hoursAgo(3), maxAgeMinutes: 120 });
+    const seen = async (principal: Principal) =>
+      (await getAttention(deps, principal)).items.map((item) => `${item.kind} ${item.site?.name}`);
+
+    expect(await seen(keyPrincipal(workspaceId, allScopes))).toEqual([
+      "hidden hidden",
+      "mail live",
+      "requests live",
+    ]);
+    expect(await seen(keyPrincipal(workspaceId, allScopes, ids.hidden))).toEqual(["hidden hidden"]);
+    expect(await seen(keyPrincipal(await seedWorkspace(db, "other"), allScopes))).toEqual([]);
+    await db.delete(heartbeats);
   });
 });
 
