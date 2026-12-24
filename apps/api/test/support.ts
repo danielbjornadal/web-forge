@@ -29,6 +29,8 @@ import type {
   RenderItem,
   RenderOutcome,
   SandboxClient,
+  ScriptAnswer,
+  ScriptStep,
 } from "../src/services/sandbox";
 
 const fallbackUrl = "postgres://forge:forge@localhost:55432/forge_api_test";
@@ -230,6 +232,19 @@ export function fakeSandbox() {
           html: `<section id="${item.context.sectionId}">${JSON.stringify(item.props)}</section>`,
         })),
     ),
+    startScript: vi.fn(
+      async (_source: string): Promise<{ id: string; step: ScriptStep }> => ({
+        id: "script",
+        step: { state: "finished", result: "null" },
+      }),
+    ),
+    answerScript: vi.fn(
+      async (_id: string, _answers: ScriptAnswer[]): Promise<ScriptStep | null> => ({
+        state: "finished",
+        result: "null",
+      }),
+    ),
+    stopScript: vi.fn(async (_id: string) => {}),
   } satisfies SandboxClient;
 }
 

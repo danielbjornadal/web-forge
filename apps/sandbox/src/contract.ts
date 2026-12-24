@@ -27,6 +27,16 @@ export const compileRequestSchema = z.strictObject({
   data: dataValuesSchema.optional(),
 });
 
+/** A script an agent wrote: an async arrow function, see `engine/run-worker.ts`. */
+export const scriptRequestSchema = z.strictObject({
+  source: z.string().min(1).max(MAX_SOURCE_BYTES),
+});
+
+/** The answers to all the calls of a script's last step, each as JSON. */
+export const scriptAnswersSchema = z.strictObject({
+  answers: z.array(z.strictObject({ id: z.number().int().positive(), answer: z.string() })),
+});
+
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const renderContextSchema = z.strictObject({

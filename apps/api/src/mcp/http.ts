@@ -13,7 +13,7 @@ import type { McpOptions } from "./tool";
 /** Largest MCP request body: room for a 10 MB upload as base64 inside its JSON-RPC message. */
 const MCP_BODY_LIMIT = 16 * 1024 * 1024;
 
-type RequestIdentity = { principal: Principal; logger: Logger };
+type RequestIdentity = { principal: Principal; logger: Logger; scripts: boolean };
 
 function unauthorized(message: string, challenge: string) {
   const body: ErrorBody = { error: { code: "unauthorized", message } };
@@ -23,7 +23,8 @@ function unauthorized(message: string, challenge: string) {
 /**
  * The MCP endpoint: stateless Streamable HTTP at `POST /mcp`, one fresh server per
  * request acting as the request's API key. Host and Origin are checked first (DNS
- * rebinding), then the key, before the body is read.
+ * rebinding), then the key, before the body is read. With `?tools=code`, and a sandbox to run
+ * them, scripts take the place of the tools they cover.
  */
 export function mcpRoutes(
   deps: ServiceDeps,
@@ -34,7 +35,8 @@ export function mcpRoutes(
     ({ authInfo }) => {
       const identity = authInfo?.extra as RequestIdentity | undefined;
       if (!identity) throw new Error("An MCP request reached the server without a principal");
-      return createForgeMcpServer({ deps, options, ...identity });
+      const { scripts, ...who } = identity;
+      return createForgeMcpServer({ deps, options, ...who }, { scripts });
     },
     {
       maxRequestBodySize: MCP_BODY_LIMIT,
@@ -59,7 +61,11 @@ export function mcpRoutes(
         "The API key is invalid or revoked",
         'Bearer realm="web-forge", error="invalid_token"',
       );
-    const extra: RequestIdentity = { principal, logger: c.get("logger") };
+    const extra: RequestIdentity = {
+      principal,
+      logger: c.get("logger"),
+      scripts: c.req.query("tools") === "code" && deps.customSections.sandbox !== null,
+    };
     return handler.fetch(c.req.raw, {
       authInfo: {
         token: "",

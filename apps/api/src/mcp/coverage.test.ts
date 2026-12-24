@@ -5,6 +5,7 @@ import { allScopes, keyPrincipal, testAuth, testServices } from "../../test/supp
 import { operations } from "../operations";
 import { v1Routes } from "../routes/v1";
 import { createForgeMcpServer } from "./server";
+import { toolsScriptsReplace } from "./tools/scripts";
 
 /** Why a route has no tool. */
 const person = "acts on the account of the person signed in to the Studio";
@@ -126,17 +127,20 @@ const toolsOf: Record<string, string[] | string> = {
 /** Neither the routes nor the tools touch the database until they are called. */
 const services = testServices(undefined as never);
 
-async function registeredTools(): Promise<Set<string>> {
-  const server = createForgeMcpServer({
-    deps: services,
-    principal: keyPrincipal("workspace", allScopes),
-    logger: pino({ level: "silent" }),
-    options: {
-      allowedHosts: [],
-      sitesBaseUrl: "http://localhost:3200",
-      screenshot: {} as never,
+async function registeredTools(scripts = false): Promise<Set<string>> {
+  const server = createForgeMcpServer(
+    {
+      deps: services,
+      principal: keyPrincipal("workspace", allScopes),
+      logger: pino({ level: "silent" }),
+      options: {
+        allowedHosts: [],
+        sitesBaseUrl: "http://localhost:3200",
+        screenshot: {} as never,
+      },
     },
-  });
+    { scripts },
+  );
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0.0.0" });
   await Promise.all([server.connect(theirs), client.connect(ours)]);
@@ -162,4 +166,13 @@ it("has a tool for every route, or a reason for none", async () => {
     .concat(ownTools)
     .filter((tool) => !registered.has(tool));
   expect(missing).toEqual([]);
+});
+
+it("puts scripts in the place of the tools they cover and leaves the others", async () => {
+  const usual = await registeredTools();
+  const scripts = ["forge_search", "forge_read", "forge_write"];
+  expect([...(await registeredTools(true))].toSorted()).toEqual(
+    [...usual, ...scripts].filter((tool) => !toolsScriptsReplace.has(tool)).toSorted(),
+  );
+  expect([...toolsScriptsReplace].filter((tool) => !usual.has(tool))).toEqual([]);
 });

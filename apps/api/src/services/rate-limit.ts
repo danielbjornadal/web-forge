@@ -15,6 +15,8 @@ export const costlyActions = {
   data_refresh: 60,
   /** Booking for a customer and changing bookings, which e-mail them. */
   booking_change: 120,
+  /** Running an agent's script, which can make many calls. */
+  script: 60,
 } as const;
 
 export type CostlyAction = keyof typeof costlyActions;

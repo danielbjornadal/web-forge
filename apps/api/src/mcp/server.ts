@@ -15,6 +15,7 @@ import { registerMediaTools } from "./tools/media";
 import { registerMemberTools } from "./tools/members";
 import { registerPageTools } from "./tools/pages";
 import { registerPublishingTools } from "./tools/publishing";
+import { registerScriptTools, scriptInstructions, toolsScriptsReplace } from "./tools/scripts";
 import { registerSiteTools } from "./tools/sites";
 import { registerTranslationTools } from "./tools/translations";
 
@@ -38,9 +39,19 @@ function rebuildPrompt(sourceUrl: string, businessName: string): string {
 Keep every fact exact, write the text fresh in the site's language, and never invent prices, reviews, people or certifications. Report the site's address, the claim link and anything you could not find on the source site.`;
 }
 
-/** The MCP server of one request: every tool acts as `ctx.principal`. */
-export function createForgeMcpServer(ctx: ToolContext): McpServer {
-  const server = new McpServer({ name: "web-forge", version: "1.0.0" }, { instructions });
+/**
+ * The MCP server of one request: every tool acts as `context.principal`. With `scripts`, agents
+ * call the defined functions from code instead of with a tool each.
+ */
+export function createForgeMcpServer(
+  context: ToolContext,
+  { scripts = false }: { scripts?: boolean } = {},
+): McpServer {
+  const ctx = scripts ? { ...context, without: toolsScriptsReplace } : context;
+  const server = new McpServer(
+    { name: "web-forge", version: "1.0.0" },
+    { instructions: scripts ? `${instructions} ${scriptInstructions}` : instructions },
+  );
 
   registerDiscoveryTools(server, ctx);
   registerSiteTools(server, ctx);
@@ -57,6 +68,7 @@ export function createForgeMcpServer(ctx: ToolContext): McpServer {
   registerBookingTools(server, ctx);
   registerBookingCalendarTools(server, ctx);
   registerCustomerTools(server, ctx);
+  if (scripts) registerScriptTools(server, ctx);
 
   server.registerResource(
     "guide",

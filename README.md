@@ -332,7 +332,7 @@ ON CONFLICT (name) DO UPDATE SET last_at = excluded.last_at, max_age_minutes = e
 The API counts requests in memory, per process. The renderer limits the contact form and booking requests of visitors before they reach the API ([Rate limits](apps/renderer/README.md#rate-limits) in its README).
 
 - **Per client address**, before authentication: 600 requests a minute across `/auth`, `/v1` and `/mcp`, with bursts up to that many. The address is the header `CLIENT_IP_HEADER` (`X-Real-IP` by default, `CF-Connecting-IP` where Cloudflare's header reaches the API unchanged) when the connection comes from a private or loopback address, where the ingress runs, else the connection's own; an IPv6 address counts by its /64. `GET /v1/preview/document`, which only the renderer calls, is not counted.
-- **Per API key or person**, for what costs the most, in 10 minutes: 200 media uploads, imports and reprocessings, 120 preview links, 60 custom section saves, 30 publishes, 30 domain additions and checks, 60 saves and refreshes of data sources, and 120 bookings made and changed for customers, through REST and MCP alike.
+- **Per API key or person**, for what costs the most, in 10 minutes: 200 media uploads, imports and reprocessings, 120 preview links, 60 custom section saves, 30 publishes, 30 domain additions and checks, 60 saves and refreshes of data sources, 120 bookings made and changed for customers, and 60 scripts of agents, through REST and MCP alike.
 
 Beyond a limit the answer is `429 rate_limited` with `Retry-After` in seconds.
 
@@ -441,6 +441,30 @@ An agent places a custom section with the section tools and the type `custom:<sl
 `forge_save_data_source` and `forge_get_data_source` answer a source's `fields`, the values a `dataRef` can point to, and its value, cut after 16 000 characters as JSON with `valueTruncated`. The authoring guides tell agents to use a data source only for live figures the source site showed, and show it with the `keyFigures` section type or a custom section.
 
 `forge_screenshot_page` exists only when `SCREENSHOT_TOKEN` is set. It needs the [screenshot service](#screenshot-service) at `SCREENSHOT_URL`, with the same token, and the renderer serving previews at `SCREENSHOT_PREVIEW_BASE_URL` (or `PREVIEW_BASE_URL`), which the service's `SCREENSHOT_ALLOWED_PREFIXES` must allow. It captures the whole page or the first screen, or with `sectionId` one section, the header or the footer at full size; an id the page does not show is the tool error `not_found`. The service waits for the page's images and draws embeds such as maps as grey boxes labelled with their title, and the tool's summary says when the image is cut or images had not loaded. The API asks for WebP. When the WebP is over 4 MB it takes a JPEG instead, and refuses with `image_too_large` when that is over 4 MB too; when the WebP is cut, it takes a JPEG that fits in 4 MB and shows more of the page. With `link: true` the tool also answers a public address of the image that works for 15 minutes, `{ url, expiresAt }` as structured content (see [Shared screenshots](#shared-screenshots)).
+
+### Scripts instead of tools
+
+At `/mcp?tools=code` an agent works with contact form messages and customers in JavaScript instead of with a tool per function: it finds functions, calls several from one script and gets back only what the script returns. The address has all other tools as usual. It needs the [sandbox](apps/sandbox/README.md); without `SANDBOX_TOKEN` it answers the usual tools.
+
+- **`forge_search`** answers the functions whose name or description holds a word of `query`, or the ones it names, each with `access`, the JSON Schema of its input and an example of its answer. Without a query, or a match, it lists all of them without schemas. It works with any key.
+- **`forge_read`** runs a script that calls functions with the access `read`; any other is refused.
+- **`forge_write`** runs a script that calls every function the search lists.
+
+```js
+async () => {
+  const { items, total } = await forge.listMessages({ siteId, status: "new", limit: 90 });
+  const spam = items.filter((m) => /backlinks/i.test(m.data.message ?? ""));
+  for (const { id } of spam)
+    await forge.updateMessage({ siteId, submissionId: id, status: "spam" });
+  return { spam: spam.length, left: total - spam.length };
+};
+```
+
+The functions are the ones [defined](#adding-a-function) with `agents: "read"` or `"write"`, with the input and the answers of their `/v1` routes. Deleting messages, customers and notes, and exporting all customers, keep tools of their own, so that a client can ask a person about each.
+
+**What a script may do.** The script runs in the sandbox, which has no network and never sees the key. It names a function and its input; the API makes the call as the key, with the checks, limits and audit entries of a tool call, one at a time and in order. A call that is refused throws an `Error` with `code`, `message` and `details` in the script. A script runs for at most 30 seconds, 2 of them computing, in 64 MB, makes at most 100 calls and returns at most 64 000 characters of JSON. A workspace runs one script at a time, and the API two; further ones wait.
+
+**The answer** is `{ result, calls, refused? }`: what the script returned, how often it called each function, and the calls that were refused. A script that fails is the tool error `script_failed`, with `details.reason` (`runtime_error`, `timeout`, `memory`, `call_limit`, `read_limit`, `result_too_large`, `stuck`, `worker_failed` or `sandbox`) and `details.calls`, every call in order with whether it succeeded and the ids it changed. Changes made before the failure stay. The API logs the functions a script called and how often, never the script or its result.
 
 ### Resource and prompt
 

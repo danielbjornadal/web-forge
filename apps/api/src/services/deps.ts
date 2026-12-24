@@ -79,7 +79,7 @@ export type ServiceDeps = {
   /** The Studio, where claim and invite links lead: `<url>/claim#<token>`, `<url>/invite#<token>`. */
   studio: { url: string };
   media: MediaSettings;
-  /** The custom-section sandbox and the cache of its renders. */
+  /** The sandbox, which also runs agents' scripts, and the cache of its renders of custom sections. */
   customSections: CustomSectionRuntime;
   /** Reads the sites' data sources and keeps their values. */
   data: DataFetcher;

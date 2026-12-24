@@ -1,0 +1,150 @@
+import { createDb, customers, eq, formSubmissions } from "@forge/db";
+import { truncateAll } from "@forge/db/testing";
+import { pino } from "pino";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  allScopes,
+  apiTestDatabaseUrl,
+  fakeSandbox,
+  keyPrincipal,
+  seedSite,
+  seedWorkspace,
+  testServices,
+} from "../../test/support";
+import type { Scope } from "../auth/principal";
+import { AppError } from "../errors";
+import { createRenderCache } from "../services/custom-render";
+import type { ScriptAnswer, ScriptStep } from "../services/sandbox";
+import { runScript, type ScriptAccess } from "./scripts";
+
+const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
+let workspaceId = "";
+let siteId = "";
+let submissionId = "";
+
+beforeAll(async () => {
+  await truncateAll(db);
+  workspaceId = await seedWorkspace(db, "scripts");
+  ({ siteId } = await seedSite(db, workspaceId, "scripts-site"));
+  const [message] = await db
+    .insert(formSubmissions)
+    .values({ siteId, pagePath: "/", sectionId: "contact", data: { name: "Kari" } })
+    .returning();
+  submissionId = message?.id ?? "";
+});
+afterAll(() => close());
+
+type Call = [name: string, input: Record<string, unknown>];
+
+/** Runs a script that makes the calls one after another and then takes the last step. */
+async function run(options: {
+  access: ScriptAccess;
+  calls: Call[];
+  scopes?: Scope[];
+  last?: () => ScriptStep;
+}) {
+  const { access, calls, scopes = allScopes, last } = options;
+  const answers: { ok: boolean; error?: { code: string } }[] = [];
+  let next = 0;
+  const step = (): ScriptStep => {
+    const call = calls[next++];
+    if (call)
+      return {
+        state: "paused",
+        calls: [{ id: next, name: call[0], input: JSON.stringify(call[1]) }],
+      };
+    return last?.() ?? { state: "finished", result: '"done"' };
+  };
+  const sandbox = fakeSandbox();
+  sandbox.startScript.mockImplementation(async () => ({ id: "script", step: step() }));
+  sandbox.answerScript.mockImplementation(async (_id: string, given: ScriptAnswer[]) => {
+    answers.push(...given.map(({ answer }) => JSON.parse(answer)));
+    return step();
+  });
+  const deps = testServices(db, { customSections: { sandbox, cache: createRenderCache() } });
+  const outcome = await runScript(
+    { deps, principal: keyPrincipal(workspaceId, scopes), logger: pino({ level: "silent" }) },
+    access,
+    "async () => {}",
+  );
+  return { outcome, answers, sandbox };
+}
+
+it.each<{ name: string; access: ScriptAccess; call: () => Call; scopes?: Scope[]; code: string }>([
+  {
+    name: "a write function in forge_read",
+    access: "read",
+    call: () => ["updateMessage", { siteId, submissionId, status: "spam" }],
+    code: "read_only",
+  },
+  {
+    name: "a function with a tool of its own",
+    access: "write",
+    call: () => ["deleteMessage", { siteId, submissionId }],
+    code: "own_tool",
+  },
+  {
+    name: "a function the key lacks the scope for",
+    access: "write",
+    call: () => ["updateMessage", { siteId, submissionId, status: "spam" }],
+    scopes: ["sites:read", "bookings"],
+    code: "forbidden",
+  },
+  {
+    name: "input the function does not take",
+    access: "write",
+    call: () => ["updateMessage", { siteId, submissionId, status: "junk" }],
+    code: "validation_failed",
+  },
+])("refuses a script $name", async ({ access, call, scopes, code }) => {
+  const { outcome, answers } = await run({ access, calls: [call()], ...(scopes && { scopes }) });
+  expect(answers).toEqual([{ ok: false, error: expect.objectContaining({ code }) }]);
+  expect(outcome.calls).toEqual([expect.objectContaining({ ok: false })]);
+  const [message] = await db
+    .select()
+    .from(formSubmissions)
+    .where(eq(formSubmissions.id, submissionId));
+  expect(message?.status).toBe("new");
+});
+
+it("ends a script at its 101st call", async () => {
+  const calls = Array.from({ length: 101 }, (): Call => ["listCustomerTags", { siteId }]);
+  const { outcome, sandbox } = await run({ access: "read", calls });
+  expect(outcome).toMatchObject({ ok: false, reason: "call_limit" });
+  expect(outcome.calls).toHaveLength(100);
+  expect(sandbox.stopScript).toHaveBeenCalled();
+});
+
+it.each<{ name: string; last: () => ScriptStep; reason: string }>([
+  {
+    name: "fails",
+    last: () => ({ state: "failed", code: "runtime_error", message: "TypeError: x" }),
+    reason: "runtime_error",
+  },
+  {
+    name: "loses the sandbox",
+    last: () => {
+      throw new AppError("sandbox_unavailable", "The sandbox cannot be reached");
+    },
+    reason: "sandbox",
+  },
+])("reports the changes of a script that $name midway", async ({ name, last, reason }) => {
+  const { outcome } = await run({
+    access: "write",
+    calls: [
+      ["createCustomer", { siteId, name }],
+      ["updateMessage", { siteId, submissionId, status: "new" }],
+    ],
+    last,
+  });
+  const [customer] = await db.select().from(customers).where(eq(customers.name, name));
+  expect(outcome).toEqual({
+    ok: false,
+    reason,
+    message: expect.any(String),
+    calls: [
+      { name: "createCustomer", created: customer?.id, ok: true },
+      { name: "updateMessage", ids: { submissionId }, ok: true },
+    ],
+  });
+});

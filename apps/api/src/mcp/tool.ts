@@ -27,6 +27,8 @@ export type ToolContext = {
   principal: Principal;
   logger: Logger;
   options: McpOptions;
+  /** Tools to leave out, since the client gets their functions in another way. */
+  without?: ReadonlySet<string>;
 };
 
 /** A failure of something the tools call besides the services, such as the screenshot service. */
@@ -90,9 +92,8 @@ const hints: Partial<Record<string, string>> = {
     "details.usages lists the sections that use it. Remove them with forge_remove_section first.",
   sandbox_not_configured:
     "This installation cannot compile or render custom sections. Build the content with built-in section types instead.",
-  sandbox_busy:
-    "The custom-section sandbox is busy. Wait details.retryAfterSeconds seconds and try again.",
-  sandbox_unavailable: "The custom-section sandbox did not answer. Try again in a minute.",
+  sandbox_busy: "The sandbox is busy. Wait details.retryAfterSeconds seconds and try again.",
+  sandbox_unavailable: "The sandbox did not answer. Try again in a minute.",
   not_found:
     "Check the id. forge_list_sites lists your sites; forge_get_site lists a site's pages; the list tools give the other ids.",
   conflict: "Pick another slug or path, or change the existing one instead.",
@@ -109,6 +110,8 @@ const hints: Partial<Record<string, string>> = {
     "The employee has another booking or time off then, or the arrival window is full. Pick a start from forge_list_booking_slots.",
   last_owner:
     "Every site keeps an owner. Give another member the owner role with forge_update_member_roles first, or invite one with forge_invite_member.",
+  script_failed:
+    "details.calls lists every call the script made. The changes among them stay: go on from there instead of running the same script again.",
   rate_limited: "Too many requests of this kind. Wait details.retryAfterSeconds seconds.",
   busy: "The screenshot service is busy. Wait details.retryAfterSeconds seconds and try again.",
   timeout: "The page took too long to capture. Try again, or capture with fullPage false.",
@@ -135,6 +138,10 @@ const reasonHints: Partial<Record<string, string>> = {
     "Only an archived site can be restored or deleted. forge_archive_site takes a site offline.",
   "forbidden:not_author":
     "A key changes its own notes only, unless it has the scope workspace:admin. Add a note of your own instead.",
+  "script_failed:result_too_large":
+    "The changes the script made stay. Read again with forge_read and return less: count, filter, or pick the properties you need.",
+  "script_failed:call_limit":
+    "details.calls lists the calls made, and their changes stay. Go on with the rest in another script; list functions take a larger limit.",
   "conflict:storage_limit":
     "The workspace's media take all the space they may (details.maxBytes). Delete media no site uses with forge_delete_media, or ask the operator for more.",
   "conflict:domain_limit":
@@ -223,6 +230,7 @@ export function defineTool<S extends z.ZodObject>(
   definition: ToolDefinition<S>,
   run: (args: z.output<S>) => Promise<ToolOutput>,
 ): void {
+  if (ctx.without?.has(name)) return;
   server.registerTool(
     name,
     {

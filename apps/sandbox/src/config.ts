@@ -1,9 +1,18 @@
 import { availableParallelism } from "node:os";
 import { env, loadConfig, refuseExampleSecret } from "@forge/config";
 import { z } from "zod";
+import type { ScriptLimits } from "./engine/script-types";
 
 const int = (fallback: number, min: number, max = Number.MAX_SAFE_INTEGER) =>
   z.coerce.number().int().min(min).max(max).default(fallback);
+
+/** The API and the MCP tools state these to agents. */
+const scriptLimits: ScriptLimits = {
+  totalMs: 30_000,
+  computeMs: 2_000,
+  memoryMb: 64,
+  maxResultChars: 64_000,
+};
 
 const schema = z
   .object({
@@ -19,6 +28,7 @@ const schema = z
     SANDBOX_MAX_OUTPUT_BYTES: int(512 * 1024, 1024, 64 * 1024 * 1024),
     SANDBOX_COMPILE_TIMEOUT_MS: int(10_000, 1000, 600_000),
     SANDBOX_RECYCLE_AFTER: int(1000, 1),
+    SANDBOX_SCRIPT_WORKERS: int(2, 1, 64),
   })
   .superRefine((c, ctx) => {
     refuseExampleSecret(ctx, c.NODE_ENV, "SANDBOX_TOKEN", c.SANDBOX_TOKEN);
@@ -45,5 +55,6 @@ export function loadSandboxConfig(source?: Record<string, string | undefined>) {
       },
     },
     compileTimeoutMs: c.SANDBOX_COMPILE_TIMEOUT_MS,
+    scripts: { workers: c.SANDBOX_SCRIPT_WORKERS, limits: scriptLimits },
   };
 }

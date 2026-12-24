@@ -58,20 +58,39 @@ export type RenderOutcome =
   | { ok: true; html: string }
   | { ok: false; code: string; message: string };
 
+/** A function a script called; it waits for the answer. `input` is JSON. */
+export type ScriptCall = { id: number; name: string; input: string };
+
+/** `answer` is JSON: `{ ok: true, value }`, or `{ ok: false, error: { code, message, details? } }`. */
+export type ScriptAnswer = { id: number; answer: string };
+
+/** Where a script is: waiting for the answers to its calls, finished with `result` (JSON), or failed. */
+export type ScriptStep =
+  | { state: "paused"; calls: ScriptCall[] }
+  | { state: "finished"; result: string }
+  | { state: "failed"; code: string; message: string };
+
 /**
- * The custom-section sandbox (apps/sandbox). Failures to reach it throw `AppError`s:
+ * The sandbox for custom sections and agents' scripts (apps/sandbox). Failures to reach it throw `AppError`s:
  * `sandbox_busy` with `details.retryAfterSeconds`, or `sandbox_unavailable`.
  */
 export type SandboxClient = {
   compile(request: CompileRequest): Promise<CompileResult>;
   /** At most 50 items; the outcomes in the same order. `timeoutMs` caps the request and its retry. */
   renderBatch(items: RenderItem[], timeoutMs?: number): Promise<RenderOutcome[]>;
+  /** Runs a script to its first step. */
+  startScript(source: string, timeoutMs: number): Promise<{ id: string; step: ScriptStep }>;
+  /** Goes on with the answers to all the calls of the last step; null when the script is gone. */
+  answerScript(id: string, answers: ScriptAnswer[], timeoutMs: number): Promise<ScriptStep | null>;
+  /** Drops a script that waits; a failure is only logged, since a script ends by itself in time. */
+  stopScript(id: string): Promise<void>;
 };
 
 export type SandboxSettings = { url: string; token: string };
 
 const COMPILE_TIMEOUT_MS = 30_000;
 const RENDER_TIMEOUT_MS = 30_000;
+const STOP_TIMEOUT_MS = 2_000;
 /** A busy answer asking to wait at most this long is retried once. */
 const MAX_RETRY_WAIT_SECONDS = 2;
 
@@ -103,9 +122,9 @@ export function createSandboxClient(
         });
       } catch (error) {
         if (error instanceof DOMException && error.name === "TimeoutError")
-          throw unavailable("The custom-section sandbox did not answer in time");
+          throw unavailable("The sandbox did not answer in time");
         options.logger.warn({ err: error, path }, "Sandbox request failed");
-        throw unavailable("The custom-section sandbox cannot be reached");
+        throw unavailable("The sandbox cannot be reached");
       }
       const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
       if (response.status === 503 && body?.code === "busy") {
@@ -119,7 +138,7 @@ export function createSandboxClient(
           await sleep(retryAfter * 1000);
           continue;
         }
-        throw new AppError("sandbox_busy", "The custom-section sandbox is busy", {
+        throw new AppError("sandbox_busy", "The sandbox is busy", {
           retryAfterSeconds: retryAfter,
         });
       }
@@ -132,7 +151,7 @@ export function createSandboxClient(
       { path, status: answer.status, code: answer.body?.code },
       "Sandbox refused a request",
     );
-    return unavailable("The custom-section sandbox refused the request");
+    return unavailable("The sandbox refused the request");
   };
 
   return {
@@ -153,6 +172,25 @@ export function createSandboxClient(
       if (answer.status === 200 && Array.isArray(results) && results.length === items.length)
         return results as RenderOutcome[];
       throw refused("/v1/render-batch", answer);
+    },
+    async startScript(source, timeoutMs) {
+      const answer = await post("/v1/scripts", { source }, timeoutMs);
+      if (answer.status === 200 && answer.body?.step)
+        return { id: String(answer.body.id), step: answer.body.step as ScriptStep };
+      throw refused("/v1/scripts", answer);
+    },
+    async answerScript(id, answers, timeoutMs) {
+      const answer = await post(`/v1/scripts/${id}/answers`, { answers }, timeoutMs);
+      if (answer.status === 200 && answer.body?.step) return answer.body.step as ScriptStep;
+      if (answer.status === 404) return null;
+      throw refused("/v1/scripts/:id/answers", answer);
+    },
+    async stopScript(id) {
+      await doFetch(`${settings.url}/v1/scripts/${id}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${settings.token}` },
+        signal: AbortSignal.timeout(STOP_TIMEOUT_MS),
+      }).catch((err: unknown) => options.logger.warn({ err }, "Stopping a script failed"));
     },
   };
 }

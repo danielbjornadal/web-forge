@@ -4,8 +4,15 @@ import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
 import type { Compiler } from "./compile/compiler";
-import { compileRequestSchema, renderBatchRequestSchema, renderRequestSchema } from "./contract";
+import {
+  compileRequestSchema,
+  renderBatchRequestSchema,
+  renderRequestSchema,
+  scriptAnswersSchema,
+  scriptRequestSchema,
+} from "./contract";
 import type { RenderPool } from "./engine/pool";
+import type { ScriptRunner } from "./engine/script-runner";
 import type { Logger } from "./logger";
 import { renderSection, renderSections } from "./render";
 
@@ -17,6 +24,7 @@ export type AppDeps = {
   logger: Logger;
   pool: Pick<RenderPool, "render" | "renderBatch" | "ready">;
   compiler: Pick<Compiler, "compile" | "ready">;
+  scripts: Pick<ScriptRunner, "start" | "resume" | "stop" | "ready">;
 };
 
 function fail(
@@ -78,7 +86,7 @@ export function createApp(deps: AppDeps) {
 
   app.get("/healthz", (c) => c.json({ ok: true }));
   app.get("/readyz", (c) =>
-    deps.pool.ready() && deps.compiler.ready()
+    deps.pool.ready() && deps.compiler.ready() && deps.scripts.ready()
       ? c.json({ ok: true })
       : fail(c, 503, "not_ready", "The sandbox is starting"),
   );
@@ -121,6 +129,27 @@ export function createApp(deps: AppDeps) {
     const results = await renderSections(deps.pool, body.data.items);
     if (!Array.isArray(results)) return fail(c, 503, results.code, results.message);
     return c.json({ ok: true, results });
+  });
+
+  app.post("/v1/scripts", limit(1 * MB), async (c) => {
+    const body = await readBody(c, scriptRequestSchema);
+    if (!body.ok) return body.response;
+    const script = await deps.scripts.start(body.data.source);
+    if (!script) return fail(c, 503, "busy", "Every script worker is taken");
+    return c.json({ ok: true, ...script });
+  });
+
+  app.post("/v1/scripts/:id/answers", limit(32 * MB), async (c) => {
+    const body = await readBody(c, scriptAnswersSchema);
+    if (!body.ok) return body.response;
+    const step = await deps.scripts.resume(c.req.param("id"), body.data.answers);
+    if (!step) return fail(c, 404, "not_found", "No such script waits for answers");
+    return c.json({ ok: true, step });
+  });
+
+  app.delete("/v1/scripts/:id", (c) => {
+    deps.scripts.stop(c.req.param("id"));
+    return c.body(null, 204);
   });
 
   app.notFound((c) => fail(c, 404, "not_found", `No route for ${c.req.method} ${c.req.path}`));

@@ -16,6 +16,12 @@ function app(overrides: Partial<Pick<AppDeps, "pool" | "compiler">> = {}) {
       ready: () => true,
     },
     compiler: { compile: async () => busy, ready: () => true },
+    scripts: {
+      start: async () => null,
+      resume: async () => null,
+      stop: () => {},
+      ready: () => true,
+    },
     ...overrides,
   });
 }
@@ -45,6 +51,7 @@ describe("routes", () => {
     ["/v1/render", renderBody],
     ["/v1/render-batch", { items: [renderBody] }],
     ["/v1/compile", { slug: "s", source: "", fields: {} }],
+    ["/v1/scripts", { source: "async () => 1" }],
   ])("%s answers 503 busy when the queue is full", async (path, body) => {
     const target = app({
       pool: {

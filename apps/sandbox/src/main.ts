@@ -6,6 +6,7 @@ import { createCompiler } from "./compile/compiler";
 import { loadSandboxConfig } from "./config";
 import { createRenderPool } from "./engine/pool";
 import { buildPrelude } from "./engine/prelude";
+import { createScriptRunner } from "./engine/script-runner";
 import { createLogger } from "./logger";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -26,7 +27,9 @@ const compiler = createCompiler({
   logger,
 });
 
-const app = createApp({ token: config.token, logger, pool, compiler });
+const scripts = createScriptRunner(config.scripts);
+
+const app = createApp({ token: config.token, logger, pool, compiler, scripts });
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
   logger.info(
@@ -41,7 +44,7 @@ async function stop() {
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
-  await Promise.all([compiler.close(), pool.close()]);
+  await Promise.all([compiler.close(), pool.close(), scripts.close()]);
 }
 
 function shutdown(signal: NodeJS.Signals) {
