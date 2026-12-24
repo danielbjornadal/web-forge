@@ -4,17 +4,8 @@ import type { AppEnv } from "../../env";
 import { AppError } from "../../errors";
 import type { ServiceDeps } from "../../services/deps";
 import { multipartBoundary, readMultipart } from "../../services/media/multipart";
-import {
-  deleteMedia,
-  getMedia,
-  importMediaFromUrl,
-  listMedia,
-  openMediaContent,
-  updateMedia,
-  uploadMedia,
-} from "../../services/media/service";
+import { openMediaContent, uploadMedia } from "../../services/media/service";
 import { failWhenStalled } from "../../services/media/stall";
-import { readJson } from "./http";
 
 const MAX_FORM_FIELD_BYTES = 64 * 1024;
 
@@ -27,9 +18,6 @@ export function mediaRoutes(deps: ServiceDeps) {
   const base = "/sites/:siteId/media";
   return (
     new Hono<AppEnv>()
-      .get(base, async (c) =>
-        c.json(await listMedia(deps, c.get("principal"), c.req.param("siteId"), c.req.query())),
-      )
       /**
        * A file as `multipart/form-data` (a `file` part, optional `alt` and `filename` fields)
        * or as the raw body, with `?filename=` and `?alt=` in the query.
@@ -76,31 +64,6 @@ export function mediaRoutes(deps: ServiceDeps) {
           },
         );
         return c.json(result, result.created ? 201 : 200);
-      })
-      .post(`${base}/import`, async (c) => {
-        const result = await importMediaFromUrl(
-          deps,
-          c.get("principal"),
-          c.req.param("siteId"),
-          (await readJson(c)) as Parameters<typeof importMediaFromUrl>[3],
-        );
-        return c.json(result, result.created ? 201 : 200);
-      })
-      .get(`${base}/:mediaId`, async (c) => {
-        const { siteId, mediaId } = c.req.param();
-        return c.json({ media: await getMedia(deps, c.get("principal"), siteId, mediaId) });
-      })
-      .patch(`${base}/:mediaId`, async (c) => {
-        const { siteId, mediaId } = c.req.param();
-        const body = (await readJson(c)) as Parameters<typeof updateMedia>[4];
-        return c.json({
-          media: await updateMedia(deps, c.get("principal"), siteId, mediaId, body),
-        });
-      })
-      .delete(`${base}/:mediaId`, async (c) => {
-        const { siteId, mediaId } = c.req.param();
-        await deleteMedia(deps, c.get("principal"), siteId, mediaId);
-        return c.body(null, 204);
       })
       /** The file itself (`?variant=w960.webp` for a resized copy), with headers that keep it inert. */
       .get(`${base}/:mediaId/content`, async (c) => {

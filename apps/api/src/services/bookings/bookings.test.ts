@@ -41,6 +41,7 @@ import {
   deleteEmployee,
   deleteService,
   updateBookingSettings,
+  updateEmployee,
   updateService,
 } from "./setup";
 
@@ -189,6 +190,15 @@ it.each([null, 3])(
     }
   },
 );
+
+it("changes the services an employee does and nothing else of them", async () => {
+  const { serviceIds, ...rest } = await updateEmployee(deps, people.owner, ids.site, ids.employee, {
+    serviceIds: [],
+  });
+  expect(serviceIds).toEqual([]);
+  expect(rest).toMatchObject({ name: "Anna", email: "anna@example.com" });
+  await updateEmployee(deps, people.owner, ids.site, ids.employee, { serviceIds: [ids.service] });
+});
 
 it("refuses a time that runs into another booking's buffer", async () => {
   const first = new Date(nextStart());

@@ -21,6 +21,7 @@ import { authorizeSite, siteActionsOf } from "../../auth/authorize";
 import { actorLabel, type Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
+import { hasChange, noChange } from "../changes";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { ServiceDeps } from "../deps";
 import { bookingMailProblems } from "../mail/queue";
@@ -471,11 +472,7 @@ export async function createCustomer(
   return customerView(row);
 }
 
-const updateCustomerInputSchema = customerInputSchema
-  .partial()
-  .refine((details) => Object.values(details).some((value) => value !== undefined), {
-    message: "Send at least one detail to change",
-  });
+const updateCustomerInputSchema = customerInputSchema.partial().refine(hasChange, noChange);
 
 export async function updateCustomer(
   deps: Pick<ServiceDeps, "db">,

@@ -29,30 +29,8 @@ const toolsOf: Record<string, string[] | string> = {
 
   "GET /sites/:siteId/thumbnail": ["forge_screenshot_page"],
 
-  "GET /sites/:siteId/media": ["forge_list_media"],
   "POST /sites/:siteId/media": ["forge_upload_media"],
-  "POST /sites/:siteId/media/import": ["forge_import_media"],
-  "GET /sites/:siteId/media/:mediaId": ["forge_get_media"],
-  "PATCH /sites/:siteId/media/:mediaId": ["forge_update_media"],
-  "DELETE /sites/:siteId/media/:mediaId": ["forge_delete_media"],
   "GET /sites/:siteId/media/:mediaId/content": ["forge_get_media"],
-
-  "GET /sites/:siteId/booking-setup": ["forge_get_booking_setup"],
-  "PATCH /sites/:siteId/booking-setup": ["forge_update_booking_settings"],
-  "POST /sites/:siteId/booking-services": ["forge_save_booking_service"],
-  "PATCH /sites/:siteId/booking-services/:serviceId": ["forge_save_booking_service"],
-  "DELETE /sites/:siteId/booking-services/:serviceId": ["forge_delete_booking_service"],
-  "POST /sites/:siteId/booking-employees": ["forge_save_booking_employee"],
-  "PATCH /sites/:siteId/booking-employees/:employeeId": ["forge_save_booking_employee"],
-  "DELETE /sites/:siteId/booking-employees/:employeeId": ["forge_delete_booking_employee"],
-  "GET /sites/:siteId/booking-blocks": ["forge_list_time_off"],
-  "POST /sites/:siteId/booking-blocks": ["forge_add_time_off"],
-  "DELETE /sites/:siteId/booking-blocks/:blockId": ["forge_delete_time_off"],
-  "GET /sites/:siteId/booking-slots": ["forge_list_booking_slots"],
-  "GET /sites/:siteId/bookings": ["forge_list_bookings"],
-  "POST /sites/:siteId/bookings": ["forge_create_booking"],
-  "GET /sites/:siteId/bookings/:bookingId": ["forge_get_booking"],
-  "PATCH /sites/:siteId/bookings/:bookingId": ["forge_update_booking"],
 
   "GET /sites/:siteId/customers/export": ["forge_export_customers"],
 };

@@ -22,6 +22,7 @@ import { authorizeSite, type SiteRow } from "../../auth/authorize";
 import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
+import { hasChange, noChange } from "../changes";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { MediaKindLimits, ServiceDeps } from "../deps";
 import { touchDraft } from "../draft";
@@ -457,7 +458,7 @@ export async function updateMedia(
   mediaId: string,
   input: z.input<typeof updateMediaInputSchema>,
 ): Promise<MediaView> {
-  const data = updateMediaInputSchema.parse(input);
+  const data = updateMediaInputSchema.refine(hasChange, noChange).parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "media");
   return deps.db.transaction(async (tx) => {
     await touchDraft(tx, siteId);

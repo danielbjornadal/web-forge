@@ -275,21 +275,6 @@ it("books, moves and cancels for a customer, with a key that has the bookings sc
   await builder.close();
 });
 
-it("refuses a customer change without a detail instead of failing", async () => {
-  const client = await connect(secret, services);
-  const { site } = await call<Created>(client, "forge_create_site", { name: "Kunder" });
-  const { customer } = await call<{ customer: { id: string } }>(client, "forge_save_customer", {
-    siteId: site.id,
-    name: "Ola",
-  });
-  const refused = await call(client, "forge_save_customer", {
-    siteId: site.id,
-    customerId: customer.id,
-  });
-  expect(refused).toMatchObject({ error: { code: "validation_failed" } });
-  await client.close();
-});
-
 it.each([
   {
     file: "photo.png",

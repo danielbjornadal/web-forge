@@ -4,8 +4,8 @@ import type { AuthSettings } from "../../auth/settings";
 import type { AppEnv } from "../../env";
 import type { ServiceDeps } from "../../services/deps";
 import { accountRoutes } from "./account";
-import { bookingRoutes } from "./bookings";
 import { contentRoutes } from "./content";
+import { customerExportRoutes } from "./customer-export";
 import { requestBodyLimit } from "./http";
 import { mediaRoutes } from "./media";
 import { operationRoutes } from "./operations";
@@ -48,7 +48,7 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
   app.route("/", mediaRoutes(deps));
   app.route("/", contentRoutes(deps));
   // Before the definitions, among which getCustomer matches the address of the export.
-  app.route("/", bookingRoutes(deps));
+  app.route("/", customerExportRoutes(deps));
   app.route("/", operationRoutes(deps));
   return app;
 }

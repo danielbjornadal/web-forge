@@ -39,7 +39,8 @@ function blockView(row: BookingBlock): BlockView {
   };
 }
 
-const isoInstant = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
+/** Aborts when it is no time, so that a period is compared only when both of its times are. */
+const isoInstant = z.iso.datetime({ offset: true, abort: true }).transform((v) => new Date(v));
 
 const blockNotFound = () => new AppError("not_found", "Time off not found");
 

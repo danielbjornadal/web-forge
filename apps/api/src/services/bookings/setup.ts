@@ -20,6 +20,7 @@ import { authorizeSite } from "../../auth/authorize";
 import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
+import { hasChange, noChange } from "../changes";
 import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
 import {
@@ -268,7 +269,7 @@ export async function updateService(
   serviceId: string,
   input: Partial<ServiceInput>,
 ): Promise<ServiceView> {
-  const data = serviceInputSchema.partial().parse(input);
+  const data = serviceInputSchema.partial().refine(hasChange, noChange).parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(serviceId)) throw serviceNotFound();
   return deps.db.transaction(async (tx) => {
@@ -429,14 +430,22 @@ export async function updateEmployee(
   employeeId: string,
   input: Partial<EmployeeInput>,
 ): Promise<EmployeeView> {
-  const { serviceIds, email, ...data } = employeeInputSchema.partial().parse(input);
+  const { serviceIds, email, ...data } = employeeInputSchema
+    .partial()
+    .refine(hasChange, noChange)
+    .parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   if (!isUuid(employeeId)) throw employeeNotFound();
   return deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
     const [row] = await tx
       .update(bookingEmployees)
-      .set({ ...data, ...(email !== undefined && { email: email?.toLowerCase() ?? null }) })
+      .set({
+        ...data,
+        ...(email !== undefined && { email: email?.toLowerCase() ?? null }),
+        // Their services are not columns, and may be all that changes.
+        updatedAt: new Date(),
+      })
       .where(and(eq(bookingEmployees.id, employeeId), eq(bookingEmployees.siteId, site.id)))
       .returning();
     if (!row) throw employeeNotFound();

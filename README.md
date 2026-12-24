@@ -444,7 +444,7 @@ An agent places a custom section with the section tools and the type `custom:<sl
 
 ### Scripts instead of tools
 
-At `/mcp?tools=code` an agent works with everything but media and bookings in JavaScript instead of with a tool per function: it finds functions, calls several from one script and gets back only what the script returns. The address has all other tools as usual. It needs the [sandbox](apps/sandbox/README.md); without `SANDBOX_TOKEN` it answers the usual tools.
+At `/mcp?tools=code` an agent works in JavaScript instead of with a tool per function: it finds functions, calls several from one script and gets back only what the script returns. Guides, screenshots and showing and uploading a file (`forge_get_guide`, `forge_screenshot_page`, `forge_get_media` and `forge_upload_media`) are tools there too. It needs the [sandbox](apps/sandbox/README.md); without `SANDBOX_TOKEN` it answers the usual tools.
 
 - **`forge_search`** shows how to call the functions `query` names: each as a signature with its input, its answer and how it is called, `read`, `write` or `confirm`. Other words answer at most ten functions they match, a line each. Its description lists every function by area. It works with any key.
 - **`forge_read`** runs a script that calls `read` functions; any other is refused.

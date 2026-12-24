@@ -19,6 +19,10 @@ export const domainId = z.string().describe("from listDomains");
 
 export const userId = z.string().describe("from listMembers");
 
+export const serviceId = z.string().describe("from getBookingSetup");
+
+export const employeeId = z.string().describe("from getBookingSetup");
+
 export const sectionProps = z.record(z.string(), z.unknown());
 
 /** `limit` and `offset` of a function that lists. */

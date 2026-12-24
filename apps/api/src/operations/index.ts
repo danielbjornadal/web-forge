@@ -1,8 +1,11 @@
+import { bookingSetupOperations } from "./booking-setup";
+import { bookingOperations } from "./bookings";
 import { collectionOperations } from "./collections";
 import { customSectionOperations } from "./custom-sections";
 import { customerOperations } from "./customers";
 import { dataSourceOperations } from "./data-sources";
 import { domainOperations } from "./domains";
+import { mediaOperations } from "./media";
 import { memberOperations } from "./members";
 import { messageOperations } from "./messages";
 import type { Operation } from "./operation";
@@ -17,6 +20,7 @@ export const areas: Readonly<Record<string, readonly Operation[]>> = {
   Sites: siteOperations,
   "Templates and section types": sectionTypeOperations,
   "Pages and sections": pageOperations,
+  Media: mediaOperations,
   Translations: translationOperations,
   Publishing: publishingOperations,
   Domains: domainOperations,
@@ -25,6 +29,8 @@ export const areas: Readonly<Record<string, readonly Operation[]>> = {
   "Data sources": dataSourceOperations,
   "Members and claim links": memberOperations,
   "Contact form messages": messageOperations,
+  "Booking setup": bookingSetupOperations,
+  Bookings: bookingOperations,
   Customers: customerOperations,
 };
 

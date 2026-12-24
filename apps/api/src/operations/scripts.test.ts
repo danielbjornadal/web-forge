@@ -120,7 +120,7 @@ it("reports a site as created to a key that may not read it", async () => {
   expect(answers).toMatchObject([{ ok: true }]);
 });
 
-it("records the section a script added, and not a type it replaced as created", async () => {
+it("records what each call of a script is about and what it created", async () => {
   const [page] = await db.select().from(pages).where(eq(pages.siteId, siteId));
   const type = { siteId, slug: "tavle", name: "Tavle", fields: {}, source: "x" };
   const section = { type: "map", props: {} };
@@ -130,6 +130,7 @@ it("records the section a script added, and not a type it replaced as created", 
       ["saveCustomSection", type],
       ["saveCustomSection", { ...type, revision: 1 }],
       ["addSection", { siteId, pageId: page?.id, revision: page?.revision, section }],
+      ["setPageSections", { siteId, pageId: page?.id, revision: 1, sections: [] }],
     ],
   });
   const [changed] = await db.select().from(pages).where(eq(pages.siteId, siteId));
@@ -142,6 +143,7 @@ it("records the section a script added, and not a type it replaced as created", 
       created: changed?.doc.sections.at(-1)?.id,
       ok: true,
     },
+    expect.objectContaining({ name: "setPageSections", ids: { pageId: page?.id }, ok: false }),
   ]);
 });
 

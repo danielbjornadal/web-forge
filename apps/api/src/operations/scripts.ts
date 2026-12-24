@@ -53,9 +53,13 @@ function refusalOf(operation: AgentFunction | undefined, name: string, access: S
   return null;
 }
 
-/** The ids of the route's parameters besides the site's. */
+/** The ids of what a call is about, besides the site: the route's parameters, or the ids it takes. */
 function idsOf(operation: AgentFunction, input: Record<string, unknown> | null) {
-  const ids = operation.params.filter((param) => param !== "siteId" && input?.[param]);
+  const named =
+    operation.route === null
+      ? Object.keys(operation.input.shape).filter((name) => name.endsWith("Id"))
+      : operation.params;
+  const ids = named.filter((name) => name !== "siteId" && input?.[name]);
   if (operation.agents === "read" || ids.length === 0) return undefined;
   return Object.fromEntries(ids.map((id) => [id, String(input?.[id])]));
 }

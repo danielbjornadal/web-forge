@@ -17,6 +17,7 @@ import { authorizeSite } from "../auth/authorize";
 import type { Principal } from "../auth/principal";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
+import { hasChange, noChange } from "./changes";
 import { itemDataIssues, parseFields, throwIfIssues } from "./content-rules";
 import { type DbOrTx, isUuid, pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
@@ -171,7 +172,7 @@ export async function updateCollection(
   collectionId: string,
   input: z.input<typeof updateCollectionInputSchema>,
 ): Promise<CollectionView> {
-  const data = updateCollectionInputSchema.parse(input);
+  const data = updateCollectionInputSchema.refine(hasChange, noChange).parse(input);
   const fields = data.fields === undefined ? undefined : parseFields(data.fields);
   const site = await authorizeSite(deps.db, principal, siteId, "write");
   try {

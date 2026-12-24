@@ -45,7 +45,7 @@ const { q, tag, field, fieldValue } = listCustomersQuerySchema.shape;
 
 /**
  * The customer register of a site. The route of the export, which answers a file, is in
- * `routes/v1/bookings.ts`.
+ * `routes/v1/customer-export.ts`.
  */
 export const customerOperations = [
   operation({
