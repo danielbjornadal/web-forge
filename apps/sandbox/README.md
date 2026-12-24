@@ -133,7 +133,7 @@ The caller answers every call of a `paused` step at `/v1/scripts/:id/answers` wi
 
 `DELETE /v1/scripts/:id` drops a script that waits and answers `204`.
 
-A script keeps a worker thread, with its engine as it is, from its start to its end, at most 30 seconds; when all are taken, a start answers `busy`. It lives in the process that started it, so run one replica, or route the requests of a script to the same one.
+A script keeps a worker thread, with its engine as it is, from its start to its end, at most 45 seconds; when all are taken, a start answers `busy`. It lives in the process that started it, so run one replica, or route the requests of a script to the same one.
 
 `stuck` is a script that waits for a promise no answer settles. `line` numbers appear in the message of a syntax error.
 
@@ -168,7 +168,7 @@ Without a token. `/healthz` answers `200` while the process runs. `/readyz` answ
 | `SANDBOX_MAX_OUTPUT_BYTES`   | `524288`      | HTML of one render, in UTF-8 bytes                                        |
 | `SANDBOX_COMPILE_TIMEOUT_MS` | `10000`       | Duration of one compile                                                   |
 | `SANDBOX_RECYCLE_AFTER`      | `1000`        | Renders after which a render worker is replaced                           |
-| `SANDBOX_SCRIPT_WORKERS`     | `2`           | Scripts at the same time, the waiting ones included                       |
+| `SANDBOX_SCRIPT_WORKERS`     | `4`           | Scripts at the same time, the waiting ones included                       |
 | `LOG_LEVEL`                  | `info`        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`            |
 | `NODE_ENV`                   | `development` | `development`, `test` or `production`                                     |
 
@@ -192,4 +192,4 @@ Agent code runs only inside QuickJS-ng compiled to WebAssembly, never in Node's 
 - Read-only root filesystem: the service keeps everything in memory. Set `TSX_DISABLE_CACHE=1` so tsx writes no transform cache, or mount a tmpfs at `/tmp`.
 - No network egress and no secrets besides `SANDBOX_TOKEN`. Expose port 3300 to the API only.
 - Run as a non-root user with all capabilities dropped.
-- Memory: a render worker takes about 25 MB, plus at most `SANDBOX_RENDER_MEMORY_MB` + 32 MB of WebAssembly memory while it renders, and a script worker about 25 MB, plus at most 96 MB while its script runs; the compile worker's heap is capped at 512 MB. With the defaults the process idles at about 600 MB; set the container limit to 1.75 GiB. `/readyz` suits the readiness probe and `/healthz` the liveness probe.
+- Memory: a render worker takes about 25 MB, plus at most `SANDBOX_RENDER_MEMORY_MB` + 32 MB of WebAssembly memory while it renders, and a script worker about 25 MB, plus at most 96 MB while its script runs; the compile worker's heap is capped at 512 MB. With the defaults the process idles at about 700 MB and takes at most about 1.5 GB; set the container limit to 1.75 GiB. `/readyz` suits the readiness probe and `/healthz` the liveness probe.

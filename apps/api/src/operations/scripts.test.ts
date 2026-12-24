@@ -1,11 +1,13 @@
+import { setTimeout } from "node:timers/promises";
 import { createDb, customers, eq, formSubmissions, pages, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { pino } from "pino";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   allScopes,
   apiTestDatabaseUrl,
   fakeSandbox,
+  fakeTransport,
   keyPrincipal,
   seedSite,
   seedWorkspace,
@@ -14,6 +16,7 @@ import {
 import type { Scope } from "../auth/principal";
 import { AppError } from "../errors";
 import { createRenderCache } from "../services/custom-render";
+import type { ServiceDeps } from "../services/deps";
 import type { ScriptAnswer, ScriptStep } from "../services/sandbox";
 import { runScript, type ScriptAccess } from "./scripts";
 
@@ -42,26 +45,32 @@ async function run(options: {
   calls: Call[];
   scopes?: Scope[];
   last?: () => ScriptStep;
+  /** The script starts all its calls at once. */
+  together?: boolean;
+  services?: Partial<ServiceDeps>;
 }) {
-  const { access, calls, scopes = allScopes, last } = options;
-  const answers: { ok: boolean; error?: { code: string } }[] = [];
+  const { access, calls, scopes = allScopes, last, together = false, services } = options;
+  const answers: { id: number; ok: boolean; value?: unknown; error?: { code: string } }[] = [];
   let next = 0;
   const step = (): ScriptStep => {
-    const call = calls[next++];
-    if (call)
+    const started = calls.slice(next, together ? undefined : next + 1);
+    if (started.length > 0)
       return {
         state: "paused",
-        calls: [{ id: next, name: call[0], input: JSON.stringify(call[1]) }],
+        calls: started.map(([name, input]) => ({ id: ++next, name, input: JSON.stringify(input) })),
       };
     return last?.() ?? { state: "finished", result: '"done"' };
   };
   const sandbox = fakeSandbox();
   sandbox.startScript.mockImplementation(async () => ({ id: "script", step: step() }));
   sandbox.answerScript.mockImplementation(async (_id: string, given: ScriptAnswer[]) => {
-    answers.push(...given.map(({ answer }) => JSON.parse(answer)));
+    answers.push(...given.map(({ id, answer }) => ({ id, ...JSON.parse(answer) })));
     return step();
   });
-  const deps = testServices(db, { customSections: { sandbox, cache: createRenderCache() } });
+  const deps = testServices(db, {
+    customSections: { sandbox, cache: createRenderCache() },
+    ...services,
+  });
   const outcome = await runScript(
     { deps, principal: keyPrincipal(workspaceId, scopes), logger: pino({ level: "silent" }) },
     access,
@@ -98,7 +107,7 @@ it.each<{ name: string; access: ScriptAccess; call: () => Call; scopes?: Scope[]
   },
 ])("refuses a script $name", async ({ access, call, scopes, code }) => {
   const { outcome, answers } = await run({ access, calls: [call()], ...(scopes && { scopes }) });
-  expect(answers).toEqual([{ ok: false, error: expect.objectContaining({ code }) }]);
+  expect(answers).toMatchObject([{ ok: false, error: { code } }]);
   expect(outcome.calls).toEqual([expect.objectContaining({ ok: false })]);
   const [message] = await db
     .select()
@@ -145,6 +154,51 @@ it("records what each call of a script is about and what it created", async () =
     },
     expect.objectContaining({ name: "setPageSections", ids: { pageId: page?.id }, ok: false }),
   ]);
+});
+
+it("makes imports a script starts together two at a time, each with its own answer", async () => {
+  const { transport } = fakeTransport((url) => ({ body: JSON.stringify(url.pathname) }));
+  let running = 0;
+  let most = 0;
+  const slow: typeof transport = {
+    ...transport,
+    async request(url, ...rest) {
+      most = Math.max(most, ++running);
+      await setTimeout(url.pathname === "/a.json" ? 60 : 10);
+      running--;
+      return transport.request(url, ...rest);
+    },
+  };
+  const files = ["a.json", "b.json", "c.json"];
+  const { answers } = await run({
+    access: "write",
+    together: true,
+    calls: files.map((file): Call => ["importMedia", { siteId, url: `https://a.example/${file}` }]),
+    services: { fetchTransport: slow },
+  });
+  expect(answers).toMatchObject(
+    files.map((filename, index) => ({ id: index + 1, ok: true, value: { media: { filename } } })),
+  );
+  expect(most).toBe(2);
+});
+
+it("says that time ran out when a call took what was left of it", async () => {
+  const { transport } = fakeTransport(() => ({ body: "{}" }));
+  const started = performance.now();
+  const now = vi.spyOn(performance, "now");
+  const late: typeof transport = {
+    ...transport,
+    async request(...asked) {
+      now.mockReturnValue(started + 3_600_000);
+      return transport.request(...asked);
+    },
+  };
+  const { outcome } = await run({
+    access: "write",
+    calls: [["importMedia", { siteId, url: "https://a.example/late.json" }]],
+    services: { fetchTransport: late },
+  }).finally(() => now.mockRestore());
+  expect(outcome).toMatchObject({ ok: false, reason: "timeout", calls: [{ ok: true }] });
 });
 
 it("ends a script at its 101st call", async () => {

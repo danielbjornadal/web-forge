@@ -15,7 +15,7 @@ import { type AgentFunction, statusOf } from "./operation";
 export type ScriptAccess = "read" | "write";
 
 /** The limits agents are told; the sandbox holds a script to the first two and to its result's length. */
-export const SCRIPT_TOTAL_MS = 30_000;
+export const SCRIPT_TOTAL_MS = 45_000;
 export const SCRIPT_COMPUTE_MS = 2_000;
 export const SCRIPT_RESULT_CHARS = 64_000;
 export const SCRIPT_SOURCE_CHARS = 64 * 1024;
@@ -26,8 +26,8 @@ const MAX_ANSWER_BYTES = 16 * 1024 * 1024;
 /** What an answer of the sandbox may take beyond the script's own time. */
 const SANDBOX_GRACE_MS = 2_000;
 
-/** The sandbox has two script workers, and a waiting script keeps its one. */
-const slots = workSlots({ max: 2, perOwner: 1, maxWaiting: 10, maxWaitingPerOwner: 3 });
+/** The sandbox has four script workers, and a waiting script keeps its one. */
+const slots = workSlots({ max: 4, perOwner: 2, maxWaiting: 10, maxWaitingPerOwner: 3 });
 
 /** One call as an agent sees it: `ids` are the ones it named, `created` the one it made. */
 export type CallRecord = {
@@ -75,8 +75,12 @@ function createdId(operation: AgentFunction, answer: unknown): string | undefine
 
 /** Makes one call for the script when the script and the key may, and answers it. */
 async function answerCall(ctx: FunctionContext, access: ScriptAccess, call: ScriptCall) {
+  const answered = (answer: object): ScriptAnswer => ({
+    id: call.id,
+    answer: JSON.stringify(answer),
+  });
   const refuse = (error: CallError, ids?: Record<string, string>) => ({
-    answer: JSON.stringify({ ok: false, error }),
+    answer: answered({ ok: false, error }),
     record: { name: call.name, ...(ids && { ids }), ok: false, error } satisfies CallRecord,
   });
   const operation = agentFunctions.get(call.name);
@@ -89,7 +93,7 @@ async function answerCall(ctx: FunctionContext, access: ScriptAccess, call: Scri
     const value = await callFunction(operation, ctx, input);
     const created = createdId(operation, value);
     return {
-      answer: JSON.stringify({ ok: true, value: value ?? null }),
+      answer: answered({ ok: true, value: value ?? null }),
       record: {
         name: call.name,
         ...(ids && { ids }),
@@ -102,9 +106,22 @@ async function answerCall(ctx: FunctionContext, access: ScriptAccess, call: Scri
   }
 }
 
+/** Calls a script started together, in order, in groups that may be made at the same time. */
+function groupsOf(calls: ScriptCall[]): ScriptCall[][] {
+  const groups: ScriptCall[][] = [];
+  for (const call of calls) {
+    const group = groups.at(-1);
+    const together = agentFunctions.get(call.name)?.parallel ?? 1;
+    if (group && group.length < together && group[0]?.name === call.name) group.push(call);
+    else groups.push([call]);
+  }
+  return groups;
+}
+
 /**
  * Runs an agent's script in the sandbox. The script only names functions and their input; each
- * call is made here, as the principal, one at a time and in order. What was changed before a
+ * call is made here, as the principal, in order, and one at a time unless its function is one
+ * whose calls may be made in parallel. What was changed before a
  * script fails stays, so the outcome lists every call.
  */
 export async function runScript(
@@ -170,17 +187,20 @@ async function follow(
   try {
     while (step?.state === "paused") {
       const answers: ScriptAnswer[] = [];
-      for (const call of step.calls) {
+      for (const group of groupsOf(step.calls)) {
         if (left() <= 0) return timedOut();
-        if (calls.length >= SCRIPT_CALLS)
+        if (calls.length + group.length > SCRIPT_CALLS)
           return failed("call_limit", `A script may make at most ${SCRIPT_CALLS} calls`);
-        const { answer, record } = await answerCall(ctx, access, call);
-        calls.push(record);
-        answers.push({ id: call.id, answer });
-        answerBytes += Buffer.byteLength(answer);
+        const made = await Promise.all(group.map((call) => answerCall(ctx, access, call)));
+        for (const { answer, record } of made) {
+          calls.push(record);
+          answers.push(answer);
+          answerBytes += Buffer.byteLength(answer.answer);
+        }
         if (answerBytes > MAX_ANSWER_BYTES)
           return failed("read_limit", "The answers to the script's calls are too large in all");
       }
+      if (left() <= 0) return timedOut();
       step = await sandbox.answerScript(script.id, answers, left() + SANDBOX_GRACE_MS);
     }
   } catch (error) {

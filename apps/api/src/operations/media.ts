@@ -57,8 +57,10 @@ export const mediaOperations = [
     route: `POST ${media}/import`,
     agents: "write",
     status: ({ created }: { created: boolean }) => (created ? 201 : 200),
+    // As many files as the service takes in at once for a workspace.
+    parallel: 2,
     description:
-      "Downloads an image, PDF, video, audio, JSON, TXT or CSV file from a public http(s) address into the site. Import every image you keep, the logo too, at the best resolution the source has. Images are stored without metadata and with resized copies, and a photo sent as PNG as JPEG; other files stay byte for byte. created is false when the site already has the file. Needs media:write.",
+      "Downloads an image, PDF, video, audio, JSON, TXT or CSV file from a public http(s) address into the site. Import every image you keep, the logo too, at the best resolution the source has. Images are stored without metadata and with resized copies, and a photo sent as PNG as JPEG; other files stay byte for byte. created is false when the site already has the file. A large photo takes many seconds: start at most 4 imports together with Promise.all, and import the rest in further scripts. Needs media:write.",
     input: z.strictObject({
       siteId,
       url: importMediaInputSchema.shape.url,

@@ -33,6 +33,11 @@ type Base<S extends z.ZodObject, A> = {
 type ForAgents<S extends z.ZodObject, A, B> = {
   /** What it does, for an agent choosing a function. */
   description: string;
+  /**
+   * How many calls of it that a script starts together are made at the same time; 1 when
+   * absent. For a slow function whose calls do not touch each other's data.
+   */
+  parallel?: number;
   /** Fills in what REST leaves to its client. */
   prepare?(input: z.output<S>): z.output<S>;
 } & (

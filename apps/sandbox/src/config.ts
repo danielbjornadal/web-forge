@@ -8,7 +8,7 @@ const int = (fallback: number, min: number, max = Number.MAX_SAFE_INTEGER) =>
 
 /** The API and the MCP tools state these to agents. */
 const scriptLimits: ScriptLimits = {
-  totalMs: 30_000,
+  totalMs: 45_000,
   computeMs: 2_000,
   memoryMb: 64,
   maxResultChars: 64_000,
@@ -28,7 +28,7 @@ const schema = z
     SANDBOX_MAX_OUTPUT_BYTES: int(512 * 1024, 1024, 64 * 1024 * 1024),
     SANDBOX_COMPILE_TIMEOUT_MS: int(10_000, 1000, 600_000),
     SANDBOX_RECYCLE_AFTER: int(1000, 1),
-    SANDBOX_SCRIPT_WORKERS: int(2, 1, 64),
+    SANDBOX_SCRIPT_WORKERS: int(4, 1, 64),
   })
   .superRefine((c, ctx) => {
     refuseExampleSecret(ctx, c.NODE_ENV, "SANDBOX_TOKEN", c.SANDBOX_TOKEN);
