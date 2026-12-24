@@ -16,6 +16,7 @@ import { createScreenshotLink, SCREENSHOT_LINK_TTL_SECONDS } from "../../service
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 let secret: string;
 let adminSecret: string;
+let bookingSecret: string;
 let siteId: string;
 
 beforeAll(async () => {
@@ -30,6 +31,11 @@ beforeAll(async () => {
     db,
     { kind: "system", name: "test" },
     { workspaceId, name: "admin", scopes: ["sites:read", "workspace:admin"] },
+  ));
+  ({ secret: bookingSecret } = await createApiKey(
+    db,
+    { kind: "system", name: "test" },
+    { workspaceId, name: "bookings", scopes: ["bookings"] },
   ));
   ({ siteId } = await seedSite(db, workspaceId, "routes-site"));
 });
@@ -119,4 +125,40 @@ it.each([
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(Buffer.from(await response.arrayBuffer()).toString()).toBe("webp bytes");
   }
+});
+
+it("serves a defined function with its input from the path, the query and the body", async () => {
+  const app = createApp({
+    logger: pino({ level: "silent" }),
+    readiness: {},
+    services: testServices(db),
+    auth: testAuth(),
+  });
+  const send = async (method: string, path: string, body?: unknown) => {
+    const response = await app.request(`/v1/sites/${siteId}/customers${path}`, {
+      method,
+      headers: { authorization: `Bearer ${bookingSecret}`, "content-type": "application/json" },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text === "" ? null : JSON.parse(text) };
+  };
+
+  const created = await send("POST", "", { name: "Kari", tags: ["VIP"] });
+  expect(created).toMatchObject({ status: 201, body: { customer: { name: "Kari" } } });
+  const other = (await send("POST", "", { name: "Ola" })).body.customer.id;
+  const id = created.body.customer.id;
+
+  expect(await send("GET", "?q=kari&limit=1")).toMatchObject({
+    body: { items: [{ id }], total: 1 },
+  });
+  expect(await send("GET", "/tags")).toMatchObject({ body: { tags: [{ tag: "VIP" }] } });
+  // The path names the customer; a body cannot name another.
+  expect(await send("PATCH", `/${id}`, { customerId: other, name: "Per" })).toMatchObject({
+    status: 400,
+    body: { error: { code: "validation_failed" } },
+  });
+  expect(await send("DELETE", `/${id}`)).toEqual({ status: 204, body: null });
+  expect(await send("GET", `/${id}`)).toMatchObject({ status: 404 });
+  expect(await send("GET", `/${other}`)).toMatchObject({ body: { customer: { name: "Ola" } } });
 });

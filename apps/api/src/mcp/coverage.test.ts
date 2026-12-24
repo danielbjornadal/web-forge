@@ -2,6 +2,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { pino } from "pino";
 import { expect, it } from "vitest";
 import { allScopes, keyPrincipal, testAuth, testServices } from "../../test/support";
+import { operations } from "../operations";
 import { v1Routes } from "../routes/v1";
 import { createForgeMcpServer } from "./server";
 
@@ -10,8 +11,8 @@ const person = "acts on the account of the person signed in to the Studio";
 const readApi = "the read API of outside frontends; forge_get_snapshot answers the same content";
 
 /**
- * The tools that do what each `/v1` route does, or why it has none. A new route is added here
- * with its tool, so that agents can do what people can do in the Studio.
+ * The tools that do what each handwritten `/v1` route does, or why it has none. A route made
+ * from a definition in `src/operations/` is not listed: its `agents` says what agents get.
  */
 const toolsOf: Record<string, string[] | string> = {
   "GET /me": person,
@@ -102,11 +103,6 @@ const toolsOf: Record<string, string[] | string> = {
   "POST /sites/:siteId/claim-links": ["forge_create_claim_link"],
   "DELETE /sites/:siteId/claim-links": ["forge_revoke_claim_links"],
 
-  "GET /sites/:siteId/form-submissions": ["forge_list_messages"],
-  "GET /sites/:siteId/form-submissions/:submissionId": ["forge_get_message"],
-  "PATCH /sites/:siteId/form-submissions/:submissionId": ["forge_update_message"],
-  "DELETE /sites/:siteId/form-submissions/:submissionId": ["forge_delete_message"],
-
   "GET /sites/:siteId/booking-setup": ["forge_get_booking_setup"],
   "PATCH /sites/:siteId/booking-setup": ["forge_update_booking_settings"],
   "POST /sites/:siteId/booking-services": ["forge_save_booking_service"],
@@ -124,17 +120,7 @@ const toolsOf: Record<string, string[] | string> = {
   "GET /sites/:siteId/bookings/:bookingId": ["forge_get_booking"],
   "PATCH /sites/:siteId/bookings/:bookingId": ["forge_update_booking"],
 
-  "GET /sites/:siteId/customers": ["forge_list_customers"],
   "GET /sites/:siteId/customers/export": ["forge_export_customers"],
-  "GET /sites/:siteId/customers/tags": ["forge_list_customer_labels"],
-  "GET /sites/:siteId/customers/fields": ["forge_list_customer_labels"],
-  "POST /sites/:siteId/customers": ["forge_save_customer"],
-  "GET /sites/:siteId/customers/:customerId": ["forge_get_customer"],
-  "PATCH /sites/:siteId/customers/:customerId": ["forge_save_customer"],
-  "DELETE /sites/:siteId/customers/:customerId": ["forge_delete_customer"],
-  "POST /sites/:siteId/customers/:customerId/notes": ["forge_save_customer_note"],
-  "PATCH /sites/:siteId/customers/:customerId/notes/:noteId": ["forge_save_customer_note"],
-  "DELETE /sites/:siteId/customers/:customerId/notes/:noteId": ["forge_delete_customer_note"],
 };
 
 /** Neither the routes nor the tools touch the database until they are called. */
@@ -160,14 +146,20 @@ async function registeredTools(): Promise<Set<string>> {
 }
 
 it("has a tool for every route, or a reason for none", async () => {
-  const routes = v1Routes(services, testAuth())
+  const defined = new Set<string>(operations.map((operation) => operation.route));
+  const handwritten = v1Routes(services, testAuth())
     .routes.filter((route) => route.method !== "ALL")
-    .map((route) => `${route.method} ${route.path}`);
-  expect(Object.keys(toolsOf).toSorted()).toEqual([...new Set(routes)].toSorted());
+    .map((route) => `${route.method} ${route.path}`)
+    .filter((route) => !defined.has(route));
+  expect(Object.keys(toolsOf).toSorted()).toEqual([...new Set(handwritten)].toSorted());
 
   const registered = await registeredTools();
+  const ownTools = operations.flatMap(({ agents }) =>
+    typeof agents === "object" && "tool" in agents ? [agents.tool] : [],
+  );
   const missing = Object.values(toolsOf)
     .flatMap((tools) => (typeof tools === "string" ? [] : tools))
+    .concat(ownTools)
     .filter((tool) => !registered.has(tool));
   expect(missing).toEqual([]);
 });

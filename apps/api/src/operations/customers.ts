@@ -1,0 +1,192 @@
+import { z } from "zod";
+import { paging } from "../mcp/inputs";
+import {
+  addNote,
+  type CustomerView,
+  createCustomer,
+  customerInputSchema,
+  deleteCustomer,
+  deleteNote,
+  getCustomer,
+  listCustomerFields,
+  listCustomers,
+  listCustomersQuerySchema,
+  listCustomerTags,
+  type NoteView,
+  noteInputSchema,
+  updateCustomer,
+  updateNote,
+} from "../services/bookings/customers";
+import { customerId, noteId, siteId } from "./inputs";
+import { operation } from "./operation";
+
+const customers = "/sites/:siteId/customers" as const;
+
+const customer: CustomerView = {
+  id: "5d0c9a34-6f0b-4b52-8a51-8f6f0f0f9d21",
+  name: "Kari Nordmann",
+  email: "kari@example.com",
+  phone: null,
+  tags: ["VIP"],
+  fields: { Plan: "Pluss" },
+  createdAt: "2030-01-02T10:00:00.000Z",
+  updatedAt: "2030-01-02T10:00:00.000Z",
+};
+
+const note: NoteView = {
+  id: "c2f6f1f2-0d53-4a34-9b0f-2f4f6f6b8e02",
+  body: "Prefers mornings.",
+  author: { id: "user:71f5…", name: "Ola Hansen" },
+  createdAt: "2030-01-03T09:00:00.000Z",
+  updatedAt: "2030-01-03T09:00:00.000Z",
+};
+
+const { q, tag, field, fieldValue } = listCustomersQuerySchema.shape;
+
+/**
+ * The customer register of a site. The export, a CSV file, has a route of its own in
+ * `routes/v1/bookings.ts`.
+ */
+export const customerOperations = [
+  operation({
+    name: "listCustomers",
+    route: `GET ${customers}`,
+    agents: "read",
+    description:
+      "The site's customers by name, each with how many bookings they have and when the last one starts, and how many customers match in all. email and phone are null when not known. Needs bookings.",
+    input: z.strictObject({
+      siteId,
+      q: q.describe("Text to find in names, e-mail addresses, phone numbers and field values."),
+      tag: tag.describe("Only customers with this tag."),
+      field: field.describe("Only customers with this field, a key of their fields."),
+      fieldValue: fieldValue.describe("With field: only customers whose field has this value."),
+      ...paging(200, 50),
+    }),
+    run: ({ deps, principal }, { siteId: site, ...query }) =>
+      listCustomers(deps, principal, site, query),
+    example: {
+      items: [{ ...customer, bookings: 3, lastBookingAt: "2030-01-05T08:00:00.000Z" }],
+      total: 1,
+    },
+  }),
+  // Before getCustomer, whose route matches their addresses too.
+  operation({
+    name: "listCustomerTags",
+    route: `GET ${customers}/tags`,
+    agents: "read",
+    description:
+      "The tags the site's customers have, most used first, with how many customers hold each. Reuse them instead of adding a new spelling. Needs bookings.",
+    input: z.strictObject({ siteId }),
+    run: async ({ deps, principal }, input) => ({
+      tags: await listCustomerTags(deps, principal, input.siteId),
+    }),
+    example: { tags: [{ tag: "VIP", customers: 12 }] },
+  }),
+  operation({
+    name: "listCustomerFields",
+    route: `GET ${customers}/fields`,
+    agents: "read",
+    description:
+      "The keys of the free fields the site's customers have, most used first, with how many customers hold each and its most used values. Needs bookings.",
+    input: z.strictObject({ siteId }),
+    run: async ({ deps, principal }, input) => ({
+      fields: await listCustomerFields(deps, principal, input.siteId),
+    }),
+    example: {
+      fields: [{ key: "Plan", customers: 8, values: [{ value: "Pluss", customers: 5 }] }],
+    },
+  }),
+  operation({
+    name: "getCustomer",
+    route: `GET ${customers}/:customerId`,
+    agents: "read",
+    description:
+      "One customer with the staff's notes and a timeline, newest first. A timeline entry's kind is booking, note or message, and it holds the booking, the note or the start of the contact form message sent from their address under that name. Needs bookings.",
+    input: z.strictObject({ siteId, customerId }),
+    run: ({ deps, principal }, input) =>
+      getCustomer(deps, principal, input.siteId, input.customerId),
+    example: {
+      customer,
+      notes: [note],
+      timeline: [
+        { kind: "note", at: note.createdAt, note },
+        {
+          kind: "message",
+          at: "2030-01-02T09:00:00.000Z",
+          message: {
+            id: "0b8e6f0e-5a53-4c0e-9a53-0f6f3c1b7c11",
+            pagePath: "/kontakt",
+            status: "read",
+            excerpt: "Har dere ledig time?",
+          },
+        },
+      ],
+    },
+  }),
+  operation({
+    name: "createCustomer",
+    route: `POST ${customers}`,
+    agents: "write",
+    description:
+      "Adds a customer. Another customer with the e-mail address refuses it with conflict (email_taken) and details.customerId. Needs bookings.",
+    input: customerInputSchema.extend({ siteId }),
+    status: 201,
+    run: async ({ deps, principal }, { siteId: site, ...input }) => ({
+      customer: await createCustomer(deps, principal, site, input),
+    }),
+    example: { customer },
+  }),
+  operation({
+    name: "updateCustomer",
+    route: `PATCH ${customers}/:customerId`,
+    agents: "write",
+    description:
+      "Changes the details sent. tags and fields each replace all the customer has, so send the ones to keep too. Needs bookings.",
+    input: customerInputSchema.partial().extend({ siteId, customerId }),
+    run: async ({ deps, principal }, { siteId: site, customerId: id, ...input }) => ({
+      customer: await updateCustomer(deps, principal, site, id, input),
+    }),
+    example: { customer },
+  }),
+  operation({
+    name: "deleteCustomer",
+    route: `DELETE ${customers}/:customerId`,
+    agents: { tool: "forge_delete_customer" },
+    input: z.strictObject({ siteId, customerId }),
+    run: ({ deps, principal }, input) =>
+      deleteCustomer(deps, principal, input.siteId, input.customerId),
+  }),
+  operation({
+    name: "addCustomerNote",
+    route: `POST ${customers}/:customerId/notes`,
+    agents: "write",
+    description:
+      "Adds a note about a customer for the staff. The customer never sees notes. Needs bookings.",
+    input: z.strictObject({ siteId, customerId, body: noteInputSchema.shape.body }),
+    status: 201,
+    run: async ({ deps, principal }, { siteId: site, customerId: id, ...input }) => ({
+      note: await addNote(deps, principal, site, id, input),
+    }),
+    example: { note },
+  }),
+  operation({
+    name: "updateCustomerNote",
+    route: `PATCH ${customers}/:customerId/notes/:noteId`,
+    agents: "write",
+    description:
+      "Replaces the text of a note. A key changes its own notes, and with workspace:admin anyone's. Needs bookings.",
+    input: z.strictObject({ siteId, customerId, noteId, body: noteInputSchema.shape.body }),
+    run: async ({ deps, principal }, { siteId: site, customerId: id, noteId: of, ...input }) => ({
+      note: await updateNote(deps, principal, site, id, of, input),
+    }),
+    example: { note },
+  }),
+  operation({
+    name: "deleteCustomerNote",
+    route: `DELETE ${customers}/:customerId/notes/:noteId`,
+    agents: { tool: "forge_delete_customer_note" },
+    input: z.strictObject({ siteId, customerId, noteId }),
+    run: ({ deps, principal }, input) =>
+      deleteNote(deps, principal, input.siteId, input.customerId, input.noteId),
+  }),
+];

@@ -10,10 +10,10 @@ import { contentRoutes } from "./content";
 import { customSectionRoutes } from "./custom-sections";
 import { dataSourceRoutes } from "./data-sources";
 import { domainRoutes } from "./domains";
-import { formSubmissionRoutes } from "./form-submissions";
 import { requestBodyLimit } from "./http";
 import { mediaRoutes } from "./media";
 import { memberRoutes } from "./members";
+import { operationRoutes } from "./operations";
 import { pageRoutes } from "./pages";
 import { previewRoutes } from "./preview";
 import { screenshotRoutes } from "./screenshots";
@@ -60,7 +60,8 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
   app.route("/", mediaRoutes(deps));
   app.route("/", domainRoutes(deps));
   app.route("/", contentRoutes(deps));
-  app.route("/", formSubmissionRoutes(deps));
+  // Before the definitions, among which getCustomer matches the address of the export.
   app.route("/", bookingRoutes(deps));
+  app.route("/", operationRoutes(deps));
   return app;
 }
