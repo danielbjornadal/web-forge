@@ -7,7 +7,9 @@ import type { AgentFunction } from "./operation";
  */
 
 type JsonSchema = {
-  type?: string;
+  /** The name of a type that is explained in words instead of written out. */
+  title?: string;
+  type?: string | string[];
   enum?: unknown[];
   const?: unknown;
   anyOf?: JsonSchema[];
@@ -33,13 +35,14 @@ const property = (name: string, type: string, optional = false, standard?: unkno
 const list = (type: string) => (type.includes(" | ") ? `(${type})[]` : `${type}[]`);
 
 function inputType(schema: JsonSchema): string {
+  if (schema.title) return schema.title;
   if (schema.enum) return schema.enum.map(literal).join(" | ");
   if (schema.const !== undefined) return literal(schema.const);
   const options = schema.anyOf ?? schema.oneOf;
   if (options) return [...new Set(options.map(inputType))].join(" | ");
   if (schema.type === "array") return list(schema.items ? inputType(schema.items) : "unknown");
   if (schema.type === "integer") return "number";
-  if (schema.type !== "object") return schema.type ?? "unknown";
+  if (schema.type !== "object") return [schema.type ?? "unknown"].flat().join(" | ");
   const { properties = {}, required = [], additionalProperties } = schema;
   if (Object.keys(properties).length === 0 && typeof additionalProperties === "object")
     return Object.keys(additionalProperties).length === 0

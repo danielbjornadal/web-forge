@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import { ZodRealError, z } from "zod";
 import type { AppEnv } from "../../env";
 import { operations } from "../../operations";
-import type { Operation } from "../../operations/operation";
+import { type Operation, statusOf } from "../../operations/operation";
 import type { ServiceDeps } from "../../services/deps";
 import { intQuery, readJson } from "./http";
 
@@ -23,13 +23,17 @@ async function sentWith(
   return body as Record<string, unknown>;
 }
 
-/** The route's parameters with what the request sends, which may not name one of them. */
+/**
+ * The route's parameters with what the request sends, which may not name one of them. Only the
+ * body of a PUT may hold the name it is saved under, and the address decides.
+ */
 async function inputOf(c: Context<AppEnv>, { method, params, input }: Operation) {
   const fromPath: Record<string, unknown> = c.req.param();
   const others = Object.keys(input.shape).filter((key) => !params.includes(key));
   if (others.length === 0) return fromPath;
   const sent = await sentWith(c, method, others);
-  const keys = params.filter((param) => Object.hasOwn(sent, param));
+  const refused = method === "PUT" ? params.slice(0, -1) : params;
+  const keys = refused.filter((param) => Object.hasOwn(sent, param));
   if (keys.length > 0)
     throw new ZodRealError([
       {
@@ -42,9 +46,6 @@ async function inputOf(c: Context<AppEnv>, { method, params, input }: Operation)
     ]);
   return { ...sent, ...fromPath };
 }
-
-const statusOf = ({ status }: Operation, answer: unknown) =>
-  typeof status === "function" ? status(answer) : (status ?? 200);
 
 /** The `/v1` route of every definition. The services check the input and the permission. */
 export function operationRoutes(deps: ServiceDeps) {

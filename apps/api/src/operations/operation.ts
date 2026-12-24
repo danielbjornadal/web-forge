@@ -87,6 +87,10 @@ export function operation<S extends z.ZodObject, A, B = A>(
   return { ...(definition as unknown as Erased), method, path, params };
 }
 
+/** The status of a function's route for an answer that is not empty. */
+export const statusOf = ({ status }: Operation, answer: unknown) =>
+  typeof status === "function" ? status(answer) : (status ?? 200);
+
 /** A function that deletes or ends something and answers nothing. */
 export const removal = <S extends z.ZodObject>(definition: {
   name: string;

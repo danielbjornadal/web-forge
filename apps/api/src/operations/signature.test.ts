@@ -12,6 +12,8 @@ it("writes a function as a signature an agent can call it by", () => {
     input: z.strictObject({
       slug: z.string().describe("from listThings"),
       status: z.enum(["on", "off"]).nullable().optional(),
+      shown: z.boolean().nullable(),
+      colour: z.enum(["red", "blue"]).meta({ title: "Colour", description: "from listColours" }),
       limit: z.number().int().default(50),
       labels: z.record(z.string(), z.string()).optional(),
       hours: z
@@ -41,8 +43,9 @@ it("writes a function as a signature an agent can call it by", () => {
   expect(signature(save as AgentFunction)).toBe(
     `/** write. Saves a thing.
  * slug: from listThings
+ * colour: from listColours
  * hours: Norwegian time
  * parts.size: in cm */
-saveThing({ slug, status?: "on" | "off" | null, limit?: number = 50, labels?: Record<string, string>, hours: Record<"monday" | "sunday", { opens, closes }[]> | null, parts: { id, size: number }[] }): { thing: { name, tags: string[], size: number }, log: ({ kind: "note", body } | { kind: "sale", price: number })[] }`,
+saveThing({ slug, status?: "on" | "off" | null, shown: boolean | null, colour: Colour, limit?: number = 50, labels?: Record<string, string>, hours: Record<"monday" | "sunday", { opens, closes }[]> | null, parts: { id, size: number }[] }): { thing: { name, tags: string[], size: number }, log: ({ kind: "note", body } | { kind: "sale", price: number })[] }`,
   );
 });

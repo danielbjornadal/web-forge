@@ -1,4 +1,4 @@
-import { createDb, customers, eq, formSubmissions, sites } from "@forge/db";
+import { createDb, customers, eq, formSubmissions, pages, sites } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -118,6 +118,31 @@ it("reports a site as created to a key that may not read it", async () => {
   expect(site?.settings).toMatchObject({ header: { type: "header" } });
   expect(outcome.calls).toEqual([{ name: "createSite", created: site?.id, ok: true }]);
   expect(answers).toMatchObject([{ ok: true }]);
+});
+
+it("records the section a script added, and not a type it replaced as created", async () => {
+  const [page] = await db.select().from(pages).where(eq(pages.siteId, siteId));
+  const type = { siteId, slug: "tavle", name: "Tavle", fields: {}, source: "x" };
+  const section = { type: "map", props: {} };
+  const { outcome } = await run({
+    access: "write",
+    calls: [
+      ["saveCustomSection", type],
+      ["saveCustomSection", { ...type, revision: 1 }],
+      ["addSection", { siteId, pageId: page?.id, revision: page?.revision, section }],
+    ],
+  });
+  const [changed] = await db.select().from(pages).where(eq(pages.siteId, siteId));
+  expect(outcome.calls).toEqual([
+    { name: "saveCustomSection", ids: { slug: "tavle" }, created: expect.any(String), ok: true },
+    { name: "saveCustomSection", ids: { slug: "tavle" }, ok: true },
+    {
+      name: "addSection",
+      ids: { pageId: page?.id },
+      created: changed?.doc.sections.at(-1)?.id,
+      ok: true,
+    },
+  ]);
 });
 
 it("ends a script at its 101st call", async () => {

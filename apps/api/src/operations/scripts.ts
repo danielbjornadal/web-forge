@@ -9,7 +9,7 @@ import {
   type FunctionContext,
   unknownFunction,
 } from "./functions";
-import type { AgentFunction } from "./operation";
+import { type AgentFunction, statusOf } from "./operation";
 
 /** What a script may call: `read` the functions that read, `write` those that change data too. */
 export type ScriptAccess = "read" | "write";
@@ -60,12 +60,13 @@ function idsOf(operation: AgentFunction, input: Record<string, unknown> | null) 
   return Object.fromEntries(ids.map((id) => [id, String(input?.[id])]));
 }
 
-/** The id in the answer of a function that creates something, such as `{ customer: { id } }`. */
+/** The id of what a call created: `{ customer: { id } }`, or `{ sectionId, page }` for a section. */
 function createdId(operation: AgentFunction, answer: unknown): string | undefined {
-  if (operation.status === undefined || typeof answer !== "object" || answer === null)
+  if (typeof answer !== "object" || answer === null || statusOf(operation, answer) !== 201)
     return undefined;
   const [made] = Object.values(answer);
-  return typeof made?.id === "string" ? made.id : undefined;
+  const id = "sectionId" in answer ? answer.sectionId : made?.id;
+  return typeof id === "string" ? id : undefined;
 }
 
 /** Makes one call for the script when the script and the key may, and answers it. */

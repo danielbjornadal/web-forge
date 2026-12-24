@@ -1,7 +1,7 @@
 /** What an agent should do about each refusal of a function, by its code. */
 const hints: Partial<Record<string, string>> = {
   invalid_props:
-    "Fix the props at each issue path in details. forge_get_section_type gives the props of a section type and an example.",
+    "Fix the props at each issue path in details. getSectionTypes gives the props of a section type and an example.",
   invalid_document:
     "validateSite lists the issues by page and section. Fix them, then publish again.",
   revision_conflict:
@@ -64,12 +64,12 @@ const reasonHints: Partial<Record<string, string>> = {
   "forbidden:site_archived": "The site is archived and can only be read.",
 };
 
-/** The hint for a refusal, when there is one. */
-export function functionHint(code: string, details: unknown): string | undefined {
+/** The hint for a refusal by the function `name`, when there is one. */
+export function functionHint(name: string, code: string, details: unknown): string | undefined {
   const { reason, scope, field } = (details ?? {}) as Record<string, unknown>;
   if (code === "forbidden" && reason === "missing_scope")
     return `The API key lacks the scope ${String(scope)}. Ask the operator for a key with it; retrying will not help.`;
-  if (code === "conflict" && field === "slug")
+  if (name === "createSite" && code === "conflict" && field === "slug")
     return "Leave the slug out to get a free one, or pick another. Never change a site you did not create to free its slug.";
   return reasonHints[`${code}:${String(reason)}`] ?? hints[code];
 }

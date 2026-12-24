@@ -5,19 +5,14 @@ import type { AppEnv } from "../../env";
 import type { ServiceDeps } from "../../services/deps";
 import { accountRoutes } from "./account";
 import { bookingRoutes } from "./bookings";
-import { collectionRoutes } from "./collections";
 import { contentRoutes } from "./content";
-import { customSectionRoutes } from "./custom-sections";
-import { dataSourceRoutes } from "./data-sources";
 import { requestBodyLimit } from "./http";
 import { mediaRoutes } from "./media";
 import { operationRoutes } from "./operations";
-import { pageRoutes } from "./pages";
 import { previewRoutes } from "./preview";
 import { screenshotRoutes } from "./screenshots";
 import { statusRoutes } from "./status";
 import { thumbnailRoutes } from "./thumbnail";
-import { translationRoutes } from "./translations";
 
 export type V1Options = {
   /** Runs before every `/v1` route, ahead of authentication: the place for rate limiting. */
@@ -50,11 +45,6 @@ export function v1Routes(deps: ServiceDeps, auth: AuthSettings, options: V1Optio
     app.use(path, authenticated);
   app.route("/", accountRoutes(deps));
   app.route("/", thumbnailRoutes(deps));
-  app.route("/", pageRoutes(deps));
-  app.route("/", collectionRoutes(deps));
-  app.route("/", customSectionRoutes(deps));
-  app.route("/", dataSourceRoutes(deps));
-  app.route("/", translationRoutes(deps));
   app.route("/", mediaRoutes(deps));
   app.route("/", contentRoutes(deps));
   // Before the definitions, among which getCustomer matches the address of the export.

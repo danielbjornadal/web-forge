@@ -67,7 +67,7 @@ export function callError(error: unknown, name: string, logger: Logger): CallErr
     logger.error({ err: error, function: name }, "A function failed for an agent");
     return { code: "internal_error", message: "Something went wrong; try again later." };
   }
-  const hint = functionHint(error.code, error.details);
+  const hint = functionHint(name, error.code, error.details);
   return {
     code: error.code,
     message: error.message,

@@ -37,12 +37,12 @@ export const settingFields = {
   files: siteSettingsSchema.shape.files
     .unwrap()
     .describe("media served byte for byte at a path such as /.well-known/security.txt"),
-  header: siteSection("header", "on every page; forge_get_section_type gives its props"),
-  footer: siteSection("footer", "on every page; forge_get_section_type gives its props"),
+  header: siteSection("header", "on every page; getSectionTypes gives its props"),
+  footer: siteSection("footer", "on every page; getSectionTypes gives its props"),
   languages: siteSettingsSchema.shape.languages
     .unwrap()
     .describe(
-      "besides locale; live true shows one after the next publish. Translate with forge_set_translations",
+      "besides locale; live true shows one after the next publish. Translate with updateTranslations",
     ),
 };
 
