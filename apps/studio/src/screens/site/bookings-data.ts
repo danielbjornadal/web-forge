@@ -192,3 +192,16 @@ export function nextStatuses(
 /** Statuses of bookings that hold their time. */
 export const holdsTime = (status: BookingStatus) =>
   status === "requested" || status === "confirmed";
+
+/** Whether a booking is still to come or under way. */
+export const isUpcoming = (booking: Pick<BookingView, "status" | "endsAt">, now: Date) =>
+  holdsTime(booking.status) && new Date(booking.endsAt).getTime() > now.getTime();
+
+/** The changes to offer beside a booking in a list: answering a request, and closing one that has started. */
+export const quickStatuses = (
+  booking: Pick<BookingView, "status" | "startsAt">,
+  now: Date,
+): BookingStatus[] =>
+  holdsTime(booking.status)
+    ? nextStatuses(booking, now).filter((status) => status !== "cancelled")
+    : [];

@@ -1,12 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api/endpoints";
 import type { BookingSetup, BookingView } from "../../api/types";
-import { catalogues, I18nProvider } from "../../i18n";
-import { ToastProvider } from "../../ui/toast";
+import { catalogues } from "../../i18n";
+import { renderInStudio, testBooking } from "../../test/support";
 import { BookingDialog } from "./booking-dialogs";
 
 vi.mock("../../api/endpoints", () => ({
@@ -15,49 +13,12 @@ vi.mock("../../api/endpoints", () => ({
 
 const t = catalogues.en;
 
-const visit = (id: string): BookingView => ({
-  id,
-  status: "requested",
-  source: "website",
-  startsAt: "2099-12-24T14:00:00.000Z",
-  endsAt: "2099-12-24T15:00:00.000Z",
-  busyUntil: "2099-12-24T15:00:00.000Z",
-  arrivalWindow: true,
-  service: { id: "service-1", name: "Visit" },
-  employee: { id: "employee-1", name: "Crew" },
-  customer: {
-    id: `customer-${id}`,
-    name: "Same name",
-    email: "same@example.com",
-    phone: null,
-    feedbackOptOut: false,
-  },
-  address: `${id} street`,
-  comment: null,
-  given: { name: null, phone: null },
-  consent: null,
-  reminderSentAt: null,
-  askFeedback: true,
-  feedbackSentAt: null,
-  feedback: null,
-  mailProblems: [],
-  createdAt: "2099-12-01T10:00:00.000Z",
-  updatedAt: "2099-12-01T10:00:00.000Z",
-});
-const [first, second] = [visit("first"), visit("second")];
+const [first, second] = [testBooking("first"), testBooking("second")];
 
 function open(bookings: [BookingView, ...BookingView[]], setup?: BookingSetup) {
   const onClose = vi.fn();
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <I18nProvider lang="en">
-          <ToastProvider closeLabel={t.common.close}>
-            <BookingDialog siteId="site-1" bookings={bookings} setup={setup} onClose={onClose} />
-          </ToastProvider>
-        </I18nProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
+  renderInStudio(
+    <BookingDialog siteId="site-1" bookings={bookings} setup={setup} onClose={onClose} />,
   );
   return { user: userEvent.setup(), onClose };
 }

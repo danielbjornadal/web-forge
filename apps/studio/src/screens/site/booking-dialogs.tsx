@@ -314,6 +314,7 @@ export function BookingDialog({
             <dd>
               <Link
                 to={`../customers?customer=${encodeURIComponent(booking.customer.id)}`}
+                onClick={onClose}
                 className="text-brand hover:underline"
               >
                 {booking.customer.name}

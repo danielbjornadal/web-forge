@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "../../api/endpoints";
-import type { CustomerDetailsInput } from "../../api/types";
+import type { CustomerDetailsInput, CustomerOrder } from "../../api/types";
 
 export const CUSTOMERS_PAGE_SIZE = 25;
 
@@ -15,15 +15,17 @@ export function useCustomers(
   siteId: string,
   q: string,
   page: number,
-  fieldFilter: FieldFilter | null = null,
+  fieldFilter: FieldFilter | null,
+  order: CustomerOrder,
 ) {
   return useQuery({
-    queryKey: [...customersKey(siteId), "list", q, page, fieldFilter],
+    queryKey: [...customersKey(siteId), "list", q, page, fieldFilter, order],
     queryFn: () =>
       api.listCustomers(siteId, {
         ...(q.trim() && { q: q.trim() }),
         ...(fieldFilter && { field: fieldFilter.key }),
         ...(fieldFilter?.value && { fieldValue: fieldFilter.value }),
+        order,
         limit: CUSTOMERS_PAGE_SIZE,
         offset: page * CUSTOMERS_PAGE_SIZE,
       }),

@@ -1,6 +1,7 @@
 import {
   and,
   asc,
+  type Booking,
   bookings,
   type Customer,
   type CustomerNote,
@@ -10,6 +11,9 @@ import {
   desc,
   eq,
   formSubmissions,
+  gt,
+  inArray,
+  lte,
   max,
   or,
   type SQL,
@@ -24,7 +28,7 @@ import { recordAudit } from "../audit";
 import { hasChange, noChange } from "../changes";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "../db";
 import type { ServiceDeps } from "../deps";
-import { type BookingView, bookingViews } from "./common";
+import { type BookingStatus, type BookingView, bookingViews, busyStatuses } from "./common";
 
 /**
  * The customer register of a site: who booked, what staff noted about them, and what they
@@ -44,7 +48,24 @@ export type CustomerView = {
   updatedAt: string;
 };
 
-export type CustomerSummary = CustomerView & { bookings: number; lastBookingAt: string | null };
+/** What the list of customers shows of a booking. */
+export type CustomerBooking = {
+  id: string;
+  status: BookingStatus;
+  startsAt: string;
+  endsAt: string;
+  arrivalWindow: boolean;
+  serviceName: string;
+};
+
+export type CustomerSummary = CustomerView & {
+  bookings: number;
+  lastBookingAt: string | null;
+  /** The earliest booking requested or confirmed that has not ended. */
+  nextBooking: CustomerBooking | null;
+  /** The latest booking that has started, whatever became of it. */
+  lastBooking: CustomerBooking | null;
+};
 
 export type NoteView = {
   id: string;
@@ -204,6 +225,7 @@ export const listCustomersQuerySchema = z
     /** Customers holding this key; with `fieldValue`, holding it with that value. */
     field: z.string().trim().min(1).max(FIELD_KEY_LENGTH).optional(),
     fieldValue: z.string().trim().min(1).max(FIELD_VALUE_LENGTH).optional(),
+    order: z.enum(["name", "booking"]).default("name"),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     offset: z.coerce.number().int().min(0).default(0),
   })
@@ -239,27 +261,89 @@ function customerFilter(siteId: string, query: CustomerFilter): SQL | undefined 
   );
 }
 
-/** Customers by name, with how many bookings each has and when the last one starts. */
+const customerBookingColumns = {
+  id: bookings.id,
+  status: bookings.status,
+  startsAt: bookings.startsAt,
+  endsAt: bookings.endsAt,
+  arrivalWindow: bookings.arrivalWindow,
+  serviceName: bookings.serviceName,
+};
+
+const customerBooking = (
+  row: Pick<Booking, keyof typeof customerBookingColumns> | null,
+): CustomerBooking | null =>
+  row && { ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() };
+
+/**
+ * Customers with how many bookings each has, their next one and their last one. By name, or
+ * with `order: "booking"` those with the soonest next booking first, then the others by their
+ * last one, latest first.
+ */
 export async function listCustomers(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "clock">,
   principal: Principal,
   siteId: string,
   query: ListCustomersQuery,
 ): Promise<{ items: CustomerSummary[]; total: number }> {
-  const { limit, offset, ...filter } = listCustomersQuerySchema.parse(query);
+  const { limit, offset, order, ...filter } = listCustomersQuerySchema.parse(query);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const where = customerFilter(site.id, filter);
+  const now = deps.clock.now();
+  const ofCustomer = eq(bookings.customerId, customers.id);
+  const all = deps.db
+    .select({ n: count().as("n"), lastAt: max(bookings.startsAt).as("last_at") })
+    .from(bookings)
+    .where(ofCustomer)
+    .as("all_bookings");
+  const next = deps.db
+    .select(customerBookingColumns)
+    .from(bookings)
+    .where(and(ofCustomer, inArray(bookings.status, [...busyStatuses]), gt(bookings.endsAt, now)))
+    .orderBy(asc(bookings.startsAt), asc(bookings.id))
+    .limit(1)
+    .as("next_booking");
+  const last = deps.db
+    .select(customerBookingColumns)
+    .from(bookings)
+    .where(and(ofCustomer, lte(bookings.startsAt, now)))
+    .orderBy(desc(bookings.startsAt), desc(bookings.id))
+    .limit(1)
+    .as("last_booking");
   const rows = await deps.db
     .select({
       customer: customers,
-      bookings: count(bookings.id),
-      lastBookingAt: max(bookings.startsAt),
+      bookings: all.n,
+      lastBookingAt: all.lastAt,
+      nextBooking: {
+        id: next.id,
+        status: next.status,
+        startsAt: next.startsAt,
+        endsAt: next.endsAt,
+        arrivalWindow: next.arrivalWindow,
+        serviceName: next.serviceName,
+      },
+      lastBooking: {
+        id: last.id,
+        status: last.status,
+        startsAt: last.startsAt,
+        endsAt: last.endsAt,
+        arrivalWindow: last.arrivalWindow,
+        serviceName: last.serviceName,
+      },
     })
     .from(customers)
-    .leftJoin(bookings, eq(bookings.customerId, customers.id))
+    .innerJoinLateral(all, sql`true`)
+    .leftJoinLateral(next, sql`true`)
+    .leftJoinLateral(last, sql`true`)
     .where(where)
-    .groupBy(customers.id)
-    .orderBy(asc(sql`lower(${customers.name})`), asc(customers.id))
+    .orderBy(
+      ...(order === "booking"
+        ? [sql`${next.startsAt} asc nulls last`, sql`${last.startsAt} desc nulls last`]
+        : []),
+      asc(sql`lower(${customers.name})`),
+      asc(customers.id),
+    )
     .limit(limit)
     .offset(offset);
   const [total] = await deps.db.select({ n: count() }).from(customers).where(where);
@@ -268,6 +352,8 @@ export async function listCustomers(
       ...customerView(r.customer),
       bookings: r.bookings,
       lastBookingAt: r.lastBookingAt?.toISOString() ?? null,
+      nextBooking: customerBooking(r.nextBooking),
+      lastBooking: customerBooking(r.lastBooking),
     })),
     total: total?.n ?? 0,
   };

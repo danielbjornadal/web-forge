@@ -450,7 +450,23 @@ export type CustomerView = BookingContact & {
   updatedAt: string;
 };
 
-export type CustomerSummary = CustomerView & { bookings: number; lastBookingAt: string | null };
+/** What the list of customers shows of a booking. */
+export type CustomerBooking = Pick<
+  BookingView,
+  "id" | "status" | "startsAt" | "endsAt" | "arrivalWindow"
+> & { serviceName: string };
+
+export type CustomerSummary = CustomerView & {
+  bookings: number;
+  lastBookingAt: string | null;
+  /** The earliest booking requested or confirmed that has not ended. */
+  nextBooking: CustomerBooking | null;
+  /** The latest booking that has started, whatever became of it. */
+  lastBooking: CustomerBooking | null;
+};
+
+/** By name, or the soonest next booking first and then the latest last one. */
+export type CustomerOrder = "name" | "booking";
 
 /** A tag of the site's customers, with how many customers hold it. */
 export type CustomerTag = { tag: string; customers: number };

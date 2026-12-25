@@ -1,8 +1,13 @@
 import { osloDateOf } from "@forge/schema";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api } from "../../api/endpoints";
-import type { CustomerDetails, CustomerNote, TimelineEntry } from "../../api/types";
+import type {
+  CustomerDetails,
+  CustomerNote,
+  CustomerOrder,
+  CustomerSummary,
+} from "../../api/types";
 import { useMe } from "../../auth/session";
 import { useI18n } from "../../i18n";
 import { formatCalendarDate, formatDateTime, formatTimeRange } from "../../i18n/format";
@@ -11,11 +16,13 @@ import { cx } from "../../ui/cx";
 import { Dialog } from "../../ui/dialog";
 import { FieldShell, Input, Select, Textarea, useFieldId } from "../../ui/field";
 import { fieldRows, KeyValueInput, rowsToFields } from "../../ui/key-value-input";
+import { Menu } from "../../ui/menu";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { addTags, TagInput } from "../../ui/tag-input";
 import { useToast } from "../../ui/toast";
 import { bookingFailure, NewBookingDialog, statusTone } from "./booking-dialogs";
 import { useBookingSetup } from "./bookings-data";
+import { CustomerBookings } from "./customer-bookings";
 import {
   CUSTOMERS_PAGE_SIZE,
   type FieldFilter,
@@ -166,61 +173,6 @@ function DetailsForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-function Timeline({ entries }: { entries: TimelineEntry[] }) {
-  const { t, locale } = useI18n();
-  if (entries.length === 0) return <p className="text-sm text-ink-soft">{t.customers.noHistory}</p>;
-  return (
-    <ol className="space-y-2">
-      {entries.map((entry) => (
-        <li
-          key={`${entry.kind}-${entry.kind === "booking" ? entry.booking.id : entry.kind === "note" ? entry.note.id : entry.message.id}`}
-          className="flex gap-3 text-sm"
-        >
-          <span className="w-36 shrink-0 text-xs text-ink-soft">
-            {formatDateTime(entry.at, locale)}
-          </span>
-          <span className="min-w-0 flex-1">
-            {entry.kind === "booking" && (
-              <>
-                <span className="font-medium">{t.customers.timeline.booking}</span>{" "}
-                {entry.booking.service.name} · {entry.booking.employee.name} ·{" "}
-                {entry.booking.arrivalWindow && `${t.bookings.arrivalWindow}: `}
-                {formatCalendarDate(osloDateOf(new Date(entry.booking.startsAt)), locale)}{" "}
-                {formatTimeRange(entry.booking.startsAt, entry.booking.endsAt, locale)}{" "}
-                <Badge tone={statusTone[entry.booking.status]}>
-                  {t.bookings.statuses[entry.booking.status]}
-                </Badge>
-                {entry.booking.address && (
-                  <span className="block whitespace-pre-wrap text-ink-soft wrap-anywhere">
-                    {t.bookings.address}: {entry.booking.address}
-                  </span>
-                )}
-                {entry.booking.comment && (
-                  <span className="block whitespace-pre-wrap text-ink-soft">
-                    {entry.booking.comment}
-                  </span>
-                )}
-              </>
-            )}
-            {entry.kind === "note" && (
-              <>
-                <span className="font-medium">{t.customers.timeline.note}</span>{" "}
-                <span className="whitespace-pre-wrap">{entry.note.body}</span>
-              </>
-            )}
-            {entry.kind === "message" && (
-              <>
-                <span className="font-medium">{t.customers.timeline.message}</span>{" "}
-                <span className="whitespace-pre-wrap text-ink-soft">{entry.message.excerpt}</span>
-              </>
-            )}
-          </span>
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -393,84 +345,149 @@ function FieldFilterSelects({
   );
 }
 
+/** A customer in the list, with the booking that matters most: the next one, else the last. */
+function CustomerRow({
+  customer,
+  selected,
+  onSelect,
+}: {
+  customer: CustomerSummary;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const booking = customer.nextBooking ?? customer.lastBooking;
+  return (
+    <button
+      type="button"
+      aria-current={selected ? "true" : undefined}
+      onClick={onSelect}
+      className={cx(
+        "block w-full px-4 py-3 text-left",
+        selected ? "bg-brand-soft" : "hover:bg-canvas",
+      )}
+    >
+      <span className="flex items-start justify-between gap-3">
+        <span className="min-w-0 truncate text-sm font-medium">{customer.name}</span>
+        {booking && (
+          <Badge tone={statusTone[booking.status]}>{t.bookings.statuses[booking.status]}</Badge>
+        )}
+      </span>
+      {booking && (
+        <span className="mt-0.5 block text-xs">
+          <span className="text-ink-soft">
+            {customer.nextBooking ? t.customers.next : t.customers.last}
+          </span>{" "}
+          {formatCalendarDate(osloDateOf(new Date(booking.startsAt)), locale)},{" "}
+          <span className="whitespace-nowrap tabular-nums">
+            {formatTimeRange(booking.startsAt, booking.endsAt, locale)}
+          </span>
+        </span>
+      )}
+      <span className="mt-0.5 block truncate text-xs text-ink-soft">
+        {[booking?.serviceName, t.customers.bookingCount(customer.bookings)]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+    </button>
+  );
+}
+
+/** A customer with their bookings, notes and messages, and the dialogs to book for, change and delete them. */
 function CustomerCard({
   siteId,
   details,
   canManage,
-  onBook,
-  onDelete,
+  onDeleted,
 }: {
   siteId: string;
   details: CustomerDetails;
   canManage: boolean;
-  onBook: () => void;
-  onDelete: () => void;
+  onDeleted: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useToast();
+  const setup = useBookingSetup(siteId);
   const actions = useCustomerActions(siteId);
+  const [dialog, setDialog] = useState<"book" | "edit" | "delete" | null>(null);
+  const close = () => setDialog(null);
   const { customer } = details;
   const mailto = customer.email ? mailtoHref(customer.email) : null;
+  const fields = Object.entries(customer.fields);
+  const bookings = details.timeline.flatMap((e) => (e.kind === "booking" ? [e.booking] : []));
+  const messages = details.timeline.flatMap((e) => (e.kind === "message" ? [e] : []));
+  const remove = async () => {
+    try {
+      await actions.remove(customer.id);
+      onDeleted();
+      toast.show({ message: t.customers.deleted });
+    } catch (error) {
+      toast.show({ tone: "error", message: bookingFailure(error, t) });
+    } finally {
+      close();
+    }
+  };
   return (
-    <Card className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="truncate text-lg font-semibold">{customer.name}</h2>
-          <p className="text-sm text-ink-soft">
-            {mailto && (
-              <a href={mailto} className="text-brand hover:underline">
-                {customer.email}
-              </a>
-            )}
-            {customer.phone && (
-              <a
-                href={`tel:${customer.phone.replace(/\s+/g, "")}`}
-                className="ml-3 text-brand hover:underline"
-              >
-                {customer.phone}
-              </a>
-            )}
-          </p>
-          {customer.tags.length > 0 && (
-            <p className="mt-1 flex flex-wrap gap-1">
-              {customer.tags.map((tag) => (
-                <Badge key={tag}>{tag}</Badge>
-              ))}
+    <Card className="space-y-6">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold wrap-anywhere">{customer.name}</h2>
+            <p className="flex flex-wrap gap-x-3 text-sm">
+              {customer.phone && (
+                <a
+                  href={`tel:${customer.phone.replace(/\s+/g, "")}`}
+                  className="text-brand hover:underline"
+                >
+                  {customer.phone}
+                </a>
+              )}
+              {mailto && (
+                <a href={mailto} className="text-brand wrap-anywhere hover:underline">
+                  {customer.email}
+                </a>
+              )}
             </p>
-          )}
+          </div>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Icon name="plus" />}
+              onClick={() => setDialog("book")}
+            >
+              {t.bookings.newBooking}
+            </Button>
+            <Button size="sm" aria-label={t.customers.editTitle} onClick={() => setDialog("edit")}>
+              {t.customers.edit}
+            </Button>
+            <Menu
+              label={t.customers.actions(customer.name)}
+              items={[
+                { label: t.customers.delete, onSelect: () => setDialog("delete"), danger: true },
+              ]}
+            />
+          </div>
         </div>
-        <div className="flex gap-2">
-          <Button size="sm" variant="primary" icon={<Icon name="plus" />} onClick={onBook}>
-            {t.bookings.newBooking}
-          </Button>
-          <Button size="sm" variant="ghost" className="text-danger" onClick={onDelete}>
-            {t.customers.delete}
-          </Button>
-        </div>
+        {customer.tags.length > 0 && (
+          <p className="flex flex-wrap gap-1">
+            {customer.tags.map((tag) => (
+              <Badge key={tag}>{tag}</Badge>
+            ))}
+          </p>
+        )}
+        {fields.length > 0 && (
+          <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm wrap-anywhere">
+            {fields.map(([key, value]) => (
+              <div key={key} className="contents">
+                <dt className="text-ink-soft">{key}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </div>
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold">{t.customers.details}</h3>
-        <DetailsForm
-          key={customer.updatedAt}
-          siteId={siteId}
-          initial={{
-            name: customer.name,
-            email: customer.email ?? "",
-            phone: customer.phone ?? "",
-            tags: customer.tags,
-            fields: customer.fields,
-          }}
-          submitLabel={t.common.save}
-          onSubmit={async (patch) => {
-            try {
-              await actions.update(customer.id, patch);
-              toast.show({ tone: "success", message: t.common.saved });
-            } catch (error) {
-              toast.show({ tone: "error", message: bookingFailure(error, t) });
-            }
-          }}
-        />
-      </section>
+      <CustomerBookings siteId={siteId} bookings={bookings} setup={setup.data} />
       <section className="space-y-2">
         <h3 className="text-sm font-semibold">{t.customers.notes}</h3>
         <Notes
@@ -480,10 +497,69 @@ function CustomerCard({
           canManage={canManage}
         />
       </section>
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold">{t.customers.history}</h3>
-        <Timeline entries={details.timeline} />
-      </section>
+      {messages.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t.customers.messages}</h3>
+          <ul className="space-y-2">
+            {messages.map(({ at, message }) => (
+              <li key={message.id} className="rounded-lg bg-canvas px-3 py-2 text-sm">
+                <p className="whitespace-pre-wrap wrap-anywhere">{message.excerpt}</p>
+                <p className="mt-1 text-xs text-ink-soft">{formatDateTime(at, locale)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {dialog === "book" && (
+        <NewBookingDialog
+          siteId={siteId}
+          setup={setup.data}
+          open
+          customer={customer}
+          onClose={close}
+        />
+      )}
+      {dialog === "edit" && (
+        <Dialog open onClose={close} title={t.customers.editTitle} closeLabel={t.common.close}>
+          <DetailsForm
+            siteId={siteId}
+            initial={{
+              name: customer.name,
+              email: customer.email ?? "",
+              phone: customer.phone ?? "",
+              tags: customer.tags,
+              fields: customer.fields,
+            }}
+            submitLabel={t.common.save}
+            onSubmit={async (patch) => {
+              try {
+                await actions.update(customer.id, patch);
+                close();
+                toast.show({ tone: "success", message: t.common.saved });
+              } catch (error) {
+                toast.show({ tone: "error", message: bookingFailure(error, t) });
+              }
+            }}
+          />
+        </Dialog>
+      )}
+      <Dialog
+        open={dialog === "delete"}
+        onClose={close}
+        title={t.customers.delete}
+        size="sm"
+        closeLabel={t.common.close}
+        footer={
+          <>
+            <Button onClick={close}>{t.common.cancel}</Button>
+            <Button variant="danger" onClick={() => void remove()}>
+              {t.common.delete}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">{t.customers.deleteText}</p>
+      </Dialog>
     </Card>
   );
 }
@@ -496,40 +572,33 @@ export function CustomersScreen() {
   const selectedId = params.get("customer");
   const [q, setQ] = useState("");
   const [fieldFilter, setFieldFilter] = useState<FieldFilter | null>(null);
+  const [order, setOrder] = useState<CustomerOrder>("booking");
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
-  const [booking, setBooking] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const site = useSite(siteId);
-  const setup = useBookingSetup(siteId);
-  const list = useCustomers(siteId, q, page, fieldFilter);
+  const list = useCustomers(siteId, q, page, fieldFilter, order);
   const card = useCustomer(siteId, selectedId);
   const actions = useCustomerActions(siteId);
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
   const canManage = site.data?.actions.includes("manage_members") === true;
+  const cardArea = useRef<HTMLDivElement>(null);
+  // Opening a card from the list adds to the browser's history, so Back returns to the list.
   const select = (customerId: string | null) =>
-    setParams(customerId ? { customer: customerId } : {}, { replace: true });
+    setParams(customerId ? { customer: customerId } : {}, { replace: selectedId !== null });
+
+  // The card takes the place of the list on a narrow screen, where the list may be scrolled.
+  useEffect(() => {
+    const area = cardArea.current;
+    if (selectedId && area && area.getBoundingClientRect().top < 0) area.scrollIntoView();
+  }, [selectedId]);
 
   useEffect(() => {
     if (page > 0 && list.data && list.data.items.length === 0) setPage((p) => p - 1);
   }, [page, list.data]);
 
-  const remove = async () => {
-    if (!selectedId) return;
-    try {
-      await actions.remove(selectedId);
-      select(null);
-      toast.show({ message: t.customers.deleted });
-    } catch (error) {
-      toast.show({ tone: "error", message: bookingFailure(error, t) });
-    } finally {
-      setDeleting(false);
-    }
-  };
   const from = page * CUSTOMERS_PAGE_SIZE + 1;
   const to = Math.min(total, (page + 1) * CUSTOMERS_PAGE_SIZE);
-  const contact = card.data?.customer;
 
   return (
     <SiteScreen wide>
@@ -552,7 +621,7 @@ export function CustomersScreen() {
         }
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="space-y-3">
+        <div className={cx("space-y-3", selectedId && "hidden lg:block")}>
           <Input
             type="search"
             aria-label={t.customers.search}
@@ -571,6 +640,17 @@ export function CustomersScreen() {
               setPage(0);
             }}
           />
+          <Select
+            aria-label={t.customers.order}
+            value={order}
+            onChange={(e) => {
+              setOrder(e.target.value as CustomerOrder);
+              setPage(0);
+            }}
+          >
+            <option value="booking">{t.customers.orders.booking}</option>
+            <option value="name">{t.customers.orders.name}</option>
+          </Select>
           {list.isPending ? (
             <Spinner label={t.common.loading} />
           ) : list.isError ? (
@@ -581,35 +661,17 @@ export function CustomersScreen() {
             </EmptyState>
           ) : (
             <>
-              <Card className="p-0">
-                <ul className="divide-y divide-line">
-                  {items.map((customer) => (
-                    <li key={customer.id}>
-                      <button
-                        type="button"
-                        aria-current={customer.id === selectedId ? "true" : undefined}
-                        onClick={() => select(customer.id)}
-                        className={cx(
-                          "flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-canvas",
-                          customer.id === selectedId && "bg-brand-soft",
-                        )}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">
-                            {customer.name}
-                          </span>
-                          <span className="block truncate text-xs text-ink-soft">
-                            {[customer.email, customer.phone].filter(Boolean).join(" · ")}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-xs text-ink-soft">
-                          {t.customers.bookingCount(customer.bookings)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
+              <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
+                {items.map((customer) => (
+                  <li key={customer.id}>
+                    <CustomerRow
+                      customer={customer}
+                      selected={customer.id === selectedId}
+                      onSelect={() => select(customer.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
               {total > CUSTOMERS_PAGE_SIZE && (
                 <nav
                   aria-label={t.customers.pages}
@@ -627,21 +689,40 @@ export function CustomersScreen() {
             </>
           )}
         </div>
-        {!selectedId ? (
-          <EmptyState>{t.customers.choose}</EmptyState>
-        ) : card.isPending ? (
-          <Spinner label={t.common.loading} />
-        ) : card.isError ? (
-          <Notice tone="danger">{t.customers.gone}</Notice>
-        ) : (
-          <CustomerCard
-            siteId={siteId}
-            details={card.data}
-            canManage={canManage}
-            onBook={() => setBooking(true)}
-            onDelete={() => setDeleting(true)}
-          />
-        )}
+        <div
+          ref={cardArea}
+          className={cx(
+            "space-y-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto",
+            !selectedId && "hidden lg:block",
+          )}
+        >
+          {selectedId && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="lg:hidden"
+              icon={<Icon name="chevronLeft" />}
+              onClick={() => select(null)}
+            >
+              {t.customers.back}
+            </Button>
+          )}
+          {!selectedId ? (
+            <EmptyState>{t.customers.choose}</EmptyState>
+          ) : card.isPending ? (
+            <Spinner label={t.common.loading} />
+          ) : card.isError ? (
+            <Notice tone="danger">{t.customers.gone}</Notice>
+          ) : (
+            <CustomerCard
+              key={selectedId}
+              siteId={siteId}
+              details={card.data}
+              canManage={canManage}
+              onDeleted={() => select(null)}
+            />
+          )}
+        </div>
       </div>
       <Dialog
         open={creating}
@@ -664,33 +745,6 @@ export function CustomersScreen() {
             }
           }}
         />
-      </Dialog>
-      {contact && (
-        <NewBookingDialog
-          key={booking ? `book-${contact.id}` : "closed"}
-          siteId={siteId}
-          setup={setup.data}
-          open={booking}
-          customer={contact}
-          onClose={() => setBooking(false)}
-        />
-      )}
-      <Dialog
-        open={deleting}
-        onClose={() => setDeleting(false)}
-        title={t.customers.delete}
-        size="sm"
-        closeLabel={t.common.close}
-        footer={
-          <>
-            <Button onClick={() => setDeleting(false)}>{t.common.cancel}</Button>
-            <Button variant="danger" onClick={() => void remove()}>
-              {t.common.delete}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-sm">{t.customers.deleteText}</p>
       </Dialog>
     </SiteScreen>
   );

@@ -18,6 +18,7 @@ import type {
   CustomerDetailsInput,
   CustomerFieldUse,
   CustomerNote,
+  CustomerOrder,
   CustomerSummary,
   CustomerTag,
   CustomerView,
@@ -463,6 +464,7 @@ export const api = {
       tag?: string;
       field?: string;
       fieldValue?: string;
+      order?: CustomerOrder;
       limit?: number;
       offset?: number;
     } = {},

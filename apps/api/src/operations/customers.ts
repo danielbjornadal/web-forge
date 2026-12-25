@@ -41,7 +41,7 @@ const note: NoteView = {
   updatedAt: "2030-01-03T09:00:00.000Z",
 };
 
-const { q, tag, field, fieldValue } = listCustomersQuerySchema.shape;
+const { q, tag, field, fieldValue, order } = listCustomersQuerySchema.shape;
 
 /**
  * The customer register of a site. The route of the export, which answers a file, is in
@@ -53,19 +53,35 @@ export const customerOperations = [
     route: `GET ${customers}`,
     agents: "read",
     description:
-      "The site's customers by name. email and phone are null when not known. Needs bookings.",
+      "The site's customers with how many bookings each has. nextBooking is the earliest requested or confirmed one that has not ended, lastBooking the latest that has started, whatever its status. email and phone are null when not known. Needs bookings.",
     input: z.strictObject({
       siteId,
       q: q.describe("text in names, e-mail addresses, phone numbers and field values"),
       tag,
       field: field.describe("a key of fields the customer has"),
       fieldValue: fieldValue.describe("with field: its value"),
+      order: order.describe("booking: the soonest nextBooking first, then the latest lastBooking"),
       ...paging(200, 50),
     }),
     run: ({ deps, principal }, { siteId: site, ...query }) =>
       listCustomers(deps, principal, site, query),
     example: {
-      items: [{ ...customer, bookings: 3, lastBookingAt: "2030-01-05T08:00:00.000Z" }],
+      items: [
+        {
+          ...customer,
+          bookings: 3,
+          lastBookingAt: "2030-01-07T08:00:00.000Z",
+          nextBooking: {
+            id: "8c9d0e1f-2a3b-4c4d-8e5f-607182930415",
+            status: "confirmed",
+            startsAt: "2030-01-07T08:00:00.000Z",
+            endsAt: "2030-01-07T09:00:00.000Z",
+            arrivalWindow: false,
+            serviceName: "Dameklipp",
+          },
+          lastBooking: null,
+        },
+      ],
       total: 1,
     },
   }),

@@ -236,6 +236,64 @@ it.each([
   },
 );
 
+const seedBooking = (
+  customerId: string,
+  startsAt: Date,
+  status: (typeof bookings.$inferInsert)["status"],
+  times: { createdAt?: Date; updatedAt?: Date } = {},
+) => {
+  const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+  return db.insert(bookings).values({
+    siteId: ids.site,
+    customerId,
+    serviceName: "Klipp",
+    employeeName: "Anna",
+    startsAt,
+    endsAt,
+    busyUntil: endsAt,
+    status,
+    source: "studio",
+    createdBy: "test",
+    ...times,
+  });
+};
+
+it("lists customers by their next booking that still holds, then by their last one", async () => {
+  const now = new Date("2030-06-10T12:00:00Z");
+  const booked = {
+    Anne: [
+      ["2030-06-01T08:00:00.000Z", "completed"],
+      ["2030-06-11T08:00:00.000Z", "cancelled"],
+      ["2030-06-12T08:00:00.000Z", "requested"],
+    ],
+    "Bo, under way": [["2030-06-10T11:45:00.000Z", "confirmed"]],
+    "Cato, only cancelled": [["2030-06-11T08:00:00.000Z", "cancelled"]],
+    Dina: [["2030-06-05T08:00:00.000Z", "no_show"]],
+    "Eva, never closed": [["2030-06-09T08:00:00.000Z", "confirmed"]],
+  } as const;
+  for (const [name, list] of Object.entries(booked)) {
+    const { id } = await createCustomer(deps, people.staff, ids.site, { name });
+    for (const [startsAt, status] of list) await seedBooking(id, new Date(startsAt), status);
+  }
+
+  const { items } = await listCustomers(
+    { ...deps, clock: { now: () => now } },
+    people.staff,
+    ids.site,
+    { order: "booking" },
+  );
+
+  expect(
+    items.map((c) => [c.name, c.bookings, c.nextBooking?.startsAt, c.lastBooking?.startsAt]),
+  ).toEqual([
+    ["Bo, under way", 1, "2030-06-10T11:45:00.000Z", "2030-06-10T11:45:00.000Z"],
+    ["Anne", 3, "2030-06-12T08:00:00.000Z", "2030-06-01T08:00:00.000Z"],
+    ["Eva, never closed", 1, undefined, "2030-06-09T08:00:00.000Z"],
+    ["Dina", 1, undefined, "2030-06-05T08:00:00.000Z"],
+    ["Cato, only cancelled", 1, undefined, undefined],
+  ]);
+});
+
 it("lists the site's tags by how many of its customers hold them, ignoring case", async () => {
   await createCustomer(deps, people.staff, ids.site, {
     name: "Kari",
@@ -368,17 +426,7 @@ it("purges only customers nothing has touched within the retention period", asyn
   const untouched = await seed("Untouched");
   const booked = await seed("Booked lately");
   const noted = await seed("Noted lately");
-  await db.insert(bookings).values({
-    siteId: ids.site,
-    customerId: booked,
-    serviceName: "Klipp",
-    employeeName: "Anna",
-    startsAt: new Date("2030-05-01T08:00:00Z"),
-    endsAt: new Date("2030-05-01T08:30:00Z"),
-    busyUntil: new Date("2030-05-01T08:30:00Z"),
-    status: "completed",
-    source: "studio",
-    createdBy: "test",
+  await seedBooking(booked, new Date("2030-05-01T08:00:00Z"), "completed", {
     createdAt: old,
     updatedAt: old,
   });
