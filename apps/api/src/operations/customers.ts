@@ -3,6 +3,7 @@ import {
   addNote,
   type CustomerView,
   createCustomer,
+  customerFilterSchema,
   customerInputSchema,
   deleteCustomer,
   deleteNote,
@@ -42,7 +43,21 @@ const note: NoteView = {
   updatedAt: "2030-01-03T09:00:00.000Z",
 };
 
-const { q, tag, field, fieldValue, followUp, order } = listCustomersQuerySchema.shape;
+const { q, tag, field, fieldValue, followUp, noBookingSince } = customerFilterSchema.shape;
+
+/** The inputs that choose customers, for the list and the export. */
+const filter = {
+  q: q.describe("text in names, e-mail addresses, phone numbers and field values"),
+  tag,
+  field: field.describe("a key of fields the customer has"),
+  fieldValue: fieldValue.describe("with field: its value"),
+  followUp: followUp.describe(
+    "only customers to follow up: due today or earlier in Norwegian time, or any day",
+  ),
+  noBookingSince: noBookingSince.describe(
+    "only customers who have booked, but nothing from this ISO date on; declined and cancelled bookings do not count",
+  ),
+};
 
 /**
  * The customer register of a site. The route of the export, which answers a file, is in
@@ -57,14 +72,10 @@ export const customerOperations = [
       "The site's customers with how many bookings each has. nextBooking is the earliest requested or confirmed one that has not ended, lastBooking the latest that has started, whatever its status. followUp is the day staff mean to get back to the customer and about what, null without one. email and phone are null when not known. Needs bookings.",
     input: z.strictObject({
       siteId,
-      q: q.describe("text in names, e-mail addresses, phone numbers and field values"),
-      tag,
-      field: field.describe("a key of fields the customer has"),
-      fieldValue: fieldValue.describe("with field: its value"),
-      followUp: followUp.describe(
-        "only customers to follow up, soonest first: due today or earlier in Norwegian time, or any day",
+      ...filter,
+      order: listCustomersQuerySchema.shape.order.describe(
+        "booking: the soonest nextBooking first, then the latest lastBooking. With followUp, its day comes before either",
       ),
-      order: order.describe("booking: the soonest nextBooking first, then the latest lastBooking"),
       ...paging(200, 50),
     }),
     run: ({ deps, principal }, { siteId: site, ...query }) =>
@@ -216,10 +227,10 @@ export const customerOperations = [
     route: null,
     agents: "confirm",
     description:
-      "Every customer of the site as CSV, with contact details, tags, number of bookings and a column per free field. The audit log records it. Only when the whole register is asked for; listCustomers finds some of them. Needs bookings.",
-    input: z.strictObject({ siteId }),
-    run: async ({ deps, principal }, input) => ({
-      csv: await exportCustomers(deps, principal, input.siteId),
+      "The customers that match the filter as CSV, by name, with contact details, tags, number of bookings, follow-up and a column per free field; every customer of the site without a filter. The audit log records it. Only when a file is asked for; listCustomers finds and shows customers. Needs bookings.",
+    input: z.strictObject({ siteId, ...filter }),
+    run: async ({ deps, principal }, { siteId: site, ...query }) => ({
+      csv: await exportCustomers(deps, principal, site, query),
     }),
     example: { csv: "name,email,phone" },
   }),

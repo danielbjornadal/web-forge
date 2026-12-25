@@ -472,6 +472,18 @@ export type CustomerSummary = CustomerView & {
   lastBooking: CustomerBooking | null;
 };
 
+/** Which customers a list or an export holds. */
+export type CustomerFilter = {
+  q?: string;
+  tag?: string;
+  field?: string;
+  fieldValue?: string;
+  /** Customers to follow up: today or earlier, or on any day. */
+  followUp?: "due" | "any";
+  /** Customers who have booked, but nothing from this ISO date on. */
+  noBookingSince?: string;
+};
+
 /** By name, or the soonest next booking first and then the latest last one. */
 export type CustomerOrder = "name" | "booking";
 

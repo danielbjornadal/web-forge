@@ -21,7 +21,7 @@ import {
   sql,
   users,
 } from "@forge/db";
-import { osloDateOf } from "@forge/schema";
+import { osloDateOf, osloInstant } from "@forge/schema";
 import { z } from "zod";
 import { authorizeSite, siteActionsOf } from "../../auth/authorize";
 import { actorLabel, type Principal } from "../../auth/principal";
@@ -243,27 +243,43 @@ export async function customerForBooking(
   return row;
 }
 
+const customerFilterFields = {
+  q: z.string().trim().max(200).optional(),
+  tag: z.string().trim().max(40).optional(),
+  /** Customers holding this key; with `fieldValue`, holding it with that value. */
+  field: z.string().trim().min(1).max(FIELD_KEY_LENGTH).optional(),
+  fieldValue: z.string().trim().min(1).max(FIELD_VALUE_LENGTH).optional(),
+  /** Customers to follow up: `due` today or earlier, or on any day. */
+  followUp: z.enum(["due", "any"]).optional(),
+  /**
+   * Customers who have booked, but nothing that starts on this day (in Norwegian time) or
+   * later. Declined and cancelled bookings do not count.
+   */
+  noBookingSince: z.iso.date().optional(),
+};
+
+const hasFieldOfValue = (query: { field?: string; fieldValue?: string }) =>
+  query.fieldValue === undefined || query.field !== undefined;
+const fieldMissing = { path: ["fieldValue"], message: "fieldValue needs field" };
+
+/** Which customers a list or an export holds. */
+export const customerFilterSchema = z
+  .strictObject(customerFilterFields)
+  .refine(hasFieldOfValue, fieldMissing);
+
+export type CustomerFilter = z.output<typeof customerFilterSchema>;
+
 export const listCustomersQuerySchema = z
   .strictObject({
-    q: z.string().trim().max(200).optional(),
-    tag: z.string().trim().max(40).optional(),
-    /** Customers holding this key; with `fieldValue`, holding it with that value. */
-    field: z.string().trim().min(1).max(FIELD_KEY_LENGTH).optional(),
-    fieldValue: z.string().trim().min(1).max(FIELD_VALUE_LENGTH).optional(),
-    /** Customers to follow up, the soonest first: `due` today or earlier, or on any day. */
-    followUp: z.enum(["due", "any"]).optional(),
+    ...customerFilterFields,
+    /** Customers to follow up come by the day of it before either. */
     order: z.enum(["name", "booking"]).default("name"),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     offset: z.coerce.number().int().min(0).default(0),
   })
-  .refine((query) => query.fieldValue === undefined || query.field !== undefined, {
-    path: ["fieldValue"],
-    message: "fieldValue needs field",
-  });
+  .refine(hasFieldOfValue, fieldMissing);
 
 export type ListCustomersQuery = z.input<typeof listCustomersQuerySchema>;
-
-type CustomerFilter = Omit<z.output<typeof listCustomersQuerySchema>, "order" | "limit" | "offset">;
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -287,6 +303,13 @@ function customerFilter(siteId: string, query: CustomerFilter, now: Date): SQL |
         : sql`${customers.fields} ->> ${query.field} = ${query.fieldValue}`,
     query.followUp === "any" ? isNotNull(customers.followUpOn) : undefined,
     query.followUp === "due" ? lte(customers.followUpOn, osloDateOf(now)) : undefined,
+    // Without a booking that counts the latest is null, which is not before any day.
+    query.noBookingSince
+      ? sql`(select max(${bookings.startsAt}) from ${bookings}
+          where ${bookings.customerId} = ${customers.id}
+            and ${bookings.status} not in ('declined', 'cancelled'))
+          < ${osloInstant(query.noBookingSince, 0).toISOString()}::timestamptz`
+      : undefined,
   );
 }
 
@@ -794,12 +817,17 @@ function csvField(value: string | number | null): string {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-/** Every customer of the site as CSV, by name; the export is recorded in the audit log. */
+/**
+ * The customers of the site that match the filter as CSV, by name; every one without a filter.
+ * The export is recorded in the audit log, with the names of the filters and never their values.
+ */
 export async function exportCustomers(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "clock">,
   principal: Principal,
   siteId: string,
+  query: CustomerFilter = {},
 ): Promise<string> {
+  const filter = customerFilterSchema.parse(query);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const rows = await deps.db
     .select({
@@ -809,7 +837,7 @@ export async function exportCustomers(
     })
     .from(customers)
     .leftJoin(bookings, eq(bookings.customerId, customers.id))
-    .where(eq(customers.siteId, site.id))
+    .where(customerFilter(site.id, filter, deps.clock.now()))
     .groupBy(customers.id)
     .orderBy(asc(sql`lower(${customers.name})`), asc(customers.id));
   await recordAudit(deps.db, {
@@ -817,7 +845,7 @@ export async function exportCustomers(
     workspaceId: site.workspaceId,
     siteId: site.id,
     action: "customer.export",
-    details: { customers: rows.length },
+    details: { customers: rows.length, filters: Object.keys(filter) },
   });
   const keys = [...new Set(rows.flatMap((r) => Object.keys(r.customer.fields)))].sort(byText);
   const header = [
@@ -828,6 +856,8 @@ export async function exportCustomers(
     "created_at",
     "bookings",
     "last_booking_at",
+    "follow_up_on",
+    "follow_up_note",
     ...keys,
   ].map(csvField);
   const lines = rows.map((r) =>
@@ -839,6 +869,8 @@ export async function exportCustomers(
       r.customer.createdAt.toISOString(),
       r.bookings,
       r.lastBookingAt?.toISOString() ?? null,
+      r.customer.followUpOn,
+      r.customer.followUpNote,
       ...keys.map((key) =>
         Object.hasOwn(r.customer.fields, key) ? (r.customer.fields[key] ?? null) : null,
       ),

@@ -1,5 +1,5 @@
 import type { FieldsDescriptor, MediaKind, SiteSettings } from "@forge/schema";
-import { request, upload } from "./client";
+import { request, upload, withQuery } from "./client";
 import type {
   AttentionItem,
   AuthProvider,
@@ -17,6 +17,7 @@ import type {
   CustomerDetails,
   CustomerDetailsInput,
   CustomerFieldUse,
+  CustomerFilter,
   CustomerNote,
   CustomerOrder,
   CustomerSummary,
@@ -463,19 +464,10 @@ export const api = {
 
   listCustomers: (
     siteId: string,
-    query: {
-      q?: string;
-      tag?: string;
-      field?: string;
-      fieldValue?: string;
-      /** Customers to follow up, soonest first: today or earlier, or on any day. */
-      followUp?: "due" | "any";
-      order?: CustomerOrder;
-      limit?: number;
-      offset?: number;
-    } = {},
+    query: CustomerFilter & { order?: CustomerOrder; limit?: number; offset?: number } = {},
   ) => request<{ items: CustomerSummary[]; total: number }>(`${site(siteId)}/customers`, { query }),
-  customersExportUrl: (siteId: string) => `${site(siteId)}/customers/export`,
+  customersExportUrl: (siteId: string, filter: CustomerFilter) =>
+    withQuery(`${site(siteId)}/customers/export`, filter),
   listCustomerTags: (siteId: string) =>
     request<{ tags: CustomerTag[] }>(`${site(siteId)}/customers/tags`).then((r) => r.tags),
   listCustomerFields: (siteId: string) =>

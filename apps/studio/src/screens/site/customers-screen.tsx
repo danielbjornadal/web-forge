@@ -26,11 +26,14 @@ import { CustomerFollowUp, FollowUpDay } from "./customer-follow-up";
 import { DetailsForm, NewCustomerDialog } from "./customer-form";
 import {
   CUSTOMERS_PAGE_SIZE,
+  type CustomersView,
+  customerFilter,
   type FieldFilter,
   useCustomer,
   useCustomerActions,
   useCustomerFields,
   useCustomers,
+  useCustomerTags,
   useDueFollowUpCount,
 } from "./customers-data";
 import { useSite } from "./data";
@@ -173,13 +176,13 @@ function FieldFilterSelects({
   const values = known.find((k) => k.key === value?.key)?.values ?? [];
   if (value?.value && !values.includes(value.value)) values.push(value.value);
   return (
-    <div className="flex gap-2">
+    <div className={cx("flex gap-2", value && "sm:col-span-2")}>
       <Select
         aria-label={t.customers.filterField}
         value={value?.key ?? ""}
         onChange={(e) => onChange(e.target.value ? { key: e.target.value } : null)}
       >
-        <option value="">{t.customers.allCustomers}</option>
+        <option value="">{t.customers.anyField}</option>
         {keys.map((key) => (
           <option key={key} value={key}>
             {key}
@@ -203,6 +206,35 @@ function FieldFilterSelects({
         </Select>
       )}
     </div>
+  );
+}
+
+/** The tag the list is filtered by; nothing on a site without tags. */
+function TagFilterSelect({
+  siteId,
+  value,
+  onChange,
+}: {
+  siteId: string;
+  value: string | null;
+  onChange: (tag: string | null) => void;
+}) {
+  const { t } = useI18n();
+  const known = useCustomerTags(siteId).data ?? [];
+  if (known.length === 0 && !value) return null;
+  return (
+    <Select
+      aria-label={t.customers.filterTag}
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value || null)}
+    >
+      <option value="">{t.customers.anyTag}</option>
+      {(value && !known.includes(value) ? [...known, value] : known).map((tag) => (
+        <option key={tag} value={tag}>
+          {tag}
+        </option>
+      ))}
+    </Select>
   );
 }
 
@@ -443,19 +475,32 @@ function CustomerCard({
   );
 }
 
+/** The choices of how long customers have not booked. */
+const IDLE_MONTHS = [3, 6, 12];
+
 export function CustomersScreen() {
   const { siteId = "" } = useParams();
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("customer");
-  const [q, setQ] = useState("");
-  const [fieldFilter, setFieldFilter] = useState<FieldFilter | null>(null);
-  const [order, setOrder] = useState<CustomerOrder>("booking");
-  const [toFollowUp, setToFollowUp] = useState(false);
+  const [view, setView] = useState<CustomersView>({
+    q: "",
+    tag: null,
+    fieldFilter: null,
+    idleMonths: null,
+    toFollowUp: false,
+    order: "booking",
+  });
   const [page, setPage] = useState(0);
+  const show = (change: Partial<CustomersView>) => {
+    setView((v) => ({ ...v, ...change }));
+    setPage(0);
+  };
+  const { q, tag, fieldFilter, idleMonths, toFollowUp, order } = view;
+  const filtered = Boolean(q.trim() || tag || fieldFilter || idleMonths);
   const [creating, setCreating] = useState(false);
   const site = useSite(siteId);
-  const list = useCustomers(siteId, { q, fieldFilter, toFollowUp, order }, page);
+  const list = useCustomers(siteId, view, page);
   const due = useDueFollowUpCount(siteId, true).data ?? 0;
   const card = useCustomer(siteId, selectedId);
   const items = list.data?.items ?? [];
@@ -487,11 +532,11 @@ export function CustomersScreen() {
         actions={
           <>
             <a
-              href={api.customersExportUrl(siteId)}
+              href={api.customersExportUrl(siteId, customerFilter(view))}
               download
               className="inline-flex h-10 items-center rounded-md border border-line bg-white px-4 text-sm font-medium hover:bg-canvas"
             >
-              {t.customers.export}
+              {filtered || toFollowUp ? t.customers.exportShown(total) : t.customers.export}
             </a>
             <Button variant="primary" icon={<Icon name="plus" />} onClick={() => setCreating(true)}>
               {t.customers.newCustomer}
@@ -508,49 +553,52 @@ export function CustomersScreen() {
               { id: "followUp", label: t.customers.toFollowUp(due) },
             ]}
             value={toFollowUp ? "followUp" : "all"}
-            onChange={(id) => {
-              setToFollowUp(id === "followUp");
-              setPage(0);
-            }}
+            onChange={(id) => show({ toFollowUp: id === "followUp" })}
           />
           <Input
             type="search"
             aria-label={t.customers.search}
             placeholder={t.customers.search}
             value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(0);
-            }}
+            onChange={(e) => show({ q: e.target.value })}
           />
-          <FieldFilterSelects
-            siteId={siteId}
-            value={fieldFilter}
-            onChange={(filter) => {
-              setFieldFilter(filter);
-              setPage(0);
-            }}
-          />
-          {!toFollowUp && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <TagFilterSelect siteId={siteId} value={tag} onChange={(tag) => show({ tag })} />
             <Select
-              aria-label={t.customers.order}
-              value={order}
-              onChange={(e) => {
-                setOrder(e.target.value as CustomerOrder);
-                setPage(0);
-              }}
+              aria-label={t.customers.filterIdle}
+              value={idleMonths ?? ""}
+              onChange={(e) => show({ idleMonths: Number(e.target.value) || null })}
             >
-              <option value="booking">{t.customers.orders.booking}</option>
-              <option value="name">{t.customers.orders.name}</option>
+              <option value="">{t.customers.anyBooking}</option>
+              {IDLE_MONTHS.map((months) => (
+                <option key={months} value={months}>
+                  {t.customers.notBookedFor(months)}
+                </option>
+              ))}
             </Select>
-          )}
+            <FieldFilterSelects
+              siteId={siteId}
+              value={fieldFilter}
+              onChange={(filter) => show({ fieldFilter: filter })}
+            />
+            {!toFollowUp && (
+              <Select
+                aria-label={t.customers.order}
+                value={order}
+                onChange={(e) => show({ order: e.target.value as CustomerOrder })}
+              >
+                <option value="booking">{t.customers.orders.booking}</option>
+                <option value="name">{t.customers.orders.name}</option>
+              </Select>
+            )}
+          </div>
           {list.isPending ? (
             <Spinner label={t.common.loading} />
           ) : list.isError ? (
             <Notice tone="danger">{t.common.loadFailed}</Notice>
           ) : total === 0 ? (
             <EmptyState>
-              {q.trim() || fieldFilter
+              {filtered
                 ? t.customers.noneFound
                 : toFollowUp
                   ? t.customers.noneToFollowUp

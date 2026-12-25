@@ -295,6 +295,37 @@ it("lists customers by their next booking that still holds, then by their last o
   ]);
 });
 
+it("lists and exports the customers who have not booked since a day", async () => {
+  const booked = {
+    Lapsed: [["2030-03-09T22:59:00.000Z", "completed"]],
+    "Cancelled the next one": [
+      ["2030-02-01T08:00:00.000Z", "no_show"],
+      ["2030-07-01T08:00:00.000Z", "cancelled"],
+    ],
+    "Booked that day": [["2030-03-09T23:00:00.000Z", "completed"]],
+    "Booked ahead": [
+      ["2030-02-01T08:00:00.000Z", "completed"],
+      ["2030-07-01T08:00:00.000Z", "requested"],
+    ],
+    "Only declined": [["2030-02-01T08:00:00.000Z", "declined"]],
+    "Never booked": [],
+  } as const;
+  for (const [name, list] of Object.entries(booked)) {
+    const { id } = await createCustomer(deps, people.staff, ids.site, { name });
+    for (const [startsAt, status] of list) await seedBooking(id, new Date(startsAt), status);
+  }
+  const filter = { noBookingSince: "2030-03-10" };
+  const expected = ["Cancelled the next one", "Lapsed"];
+
+  const { items, total } = await listCustomers(deps, people.staff, ids.site, filter);
+  expect(items.map((c) => c.name)).toEqual(expected);
+  expect(total).toBe(expected.length);
+
+  const csv = await exportCustomers(deps, people.staff, ids.site, filter);
+  const rows = csv.trimEnd().split("\r\n").slice(1);
+  expect(rows.map((row) => row.split(",")[0])).toEqual(expected.map((name) => `"${name}"`));
+});
+
 it.each([
   { now: "2030-06-10T21:59:00Z", due: ["Overdue"] },
   { now: "2030-06-10T22:00:00Z", due: ["Overdue", "On the 11th"] },

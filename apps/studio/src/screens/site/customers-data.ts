@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "../../api/endpoints";
-import type { CustomerDetailsInput, CustomerOrder } from "../../api/types";
+import type { CustomerDetailsInput, CustomerFilter, CustomerOrder } from "../../api/types";
+import { todayInNorway } from "./bookings-data";
 import { inboxKey } from "./inbox-data";
 
 export const CUSTOMERS_PAGE_SIZE = 25;
@@ -15,23 +16,44 @@ export type FieldFilter = { key: string; value?: string };
 /** Which customers the list shows, and in what order. */
 export type CustomersView = {
   q: string;
+  tag: string | null;
   fieldFilter: FieldFilter | null;
+  /** Only those who have booked, but not for this many months. */
+  idleMonths: number | null;
   /** Only those to follow up, the soonest first, whatever the order. */
   toFollowUp: boolean;
   order: CustomerOrder;
 };
 
+/** The ISO date `months` before `date`, or the last day of that month when it is shorter. */
+export function monthsBefore(date: string, months: number): string {
+  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month - months, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 - months, Math.min(day, lastDay)))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** What the API takes to find the customers of a view, for the list and the export. */
+export function customerFilter(view: CustomersView): CustomerFilter {
+  const { q, tag, fieldFilter, idleMonths, toFollowUp } = view;
+  return {
+    ...(q.trim() && { q: q.trim() }),
+    ...(tag && { tag }),
+    ...(fieldFilter && { field: fieldFilter.key }),
+    ...(fieldFilter?.value && { fieldValue: fieldFilter.value }),
+    ...(idleMonths && { noBookingSince: monthsBefore(todayInNorway(), idleMonths) }),
+    ...(toFollowUp && { followUp: "any" }),
+  };
+}
+
 export function useCustomers(siteId: string, view: CustomersView, page: number) {
-  const { q, fieldFilter, toFollowUp, order } = view;
   return useQuery({
     queryKey: [...customersKey(siteId), "list", view, page],
     queryFn: () =>
       api.listCustomers(siteId, {
-        ...(q.trim() && { q: q.trim() }),
-        ...(fieldFilter && { field: fieldFilter.key }),
-        ...(fieldFilter?.value && { fieldValue: fieldFilter.value }),
-        ...(toFollowUp && { followUp: "any" }),
-        order,
+        ...customerFilter(view),
+        order: view.order,
         limit: CUSTOMERS_PAGE_SIZE,
         offset: page * CUSTOMERS_PAGE_SIZE,
       }),

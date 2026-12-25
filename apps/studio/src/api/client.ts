@@ -80,7 +80,8 @@ async function send(
   throw error;
 }
 
-function withQuery(path: string, query: RequestOptions["query"]): string {
+/** The path with the values of `query` that are set. */
+export function withQuery(path: string, query: RequestOptions["query"]): string {
   if (!query) return path;
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query))
