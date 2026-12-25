@@ -13,6 +13,7 @@ import {
   formSubmissions,
   gt,
   inArray,
+  isNotNull,
   lte,
   max,
   or,
@@ -20,6 +21,7 @@ import {
   sql,
   users,
 } from "@forge/db";
+import { osloDateOf } from "@forge/schema";
 import { z } from "zod";
 import { authorizeSite, siteActionsOf } from "../../auth/authorize";
 import { actorLabel, type Principal } from "../../auth/principal";
@@ -36,6 +38,9 @@ import { type BookingStatus, type BookingView, bookingViews, busyStatuses } from
  * read and change it.
  */
 
+/** The day staff mean to get back to a customer, and about what. */
+export type FollowUp = { date: string; note: string | null };
+
 export type CustomerView = {
   id: string;
   name: string;
@@ -44,6 +49,7 @@ export type CustomerView = {
   tags: string[];
   /** Free key/value details, by key. */
   fields: Record<string, string>;
+  followUp: FollowUp | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -92,6 +98,7 @@ function customerView(row: Customer): CustomerView {
     phone: row.phone,
     tags: row.tags,
     fields: Object.fromEntries(Object.entries(row.fields).sort(([a], [b]) => byText(a, b))),
+    followUp: row.followUpOn === null ? null : { date: row.followUpOn, note: row.followUpNote },
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -157,6 +164,16 @@ const fieldsSchema = z.record(z.string(), z.string()).transform((input, ctx) => 
   return Object.fromEntries(entries);
 });
 
+const followUpSchema = z.strictObject({
+  date: z.iso
+    .date()
+    .refine(
+      (date) => date >= "2000-01-01" && date <= "2099-12-31",
+      "Expected a year from 2000 to 2099",
+    ),
+  note: z.string().trim().min(1).max(200).nullable().optional(),
+});
+
 const contactFields = {
   name: z.string().trim().min(1).max(200),
   email: z.email().max(320).nullable().optional(),
@@ -168,9 +185,17 @@ export const customerInputSchema = z.strictObject({
   tags: tagsSchema.optional(),
   /** Replaces every field of the customer. */
   fields: fieldsSchema.optional(),
+  /** Replaces the customer's follow-up; null when it is done. */
+  followUp: followUpSchema.nullable().optional(),
 });
 
 export type CustomerInput = z.input<typeof customerInputSchema>;
+
+/** The columns of a follow-up sent; none when it was not. */
+const followUpColumns = (followUp: z.infer<typeof customerInputSchema>["followUp"]) =>
+  followUp === undefined
+    ? {}
+    : { followUpOn: followUp?.date ?? null, followUpNote: followUp?.note ?? null };
 
 export type ContactDetails = { name: string; email?: string | null; phone?: string | null };
 
@@ -225,6 +250,8 @@ export const listCustomersQuerySchema = z
     /** Customers holding this key; with `fieldValue`, holding it with that value. */
     field: z.string().trim().min(1).max(FIELD_KEY_LENGTH).optional(),
     fieldValue: z.string().trim().min(1).max(FIELD_VALUE_LENGTH).optional(),
+    /** Customers to follow up, the soonest first: `due` today or earlier, or on any day. */
+    followUp: z.enum(["due", "any"]).optional(),
     order: z.enum(["name", "booking"]).default("name"),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     offset: z.coerce.number().int().min(0).default(0),
@@ -236,11 +263,11 @@ export const listCustomersQuerySchema = z
 
 export type ListCustomersQuery = z.input<typeof listCustomersQuerySchema>;
 
-type CustomerFilter = { q?: string; tag?: string; field?: string; fieldValue?: string };
+type CustomerFilter = Omit<z.output<typeof listCustomersQuerySchema>, "order" | "limit" | "offset">;
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-function customerFilter(siteId: string, query: CustomerFilter): SQL | undefined {
+function customerFilter(siteId: string, query: CustomerFilter, now: Date): SQL | undefined {
   const pattern = query.q ? likePattern(query.q) : null;
   return and(
     eq(customers.siteId, siteId),
@@ -258,6 +285,8 @@ function customerFilter(siteId: string, query: CustomerFilter): SQL | undefined 
       : query.fieldValue === undefined
         ? sql`${customers.fields} ? ${query.field}`
         : sql`${customers.fields} ->> ${query.field} = ${query.fieldValue}`,
+    query.followUp === "any" ? isNotNull(customers.followUpOn) : undefined,
+    query.followUp === "due" ? lte(customers.followUpOn, osloDateOf(now)) : undefined,
   );
 }
 
@@ -278,7 +307,7 @@ const customerBooking = (
 /**
  * Customers with how many bookings each has, their next one and their last one. By name, or
  * with `order: "booking"` those with the soonest next booking first, then the others by their
- * last one, latest first.
+ * last one, latest first. Customers to follow up come by the day of it before either.
  */
 export async function listCustomers(
   deps: Pick<ServiceDeps, "db" | "clock">,
@@ -288,8 +317,8 @@ export async function listCustomers(
 ): Promise<{ items: CustomerSummary[]; total: number }> {
   const { limit, offset, order, ...filter } = listCustomersQuerySchema.parse(query);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
-  const where = customerFilter(site.id, filter);
   const now = deps.clock.now();
+  const where = customerFilter(site.id, filter, now);
   const ofCustomer = eq(bookings.customerId, customers.id);
   const all = deps.db
     .select({ n: count().as("n"), lastAt: max(bookings.startsAt).as("last_at") })
@@ -338,6 +367,7 @@ export async function listCustomers(
     .leftJoinLateral(last, sql`true`)
     .where(where)
     .orderBy(
+      ...(filter.followUp ? [asc(customers.followUpOn)] : []),
       ...(order === "booking"
         ? [sql`${next.startsAt} asc nulls last`, sql`${last.startsAt} desc nulls last`]
         : []),
@@ -520,7 +550,7 @@ export async function createCustomer(
   siteId: string,
   input: CustomerInput,
 ): Promise<CustomerView> {
-  const data = customerInputSchema.parse(input);
+  const { followUp, ...data } = customerInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   const email = data.email?.toLowerCase() ?? null;
   const row = await saveCustomer(
@@ -528,7 +558,7 @@ export async function createCustomer(
       deps.db.transaction(async (tx) => {
         const [created] = await tx
           .insert(customers)
-          .values({ ...data, email, siteId: site.id })
+          .values({ ...data, ...followUpColumns(followUp), email, siteId: site.id })
           .returning();
         if (!created) throw new Error("Insert returned no row");
         await recordAudit(tx, {
@@ -556,7 +586,7 @@ export async function updateCustomer(
   customerId: string,
   input: Partial<CustomerInput>,
 ): Promise<CustomerView> {
-  const { email, ...data } = updateCustomerInputSchema.parse(input);
+  const { email, followUp, ...data } = updateCustomerInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings");
   if (!isUuid(customerId)) throw customerNotFound();
   const lower = email?.toLowerCase() ?? email;
@@ -565,7 +595,11 @@ export async function updateCustomer(
       deps.db.transaction(async (tx) => {
         const [updated] = await tx
           .update(customers)
-          .set({ ...data, ...(lower !== undefined && { email: lower }) })
+          .set({
+            ...data,
+            ...followUpColumns(followUp),
+            ...(lower !== undefined && { email: lower }),
+          })
           .where(and(eq(customers.id, customerId), eq(customers.siteId, site.id)))
           .returning();
         if (!updated) throw customerNotFound();

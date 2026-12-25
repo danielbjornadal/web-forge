@@ -445,10 +445,14 @@ export type DaySlots = {
   full: string[];
 };
 
+/** The day (ISO, in Norwegian time) staff mean to get back to a customer, and about what. */
+export type FollowUp = { date: string; note: string | null };
+
 export type CustomerView = BookingContact & {
   tags: string[];
   /** Free key/value details, by key. */
   fields: Record<string, string>;
+  followUp: FollowUp | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -487,6 +491,8 @@ export type CustomerDetailsInput = {
   phone?: string | null;
   tags?: string[];
   fields?: Record<string, string>;
+  /** Null marks the follow-up done. */
+  followUp?: FollowUp | null;
 };
 
 export type CustomerNote = {

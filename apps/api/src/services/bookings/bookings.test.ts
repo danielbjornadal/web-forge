@@ -33,6 +33,7 @@ import {
   listCustomerFields,
   listCustomers,
   listCustomerTags,
+  updateCustomer,
 } from "./customers";
 import { listFeedback } from "./feedback";
 import { forgetVisitorAddresses, purgeCustomers, queueBookingReminders } from "./jobs";
@@ -294,6 +295,29 @@ it("lists customers by their next booking that still holds, then by their last o
   ]);
 });
 
+it.each([
+  { now: "2030-06-10T21:59:00Z", due: ["Overdue"] },
+  { now: "2030-06-10T22:00:00Z", due: ["Overdue", "On the 11th"] },
+])("lists whom to follow up by the day in Norway at $now", async ({ now, due }) => {
+  const add = (name: string, date?: string) =>
+    createCustomer(deps, people.staff, ids.site, { name, followUp: date ? { date } : null });
+  await add("Later", "2030-06-20");
+  await add("On the 11th", "2030-06-11");
+  const overdue = await add("Overdue", "2030-06-01");
+  const done = await add("Done", "2030-06-01");
+  await add("Never");
+  await updateCustomer(deps, people.staff, ids.site, overdue.id, { phone: "+47 900 00 000" });
+  await updateCustomer(deps, people.staff, ids.site, done.id, { followUp: null });
+  const listed = async (followUp: "due" | "any") => {
+    const at = { ...deps, clock: { now: () => new Date(now) } };
+    const { items } = await listCustomers(at, people.staff, ids.site, { followUp });
+    return items.map((c) => c.name);
+  };
+
+  expect(await listed("due")).toEqual(due);
+  expect(await listed("any")).toEqual(["Overdue", "On the 11th", "Later"]);
+});
+
 it("lists the site's tags by how many of its customers hold them, ignoring case", async () => {
   await createCustomer(deps, people.staff, ids.site, {
     name: "Kari",
@@ -415,17 +439,19 @@ it("queues one reminder, and gives it up once the booking has started", async ()
 it("purges only customers nothing has touched within the retention period", async () => {
   const now = new Date("2030-06-01T00:00:00Z");
   const old = new Date("2027-01-01T00:00:00Z");
-  const seed = async (name: string) => {
+  const seed = async (name: string, followUpOn?: string) => {
     const [row] = await db
       .insert(customers)
-      .values({ siteId: ids.site, name, updatedAt: old, createdAt: old })
+      .values({ siteId: ids.site, name, followUpOn, updatedAt: old, createdAt: old })
       .returning();
     if (!row) throw new Error("No customer");
     return row.id;
   };
-  const untouched = await seed("Untouched");
+  await seed("Untouched");
   const booked = await seed("Booked lately");
   const noted = await seed("Noted lately");
+  const ahead = await seed("To follow up", "2030-06-01");
+  await seed("Follow-up passed", "2030-05-31");
   await seedBooking(booked, new Date("2030-05-01T08:00:00Z"), "completed", {
     createdAt: old,
     updatedAt: old,
@@ -444,8 +470,7 @@ it("purges only customers nothing has touched within the retention period", asyn
   await purgeCustomers(db, { retentionDays: 730, now, actor: { kind: "system", name: "test" } });
 
   const left = (await db.select({ id: customers.id }).from(customers)).map((c) => c.id);
-  expect(left.sort()).toEqual([booked, noted].sort());
-  expect(left).not.toContain(untouched);
+  expect(left.sort()).toEqual([booked, noted, ahead].sort());
 });
 
 it("deletes a customer with the site's messages from their address", async () => {

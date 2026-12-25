@@ -15,6 +15,7 @@ import {
   snapshots,
   sql,
 } from "@forge/db";
+import { osloDateOf } from "@forge/schema";
 import type { Actor } from "../../auth/principal";
 import { recordAudit } from "../audit";
 import type { DbOrTx } from "../db";
@@ -145,7 +146,7 @@ export async function queueFeedbackRequests(deps: JobDeps): Promise<{ queued: nu
 /**
  * Deletes the customers of every site, with their bookings and notes, that nothing has
  * touched for `retentionDays`: no change to them, no booking made or starting, and no
- * note written since. When another process is purging it does nothing and answers
+ * note written since. One to follow up is kept until that day has passed. When another process is purging it does nothing and answers
  * `skipped`.
  */
 export async function purgeCustomers(
@@ -163,6 +164,7 @@ export async function purgeCustomers(
       .delete(customers)
       .where(
         sql`${customers.updatedAt} < ${cutoff}
+          and (${customers.followUpOn} is null or ${customers.followUpOn} < ${osloDateOf(options.now)})
           and not exists (select 1 from ${bookings} where ${bookings.customerId} = ${customers.id}
             and (${bookings.startsAt} >= ${cutoff} or ${bookings.updatedAt} >= ${cutoff}))
           and not exists (select 1 from ${customerNotes} where ${customerNotes.customerId} = ${customers.id}

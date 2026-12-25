@@ -12,25 +12,40 @@ const customersKey = (siteId: string) => ["customers", siteId] as const;
 /** Customers holding a field key, and with `value`, holding it with that value. */
 export type FieldFilter = { key: string; value?: string };
 
-export function useCustomers(
-  siteId: string,
-  q: string,
-  page: number,
-  fieldFilter: FieldFilter | null,
-  order: CustomerOrder,
-) {
+/** Which customers the list shows, and in what order. */
+export type CustomersView = {
+  q: string;
+  fieldFilter: FieldFilter | null;
+  /** Only those to follow up, the soonest first, whatever the order. */
+  toFollowUp: boolean;
+  order: CustomerOrder;
+};
+
+export function useCustomers(siteId: string, view: CustomersView, page: number) {
+  const { q, fieldFilter, toFollowUp, order } = view;
   return useQuery({
-    queryKey: [...customersKey(siteId), "list", q, page, fieldFilter, order],
+    queryKey: [...customersKey(siteId), "list", view, page],
     queryFn: () =>
       api.listCustomers(siteId, {
         ...(q.trim() && { q: q.trim() }),
         ...(fieldFilter && { field: fieldFilter.key }),
         ...(fieldFilter?.value && { fieldValue: fieldFilter.value }),
+        ...(toFollowUp && { followUp: "any" }),
         order,
         limit: CUSTOMERS_PAGE_SIZE,
         offset: page * CUSTOMERS_PAGE_SIZE,
       }),
     placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+/** How many customers to follow up today or earlier, for the badge in the site's navigation. */
+export function useDueFollowUpCount(siteId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...customersKey(siteId), "due"],
+    queryFn: () => api.listCustomers(siteId, { followUp: "due", limit: 1 }).then((r) => r.total),
+    enabled,
     retry: false,
   });
 }

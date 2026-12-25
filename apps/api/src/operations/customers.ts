@@ -29,6 +29,7 @@ const customer: CustomerView = {
   phone: "+47 900 00 000",
   tags: ["VIP"],
   fields: { Plan: "Pluss" },
+  followUp: { date: "2030-01-09", note: "Offer a new time" },
   createdAt: "2030-01-02T10:00:00.000Z",
   updatedAt: "2030-01-02T10:00:00.000Z",
 };
@@ -41,7 +42,7 @@ const note: NoteView = {
   updatedAt: "2030-01-03T09:00:00.000Z",
 };
 
-const { q, tag, field, fieldValue, order } = listCustomersQuerySchema.shape;
+const { q, tag, field, fieldValue, followUp, order } = listCustomersQuerySchema.shape;
 
 /**
  * The customer register of a site. The route of the export, which answers a file, is in
@@ -53,13 +54,16 @@ export const customerOperations = [
     route: `GET ${customers}`,
     agents: "read",
     description:
-      "The site's customers with how many bookings each has. nextBooking is the earliest requested or confirmed one that has not ended, lastBooking the latest that has started, whatever its status. email and phone are null when not known. Needs bookings.",
+      "The site's customers with how many bookings each has. nextBooking is the earliest requested or confirmed one that has not ended, lastBooking the latest that has started, whatever its status. followUp is the day staff mean to get back to the customer and about what, null without one. email and phone are null when not known. Needs bookings.",
     input: z.strictObject({
       siteId,
       q: q.describe("text in names, e-mail addresses, phone numbers and field values"),
       tag,
       field: field.describe("a key of fields the customer has"),
       fieldValue: fieldValue.describe("with field: its value"),
+      followUp: followUp.describe(
+        "only customers to follow up, soonest first: due today or earlier in Norwegian time, or any day",
+      ),
       order: order.describe("booking: the soonest nextBooking first, then the latest lastBooking"),
       ...paging(200, 50),
     }),
@@ -157,7 +161,7 @@ export const customerOperations = [
     route: `PATCH ${customers}/:customerId`,
     agents: "write",
     description:
-      "Changes the details sent. tags and fields each replace all the customer has, so send the ones to keep too. Needs bookings.",
+      "Changes the details sent. tags and fields each replace all the customer has, so send the ones to keep too. followUp replaces the day and the note, and null marks it done. Needs bookings.",
     input: z.strictObject({ siteId, customerId, ...customerInputSchema.partial().shape }),
     run: async ({ deps, principal }, { siteId: site, customerId: id, ...input }) => ({
       customer: await updateCustomer(deps, principal, site, id, input),

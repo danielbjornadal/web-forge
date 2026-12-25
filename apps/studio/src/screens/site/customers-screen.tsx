@@ -17,10 +17,12 @@ import { Dialog } from "../../ui/dialog";
 import { FieldShell, Input, Select, Textarea, useFieldId } from "../../ui/field";
 import { Menu } from "../../ui/menu";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
+import { Tabs } from "../../ui/tabs";
 import { useToast } from "../../ui/toast";
 import { bookingFailure, NewBookingDialog, statusTone } from "./booking-dialogs";
 import { useBookingSetup } from "./bookings-data";
 import { CustomerBookings } from "./customer-bookings";
+import { CustomerFollowUp, FollowUpDay } from "./customer-follow-up";
 import { DetailsForm, NewCustomerDialog } from "./customer-form";
 import {
   CUSTOMERS_PAGE_SIZE,
@@ -29,6 +31,7 @@ import {
   useCustomerActions,
   useCustomerFields,
   useCustomers,
+  useDueFollowUpCount,
 } from "./customers-data";
 import { useSite } from "./data";
 import { mailtoHref } from "./inbox-data";
@@ -247,6 +250,15 @@ function CustomerRow({
           .filter(Boolean)
           .join(" · ")}
       </span>
+      {customer.followUp && (
+        <span className="mt-0.5 block text-xs">
+          <span className="text-ink-soft">{t.customers.followUp}</span>{" "}
+          <FollowUpDay followUp={customer.followUp} />
+          {customer.followUp.note && (
+            <span className="block truncate text-ink-soft">{customer.followUp.note}</span>
+          )}
+        </span>
+      )}
     </button>
   );
 }
@@ -345,6 +357,7 @@ function CustomerCard({
           </dl>
         )}
       </div>
+      <CustomerFollowUp siteId={siteId} customer={customer} />
       <CustomerBookings siteId={siteId} bookings={bookings} setup={setup.data} />
       <section className="space-y-2">
         <h3 className="text-sm font-semibold">{t.customers.notes}</h3>
@@ -438,10 +451,12 @@ export function CustomersScreen() {
   const [q, setQ] = useState("");
   const [fieldFilter, setFieldFilter] = useState<FieldFilter | null>(null);
   const [order, setOrder] = useState<CustomerOrder>("booking");
+  const [toFollowUp, setToFollowUp] = useState(false);
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
   const site = useSite(siteId);
-  const list = useCustomers(siteId, q, page, fieldFilter, order);
+  const list = useCustomers(siteId, { q, fieldFilter, toFollowUp, order }, page);
+  const due = useDueFollowUpCount(siteId, true).data ?? 0;
   const card = useCustomer(siteId, selectedId);
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
@@ -486,6 +501,18 @@ export function CustomersScreen() {
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className={cx("space-y-3", selectedId && "hidden lg:block")}>
+          <Tabs
+            label={t.customers.view}
+            tabs={[
+              { id: "all", label: t.customers.all },
+              { id: "followUp", label: t.customers.toFollowUp(due) },
+            ]}
+            value={toFollowUp ? "followUp" : "all"}
+            onChange={(id) => {
+              setToFollowUp(id === "followUp");
+              setPage(0);
+            }}
+          />
           <Input
             type="search"
             aria-label={t.customers.search}
@@ -504,24 +531,30 @@ export function CustomersScreen() {
               setPage(0);
             }}
           />
-          <Select
-            aria-label={t.customers.order}
-            value={order}
-            onChange={(e) => {
-              setOrder(e.target.value as CustomerOrder);
-              setPage(0);
-            }}
-          >
-            <option value="booking">{t.customers.orders.booking}</option>
-            <option value="name">{t.customers.orders.name}</option>
-          </Select>
+          {!toFollowUp && (
+            <Select
+              aria-label={t.customers.order}
+              value={order}
+              onChange={(e) => {
+                setOrder(e.target.value as CustomerOrder);
+                setPage(0);
+              }}
+            >
+              <option value="booking">{t.customers.orders.booking}</option>
+              <option value="name">{t.customers.orders.name}</option>
+            </Select>
+          )}
           {list.isPending ? (
             <Spinner label={t.common.loading} />
           ) : list.isError ? (
             <Notice tone="danger">{t.common.loadFailed}</Notice>
           ) : total === 0 ? (
             <EmptyState>
-              {q.trim() || fieldFilter ? t.customers.noneFound : t.customers.none}
+              {q.trim() || fieldFilter
+                ? t.customers.noneFound
+                : toFollowUp
+                  ? t.customers.noneToFollowUp
+                  : t.customers.none}
             </EmptyState>
           ) : (
             <>

@@ -211,6 +211,13 @@
       "when": 1798202315338,
       "tag": "0032_message_answered",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798202914079,
+      "tag": "0033_customer_follow_up",
+      "breakpoints": true
     }
   ]
 }

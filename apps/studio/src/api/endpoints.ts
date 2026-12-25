@@ -468,6 +468,8 @@ export const api = {
       tag?: string;
       field?: string;
       fieldValue?: string;
+      /** Customers to follow up, soonest first: today or earlier, or on any day. */
+      followUp?: "due" | "any";
       order?: CustomerOrder;
       limit?: number;
       offset?: number;

@@ -14,6 +14,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -661,6 +662,9 @@ export const customers = pgTable(
     fields: jsonb("fields").$type<Record<string, string>>().notNull().default({}),
     /** The customer has asked not to be asked for feedback. */
     feedbackOptOut: boolean("feedback_opt_out").notNull().default(false),
+    /** The day, in Norwegian time, staff mean to get back to the customer, and about what. */
+    followUpOn: date("follow_up_on"),
+    followUpNote: text("follow_up_note"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -669,6 +673,13 @@ export const customers = pgTable(
     uniqueIndex("customers_site_email_unique")
       .on(t.siteId, t.email)
       .where(sql`${t.email} is not null`),
+    index("customers_site_follow_up_idx")
+      .on(t.siteId, t.followUpOn)
+      .where(sql`${t.followUpOn} is not null`),
+    check(
+      "customers_follow_up_note",
+      sql`${t.followUpNote} is null or ${t.followUpOn} is not null`,
+    ),
     check("customers_email_lowercase", sql`${t.email} = lower(${t.email})`),
     check("customers_fields_object", sql`jsonb_typeof(${t.fields}) = 'object'`),
   ],
