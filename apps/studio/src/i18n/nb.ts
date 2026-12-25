@@ -856,6 +856,11 @@ export const nb: Messages = {
     feedback: "Tilbakemelding",
     askFeedback: "Be om tilbakemelding etterpå",
     feedbackAsked: (when: string) => `Spurt ${when}`,
+    askFeedbackNow: "Be om tilbakemelding nå",
+    feedbackOnItsWay: "E-posten er på vei til kunden",
+    feedbackAlreadyAsked: "Kunden er allerede spurt om denne timen.",
+    feedbackRefused:
+      "Kunden kan ikke spørres. Nettstedet må være live og ha en publisert side med en bestillingsseksjon.",
     feedbackOptOut: "Kunden vil ikke bli spurt om tilbakemelding.",
     book: "Bestill",
     booked: "Timen er bestilt",

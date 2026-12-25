@@ -23,6 +23,7 @@ import type { ServiceDeps } from "../deps";
 import { type BookingMailKinds, queueBookingMails } from "./bookings";
 import {
   defaultBookingSettings,
+  FEEDBACK_LATE_DAYS,
   MAX_FEEDBACK_DELAY_HOURS,
   readBookingSettings,
   snapshotHasBooking,
@@ -34,8 +35,6 @@ const HOUR_MS = 3_600_000;
 const MAIL_INTERVAL_MS = 5 * 60_000;
 /** Reminders, and feedback requests, queued per run at most; the rest are on the next runs. */
 const BATCH = 500;
-/** How late a feedback request may go out, as after an outage. */
-const FEEDBACK_LATE_DAYS = 7;
 /** Key of the advisory lock that lets one purge of customers run at a time across processes. */
 const PURGE_LOCK_KEY = 7_241_806_002;
 

@@ -44,6 +44,7 @@ import {
   busyStatuses,
   lockSiteBookings,
   readBookingSettings,
+  tookPlace,
 } from "./common";
 import { customerForBooking } from "./customers";
 import { bookingIdOfToken } from "./links";
@@ -581,8 +582,7 @@ const asksFeedback = (
   settings.feedbackEnabled &&
   booking.askFeedback &&
   booking.feedbackSentAt !== null &&
-  (booking.status === "confirmed" || booking.status === "completed") &&
-  booking.endsAt.getTime() <= now.getTime();
+  tookPlace(booking, now);
 
 function managed(
   booking: typeof bookings.$inferSelect,

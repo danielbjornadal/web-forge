@@ -8,7 +8,7 @@ import { renderInStudio, testBooking } from "../../test/support";
 import { BookingDialog } from "./booking-dialogs";
 
 vi.mock("../../api/endpoints", () => ({
-  api: { updateBooking: vi.fn(), bookingSlots: vi.fn() },
+  api: { updateBooking: vi.fn(), askForFeedback: vi.fn(), bookingSlots: vi.fn() },
 }));
 
 const t = catalogues.en;
@@ -49,13 +49,65 @@ it("changes the booking switched to, without the choices made for the one before
   ]);
 });
 
-it("stops asking about a booking without closing it or e-mailing the customer", async () => {
-  const setup = {
-    settings: { feedbackEnabled: true },
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+/** A site that has asked for feedback since `since`, a day after each booking. */
+const askingSince = (since: string) =>
+  ({
+    settings: { feedbackEnabled: true, feedbackDelayHours: 24 },
+    feedbackSince: since,
     services: [],
     employees: [],
-  } as unknown as BookingSetup;
-  const { user, onClose } = open([first], setup);
+  }) as unknown as BookingSetup;
+
+it.each([
+  { name: "ended before the site began to ask", endedAgo: 30, since: 20, now: true, later: false },
+  { name: "waits for its request", endedAgo: 10, since: 20, now: true, later: true },
+  { name: "ended too long ago", endedAgo: 9 * 24, since: 1000, now: true, later: false },
+  { name: "is still to come", endedAgo: -5, since: 20, now: false, later: true },
+  {
+    name: "has been asked about",
+    endedAgo: 10,
+    since: 20,
+    asked: { feedbackSentAt: hoursAgo(1) },
+    now: false,
+    later: false,
+  },
+  {
+    name: "has a request that could not be delivered",
+    endedAgo: 10,
+    since: 20,
+    asked: {
+      feedbackSentAt: hoursAgo(1),
+      mailProblems: [{ to: "customer" as const, status: "failed" as const }],
+    },
+    now: true,
+    later: false,
+  },
+])("offers to ask about a booking that $name now: $now, later: $later", (row) => {
+  const booking = testBooking("past", {
+    status: "confirmed",
+    endsAt: hoursAgo(row.endedAgo),
+    ...row.asked,
+  });
+  open([booking], askingSince(hoursAgo(row.since)));
+  const now = screen.queryByRole("button", { name: t.bookings.askFeedbackNow });
+  const later = screen.queryByRole("checkbox", { name: t.bookings.askFeedback });
+  expect({ now: now !== null, later: later !== null }).toEqual({ now: row.now, later: row.later });
+});
+
+it("shows that the customer has been asked once they are, and stays open", async () => {
+  const booking = testBooking("past", { status: "confirmed", endsAt: hoursAgo(30) });
+  vi.mocked(api.askForFeedback).mockResolvedValue({ ...booking, feedbackSentAt: hoursAgo(0) });
+  const { user, onClose } = open([booking], askingSince(hoursAgo(20)));
+  await user.click(screen.getByRole("button", { name: t.bookings.askFeedbackNow }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: t.bookings.askFeedbackNow })).toBeNull(),
+  );
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("stops asking about a booking without closing it or e-mailing the customer", async () => {
+  const { user, onClose } = open([first], askingSince(hoursAgo(20)));
   await user.click(screen.getByRole("checkbox", { name: t.bookings.askFeedback }));
   expect(vi.mocked(api.updateBooking).mock.calls).toEqual([
     ["site-1", first.id, { askFeedback: false }],

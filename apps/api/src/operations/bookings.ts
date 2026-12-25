@@ -2,6 +2,7 @@ import { bookingStatuses } from "@forge/db";
 import { z } from "zod";
 import { type BlockView, createBlock, deleteBlock, listBlocks } from "../services/bookings/blocks";
 import {
+  askForFeedback,
   bookingSlots,
   createBooking,
   createBookingInputSchema,
@@ -154,6 +155,18 @@ export const bookingOperations = [
     }),
     run: async ({ deps, principal }, { siteId: site, bookingId: id, ...input }) => ({
       booking: await updateBooking(deps, principal, site, id, input),
+    }),
+    example: { booking },
+  }),
+  operation({
+    name: "askForFeedback",
+    route: `POST ${bookings}/:bookingId/feedback-request`,
+    agents: "confirm",
+    description:
+      "E-mails the customer now and asks for a rating and a comment on a booking that took place, also one that ended before the site began to ask. Only on a live site with feedbackEnabled, and once per booking: feedbackSentAt tells that they have been asked. Needs bookings.",
+    input: z.strictObject({ siteId, bookingId }),
+    run: async ({ deps, principal }, input) => ({
+      booking: await askForFeedback(deps, principal, input.siteId, input.bookingId),
     }),
     example: { booking },
   }),

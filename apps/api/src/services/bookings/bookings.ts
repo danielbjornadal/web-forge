@@ -6,6 +6,7 @@ import {
   type BookingService,
   bookingEmployeeServices,
   bookingEmployees,
+  bookingFeedback,
   bookingServices,
   bookingStatuses,
   bookings,
@@ -30,7 +31,7 @@ import { recordAudit } from "../audit";
 import { hasChange } from "../changes";
 import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
-import { bookingMailSent, dropBookingMail, type NewMail, queueMail } from "../mail/queue";
+import { bookingMailStatus, dropBookingMail, type NewMail, queueMail } from "../mail/queue";
 import {
   type BookingSettingsView,
   type BookingStatus,
@@ -40,9 +41,11 @@ import {
   busyStatuses,
   busyTimes,
   employeeHours,
+  FEEDBACK_LATE_DAYS,
   lockSiteBookings,
   publishedOpeningHours,
   readBookingSettings,
+  tookPlace,
 } from "./common";
 import { type ContactDetails, customerForBooking } from "./customers";
 import { type LinkSettings, manageUrl } from "./links";
@@ -570,11 +573,13 @@ export async function updateBooking(
     const employeeKind: StaffMailKind | undefined =
       statusChanged && ended ? "cancelled" : moved ? "moved" : undefined;
     const unasked = booking.feedbackSentAt !== null && !askFeedback;
-    if (statusChanged || moved || unasked) {
-      const dropped = await dropBookingMail(tx, row.id, ["customer"]);
-      const asked = row.feedbackSentAt;
-      // A feedback request that never went out is queued again if the booking still allows it.
-      if (dropped.length > 0 && asked && !(await bookingMailSent(tx, row.id, "customer", asked)))
+    const request = await requestStatus(tx, row);
+    // A feedback request that has not gone out is as right for a booking marked completed.
+    const keepsRequest = request === "pending" && row.status === "completed" && !unasked;
+    if ((statusChanged || moved || unasked) && !keepsRequest) {
+      await dropBookingMail(tx, row.id, ["customer"]);
+      // The customer has not been asked after all, and can be once the booking allows it.
+      if (request === "pending" || request === "failed")
         row = await store({ feedbackSentAt: null });
     }
     // What staff have not been told yet is wrong once the time or the employee changes or the
@@ -593,6 +598,74 @@ export async function updateBooking(
   });
   deps.mail.wake();
   return bookingView(deps.db, changed, customer);
+}
+
+/** What became of the feedback request about the booking; undefined when there is none to tell of. */
+const requestStatus = async (tx: DbOrTx, { id, feedbackSentAt }: Booking) =>
+  feedbackSentAt ? bookingMailStatus(tx, id, "customer", feedbackSentAt) : undefined;
+
+/**
+ * E-mails the customer a feedback request about a booking that took place, however long ago and
+ * also when it ended before the site began to ask. A customer is asked once about a booking,
+ * and a request whose e-mail was given up does not count: refuses with `409 conflict` and
+ * `details.reason` `feedback_asked` when they have been asked, and `feedback_closed` when they
+ * cannot be or could not answer.
+ */
+export async function askForFeedback(
+  deps: Pick<ServiceDeps, "db" | "clock" | "mail" | "bookings" | "limits">,
+  principal: Principal,
+  siteId: string,
+  bookingId: string,
+): Promise<BookingView> {
+  const site = await authorizeSite(deps.db, principal, siteId, "bookings");
+  deps.limits?.take(principal, "booking_change");
+  const now = deps.clock.now();
+  const { row, customer } = await deps.db.transaction(async (tx) => {
+    const { booking, customer } = await findBooking(tx, site.id, bookingId, true);
+    const answers = await tx
+      .select({ id: bookingFeedback.id })
+      .from(bookingFeedback)
+      .where(eq(bookingFeedback.bookingId, booking.id));
+    const asked =
+      booking.feedbackSentAt !== null && (await requestStatus(tx, booking)) !== "failed";
+    if (asked || answers.length > 0)
+      throw new AppError("conflict", "The customer has been asked about this booking", {
+        reason: "feedback_asked",
+      });
+    const { feedbackEnabled } = await readBookingSettings(tx, site.id);
+    const canAsk =
+      feedbackEnabled &&
+      isLive(site) &&
+      tookPlace(booking, now) &&
+      customer.email !== null &&
+      !customer.feedbackOptOut &&
+      (await manageUrl(tx, deps.bookings, site, booking)) !== undefined;
+    if (!canAsk)
+      throw new AppError("conflict", "The customer cannot be asked about this booking", {
+        reason: "feedback_closed",
+      });
+    const [row] = await tx
+      .update(bookings)
+      // The link takes an answer only while the booking asks for one.
+      .set({ askFeedback: true, feedbackSentAt: now })
+      .where(eq(bookings.id, booking.id))
+      .returning();
+    if (!row) throw bookingNotFound();
+    await recordAudit(tx, {
+      actor: principal,
+      workspaceId: site.workspaceId,
+      siteId: site.id,
+      action: "booking.ask_feedback",
+      details: { bookingId: booking.id },
+    });
+    await queueBookingMails(tx, deps, site, row, customer, {
+      customer: "feedback",
+      expiresAt: new Date(now.getTime() + FEEDBACK_LATE_DAYS * 86_400_000),
+    });
+    return { row, customer };
+  });
+  deps.mail.wake();
+  return bookingView(deps.db, row, customer);
 }
 
 /**

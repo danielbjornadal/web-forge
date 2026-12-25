@@ -84,10 +84,16 @@ export const bookingSetupOperations = [
     route: "GET /sites/:siteId/booking-setup",
     agents: "read",
     description:
-      "The booking rules, services and employees of a site. hours are null when they follow the published opening hours (settings) or the site's booking hours (an employee). hasBookingPage tells whether the published site has a page with a booking section, where the links in booking e-mails lead. Needs sites:read.",
+      "The booking rules, services and employees of a site. hours are null when they follow the published opening hours (settings) or the site's booking hours (an employee). hasBookingPage tells whether the published site has a page with a booking section, where the links in booking e-mails lead. Bookings that ended after feedbackSince are asked about by themselves; for an earlier one use askForFeedback. Needs sites:read.",
     input: z.strictObject({ siteId }),
     run: ({ deps, principal }, input) => getBookingSetup(deps, principal, input.siteId),
-    example: { settings, services: [service], employees: [employee], hasBookingPage: true },
+    example: {
+      settings,
+      services: [service],
+      employees: [employee],
+      hasBookingPage: true,
+      feedbackSince: "2030-01-05T09:00:00.000Z",
+    },
   }),
   operation({
     name: "updateBookingSettings",

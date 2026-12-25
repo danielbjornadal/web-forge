@@ -436,6 +436,11 @@ export const api = {
     siteId: string,
     query: { serviceId: string; employeeId?: string; from: string; to: string; except?: string },
   ) => request<{ days: DaySlots[] }>(`${site(siteId)}/booking-slots`, { query }),
+  askForFeedback: (siteId: string, bookingId: string) =>
+    request<{ booking: BookingView }>(
+      `${site(siteId)}/bookings/${enc(bookingId)}/feedback-request`,
+      { method: "POST", body: {} },
+    ).then((r) => r.booking),
   listFeedback: (
     siteId: string,
     query: { status?: FeedbackStatus; limit?: number; offset?: number },

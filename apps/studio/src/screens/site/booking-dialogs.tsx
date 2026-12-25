@@ -19,7 +19,13 @@ import { Dialog } from "../../ui/dialog";
 import { Checkbox, FieldShell, Input, Select, Textarea, useFieldId } from "../../ui/field";
 import { Badge, type BadgeTone, Notice, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
-import { nextStatuses, todayInNorway, useBookingActions, useSlots } from "./bookings-data";
+import {
+  feedbackChoices,
+  nextStatuses,
+  todayInNorway,
+  useBookingActions,
+  useSlots,
+} from "./bookings-data";
 import { Rating } from "./rating";
 
 export const statusTone: Record<BookingStatus, BadgeTone> = {
@@ -39,6 +45,10 @@ export function bookingFailure(error: unknown, t: Messages): string {
     : undefined;
   if (isApiError(error, "conflict") && reason === "status") return t.bookings.statusRefused;
   if (isApiError(error, "conflict") && reason === "email_taken") return t.customers.emailTaken;
+  if (isApiError(error, "conflict") && reason === "feedback_asked")
+    return t.bookings.feedbackAlreadyAsked;
+  if (isApiError(error, "conflict") && reason === "feedback_closed")
+    return t.bookings.feedbackRefused;
   if (isApiError(error, "forbidden"))
     return reason === "site_archived" ? t.site.archived : t.site.notAllowed;
   if (isApiError(error, "not_found")) return t.bookings.gone;
@@ -226,24 +236,21 @@ export function BookingDialog({
       setBusy(false);
     }
   };
-  /** Stays open: whether to ask for feedback is no step in handling the booking. */
-  const setAskFeedback = async (askFeedback: boolean) => {
+  /** Stays open: asking for feedback is no step in handling the booking. */
+  const changeFeedback = async (action: () => Promise<BookingView>, message?: string) => {
     setBusy(true);
     try {
-      const updated = await actions.update(booking.id, { askFeedback });
+      const updated = await action();
       setItems((all) => all.map((b) => (b.id === updated.id ? updated : b)));
+      if (message) toast.show({ tone: "success", message });
     } catch (error) {
       toast.show({ tone: "error", message: bookingFailure(error, t) });
     } finally {
       setBusy(false);
     }
   };
-  const mayAskFeedback =
-    setup?.settings.feedbackEnabled === true &&
-    booking.customer.email !== null &&
-    booking.feedbackSentAt === null &&
-    !booking.feedback &&
-    ["requested", "confirmed", "completed"].includes(booking.status);
+  const feedback = feedbackChoices(booking, setup, new Date());
+  const optedOut = booking.customer.feedbackOptOut;
   const employees =
     setup?.employees.filter(
       (e) => e.active && booking.service.id && e.serviceIds.includes(booking.service.id),
@@ -349,7 +356,7 @@ export function BookingDialog({
                 <dd>{booking.consent}</dd>
               </>
             )}
-            {(booking.feedback || booking.feedbackSentAt) && (
+            {(booking.feedback || (booking.feedbackSentAt && !feedback.now)) && (
               <>
                 <dt className="text-ink-soft">{t.bookings.feedback}</dt>
                 <dd className="whitespace-pre-wrap">
@@ -364,6 +371,25 @@ export function BookingDialog({
                     booking.feedbackSentAt &&
                     t.bookings.feedbackAsked(formatDateTime(booking.feedbackSentAt, locale))
                   )}
+                </dd>
+              </>
+            )}
+            {feedback.now && !optedOut && !moving && (
+              <>
+                <dt className="self-center text-ink-soft">{t.bookings.feedback}</dt>
+                <dd className="max-sm:col-span-2">
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void changeFeedback(
+                        () => actions.askForFeedback(booking.id),
+                        t.bookings.feedbackOnItsWay,
+                      )
+                    }
+                  >
+                    {t.bookings.askFeedbackNow}
+                  </Button>
                 </dd>
               </>
             )}
@@ -449,18 +475,20 @@ export function BookingDialog({
                 onChange={(e) => setNotify(e.target.checked)}
               />
             )}
-            {mayAskFeedback &&
-              !moving &&
-              (booking.customer.feedbackOptOut ? (
-                <p className="text-sm text-ink-soft">{t.bookings.feedbackOptOut}</p>
-              ) : (
-                <Checkbox
-                  label={t.bookings.askFeedback}
-                  checked={booking.askFeedback}
-                  disabled={busy}
-                  onChange={(e) => void setAskFeedback(e.target.checked)}
-                />
-              ))}
+            {(feedback.later || feedback.now) && optedOut && !moving && (
+              <p className="text-sm text-ink-soft">{t.bookings.feedbackOptOut}</p>
+            )}
+            {feedback.later && !optedOut && !moving && (
+              <Checkbox
+                label={t.bookings.askFeedback}
+                checked={booking.askFeedback}
+                disabled={busy}
+                onChange={(e) => {
+                  const askFeedback = e.target.checked;
+                  void changeFeedback(() => actions.update(booking.id, { askFeedback }));
+                }}
+              />
+            )}
           </div>
         </div>
       </div>

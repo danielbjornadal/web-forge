@@ -79,26 +79,29 @@ export async function dropBookingMail(
   return dropped.map((row) => row.audience);
 }
 
-/** Whether an e-mail to `audience` about the booking, queued at `since` or later, has gone out. */
-export async function bookingMailSent(
+/**
+ * What became of the e-mail to `audience` about the booking queued at `since`: `sent` once one
+ * from then on has gone out, `pending` while it is tried and `failed` when it was given up.
+ * Undefined once nothing is left of it.
+ */
+export async function bookingMailStatus(
   db: DbOrTx,
   bookingId: string,
   audience: MailAudience,
   since: Date,
-): Promise<boolean> {
-  const [sent] = await db
-    .select({ id: outgoingEmails.id })
+): Promise<OutgoingEmail["status"] | undefined> {
+  const rows = await db
+    .select({ status: outgoingEmails.status })
     .from(outgoingEmails)
     .where(
       and(
         eq(outgoingEmails.bookingId, bookingId),
         eq(outgoingEmails.audience, audience),
-        eq(outgoingEmails.status, "sent"),
         gte(outgoingEmails.createdAt, since),
       ),
-    )
-    .limit(1);
-  return sent !== undefined;
+    );
+  const statuses = rows.map((row) => row.status);
+  return statuses.find((status) => status === "sent") ?? statuses[0];
 }
 
 /**

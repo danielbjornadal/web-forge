@@ -5,6 +5,7 @@ import { api } from "../../api/endpoints";
 import type {
   BookingBlock,
   BookingEmployeeView,
+  BookingSetup,
   BookingStatus,
   BookingView,
   NewBooking,
@@ -141,6 +142,11 @@ export function useBookingActions(siteId: string) {
         await refresh();
         return updated;
       },
+      askForFeedback: async (bookingId: string): Promise<BookingView> => {
+        const asked = await api.askForFeedback(siteId, bookingId);
+        await refresh();
+        return asked;
+      },
       addBlock: async (block: {
         employeeId: string | null;
         startsAt: string;
@@ -196,6 +202,43 @@ export const holdsTime = (status: BookingStatus) =>
 /** Whether a booking is still to come or under way. */
 export const isUpcoming = (booking: Pick<BookingView, "status" | "endsAt">, now: Date) =>
   holdsTime(booking.status) && new Date(booking.endsAt).getTime() > now.getTime();
+
+/** How long after it was due a feedback request still goes out by itself, as in the API. */
+const FEEDBACK_LATE_MS = 7 * 86_400_000;
+
+/**
+ * How the customer can be asked for feedback on a booking: `later` by themselves once it has
+ * ended, as long as the booking asks for it, and `now` by staff once it has. Neither when the
+ * site does not ask, the visit did not happen, or the customer has no address or has been
+ * asked. A request that could not be delivered does not count: staff can send another.
+ */
+export function feedbackChoices(
+  booking: BookingView,
+  setup: Pick<BookingSetup, "settings" | "feedbackSince"> | undefined,
+  now: Date,
+): { later: boolean; now: boolean } {
+  if (
+    !setup?.settings.feedbackEnabled ||
+    !setup.feedbackSince ||
+    !booking.customer.email ||
+    booking.feedback ||
+    !["requested", "confirmed", "completed"].includes(booking.status)
+  )
+    return { later: false, now: false };
+  const endsAt = Date.parse(booking.endsAt);
+  const dueAt = endsAt + setup.settings.feedbackDelayHours * 3_600_000;
+  const over = endsAt <= now.getTime();
+  const undelivered = booking.mailProblems.some(
+    ({ to, status }) => to === "customer" && status === "failed",
+  );
+  return {
+    later:
+      !booking.feedbackSentAt &&
+      endsAt > Date.parse(setup.feedbackSince) &&
+      dueAt + FEEDBACK_LATE_MS > now.getTime(),
+    now: over && booking.status !== "requested" && (!booking.feedbackSentAt || undelivered),
+  };
+}
 
 /** The changes to offer beside a booking in a list: answering a request, and closing one that has started. */
 export const quickStatuses = (

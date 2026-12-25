@@ -55,6 +55,14 @@ export const defaultBookingSettings: BookingSettingsView = {
 /** A week, so a request never comes long after the visit it is about. */
 export const MAX_FEEDBACK_DELAY_HOURS = 168;
 
+/** How long after it was due, or staff asked for it, a feedback request may still go out. */
+export const FEEDBACK_LATE_DAYS = 7;
+
+/** Whether the visit is over and nothing says it did not happen, so the customer can have an opinion of it. */
+export const tookPlace = (booking: Pick<Booking, "status" | "endsAt">, now: Date): boolean =>
+  (booking.status === "confirmed" || booking.status === "completed") &&
+  booking.endsAt.getTime() <= now.getTime();
+
 /** Whether a snapshot has a page with a booking section, where links to a booking lead. */
 export const snapshotHasBooking = sql<boolean>`jsonb_path_exists(${snapshots.document}, '$.pages[*].sections[*] ? (@.type == "booking")')`;
 

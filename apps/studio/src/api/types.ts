@@ -363,6 +363,8 @@ export type BookingSetup = {
   employees: BookingEmployeeView[];
   /** Whether the published site has a page with a booking section, where links to a booking lead. */
   hasBookingPage: boolean;
+  /** Since when customers are asked for feedback by themselves; null while they are not. */
+  feedbackSince: string | null;
 };
 
 export type BookingContact = {

@@ -49,6 +49,10 @@ const reasonHints: Partial<Record<string, string>> = {
     "The booking's service was deleted, so the booking cannot be moved. Cancel it and book another service.",
   "conflict:has_bookings":
     "Upcoming bookings hold it. Set active to false instead, which keeps it off the site.",
+  "conflict:feedback_asked":
+    "The customer is asked once about a booking. feedbackSentAt of getBooking tells when they were, and feedback what they answered.",
+  "conflict:feedback_closed":
+    "The booking must have ended as confirmed or completed, the customer have an e-mail address and not have opted out, and the site be live, ask for feedback and have a published page with a booking section.",
   "conflict:feedback_private":
     "The customer did not allow the website to show it, or wrote no comment. Leave it private.",
   "conflict:already_member":

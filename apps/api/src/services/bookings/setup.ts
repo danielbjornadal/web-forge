@@ -135,21 +135,32 @@ export async function loadSetup(db: DbOrTx, siteId: string): Promise<BookingSetu
   };
 }
 
-/** The setup, and whether the published site has a page with a booking section, where links to a booking lead. */
+export type SiteBookingSetup = BookingSetup & {
+  /** Whether the published site has a page with a booking section, where links to a booking lead. */
+  hasBookingPage: boolean;
+  /** Since when customers are asked for feedback by themselves; null while they are not. */
+  feedbackSince: string | null;
+};
+
 export async function getBookingSetup(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
   siteId: string,
-): Promise<BookingSetup & { hasBookingPage: boolean }> {
+): Promise<SiteBookingSetup> {
   const site = await authorizeSite(deps.db, principal, siteId, "read");
   const [published] = await deps.db
     .select({ hasBooking: snapshotHasBooking })
     .from(sites)
     .innerJoin(snapshots, eq(snapshots.id, sites.publishedSnapshotId))
     .where(eq(sites.id, site.id));
+  const [asking] = await deps.db
+    .select({ since: bookingSettings.feedbackSince })
+    .from(bookingSettings)
+    .where(eq(bookingSettings.siteId, site.id));
   return {
     ...(await loadSetup(deps.db, site.id)),
     hasBookingPage: published?.hasBooking ?? false,
+    feedbackSince: asking?.since?.toISOString() ?? null,
   };
 }
 

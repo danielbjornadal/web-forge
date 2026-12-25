@@ -27,7 +27,7 @@ import { AppError } from "../../errors";
 import type { ServiceDeps } from "../deps";
 import { liveContent } from "../live";
 import { publishSite } from "../publish";
-import { updateBooking } from "./bookings";
+import { askForFeedback, updateBooking } from "./bookings";
 import { deleteFeedback, listFeedback, updateFeedback } from "./feedback";
 import { queueFeedbackRequests } from "./jobs";
 import { bookingLinkToken } from "./links";
@@ -70,7 +70,10 @@ beforeEach(async () => {
   await db.delete(customers);
   await db.delete(bookingSettings);
   await db.insert(bookingSettings).values({ siteId: ids.site, feedbackSince: hoursAgo(1000) });
-  await db.update(sites).set({ publishedSnapshotId: ids.snapshot }).where(eq(sites.id, ids.site));
+  await db
+    .update(sites)
+    .set({ publishedSnapshotId: ids.snapshot, liveAt: hoursAgo(2000) })
+    .where(eq(sites.id, ids.site));
   mail.sent.length = 0;
 });
 afterAll(() => close());
@@ -166,17 +169,23 @@ it("leads to a page that still has a booking section, until a week after the req
   expect(request?.message?.text).toContain(`http://salong.sites.test/#booking=${booking.id}.`);
 });
 
-it("asks again when a change of status took back a request that had not gone out, and only then", async () => {
+it("asks once, whatever happens to the booking while the request waits and after it has gone out", async () => {
   const booking = await seedBooking();
-  const complete = () => updateBooking(deps, owner, ids.site, booking.id, { status: "completed" });
+  const change = (status: "completed" | "confirmed" | "no_show") =>
+    updateBooking(deps, owner, ids.site, booking.id, { status });
   await queueFeedbackRequests(deps);
-  await complete();
+  // Completing it keeps the waiting request; a no-show takes it back until staff correct it.
+  expect((await change("completed")).feedbackSentAt).not.toBeNull();
+  await change("confirmed");
+  expect((await change("no_show")).feedbackSentAt).toBeNull();
+  await change("confirmed");
   expect(await queueFeedbackRequests(deps)).toEqual({ queued: 1 });
 
   await mail.deliver();
   // The confirmation it queues is still waiting when the booking is completed again.
-  await updateBooking(deps, owner, ids.site, booking.id, { status: "confirmed" });
-  await complete();
+  await change("completed");
+  await change("confirmed");
+  await change("completed");
   expect(await queueFeedbackRequests(deps)).toEqual({ queued: 0 });
 });
 
@@ -260,6 +269,77 @@ it.each<{
   await row.arrange?.(booking);
   const link = row.link?.(booking) ?? linkOf(booking);
   expect(await reasonOf(giveFeedback(deps, { ...link, ...answer }))).toBe(row.reason);
+});
+
+it.each<{
+  name: string;
+  booking?: Partial<Booking>;
+  optOut?: boolean;
+  arrange?: () => Promise<unknown>;
+  outcome: string;
+}>([
+  {
+    name: "that ended before the site began to ask",
+    arrange: () => settings({ feedbackSince: hoursAgo(1) }),
+    outcome: "done",
+  },
+  { name: "not to ask about by itself", booking: { askFeedback: false }, outcome: "done" },
+  { name: "already asked about", booking: asked, outcome: "feedback_asked" },
+  { name: "that is not over", booking: { endsAt: hoursAgo(-1) }, outcome: "feedback_closed" },
+  { name: "nobody came to", booking: { status: "no_show" }, outcome: "feedback_closed" },
+  { name: "of a customer who opted out", optOut: true, outcome: "feedback_closed" },
+  {
+    name: "of a site that does not ask",
+    arrange: () => settings({ feedbackSince: null }),
+    outcome: "feedback_closed",
+  },
+  {
+    name: "of a site without a page to answer on",
+    arrange: () =>
+      db.update(sites).set({ publishedSnapshotId: null }).where(eq(sites.id, ids.site)),
+    outcome: "feedback_closed",
+  },
+  {
+    name: "of a private site",
+    arrange: () => db.update(sites).set({ liveAt: null }).where(eq(sites.id, ids.site)),
+    outcome: "feedback_closed",
+  },
+  { name: "of another site", booking: { siteId: "other" }, outcome: "not_found" },
+])("asks now about a booking $name: $outcome", async ({ booking, optOut, arrange, outcome }) => {
+  await arrange?.();
+  const { id } = await seedBooking(
+    { ...booking, ...(booking?.siteId && { siteId: ids.other }) },
+    optOut,
+  );
+  expect(await reasonOf(askForFeedback(deps, owner, ids.site, id))).toBe(outcome);
+  expect(await db.select().from(outgoingEmails)).toHaveLength(outcome === "done" ? 1 : 0);
+});
+
+it("takes the answer to a request staff sent, and asks nothing more by itself", async () => {
+  const booking = await seedBooking({ askFeedback: false });
+  await askForFeedback(deps, owner, ids.site, booking.id);
+  expect(await queueFeedbackRequests(deps)).toEqual({ queued: 0 });
+  await mail.deliver();
+  expect(mail.sent).toHaveLength(1);
+  expect((await giveFeedback(deps, { ...linkOf(booking), ...answer })).feedback).toBe("given");
+});
+
+it("asks again when the request could not be delivered, by staff or once the booking changes", async () => {
+  const booking = await seedBooking();
+  mail.failure.error = { command: "RCPT TO", responseCode: 550 };
+  try {
+    await askForFeedback(deps, owner, ids.site, booking.id);
+    await mail.deliver();
+    await askForFeedback(deps, owner, ids.site, booking.id);
+    await mail.deliver();
+  } finally {
+    delete mail.failure.error;
+  }
+  await updateBooking(deps, owner, ids.site, booking.id, { status: "completed" });
+  expect(await queueFeedbackRequests(deps)).toEqual({ queued: 1 });
+  await mail.deliver();
+  expect(mail.sent).toHaveLength(1);
+  expect(await reasonOf(askForFeedback(deps, owner, ids.site, booking.id))).toBe("feedback_asked");
 });
 
 it("stops asking the customer about later bookings", async () => {

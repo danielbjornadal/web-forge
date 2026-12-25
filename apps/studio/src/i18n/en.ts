@@ -849,6 +849,11 @@ export const en = {
     feedback: "Feedback",
     askFeedback: "Ask for feedback afterwards",
     feedbackAsked: (when: string) => `Asked ${when}`,
+    askFeedbackNow: "Ask for feedback now",
+    feedbackOnItsWay: "The e-mail is on its way to the customer",
+    feedbackAlreadyAsked: "The customer has already been asked about this booking.",
+    feedbackRefused:
+      "The customer cannot be asked. The site must be live and have a published page with a booking section.",
     feedbackOptOut: "The customer does not want to be asked for feedback.",
     book: "Book",
     booked: "Booked",
