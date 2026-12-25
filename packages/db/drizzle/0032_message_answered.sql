@@ -1,0 +1,2 @@
+ALTER TABLE "form_submissions" DROP CONSTRAINT "form_submissions_status_check";--> statement-breakpoint
+ALTER TABLE "form_submissions" ADD CONSTRAINT "form_submissions_status_check" CHECK ("form_submissions"."status" in ('new', 'read', 'answered', 'spam'));

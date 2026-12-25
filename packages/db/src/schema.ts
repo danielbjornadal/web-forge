@@ -71,7 +71,8 @@ export const customSectionStatuses = ["pending", "ready", "failed"] as const;
  */
 export const domainKinds = ["preview", "custom", "external"] as const;
 export const domainStatuses = ["pending", "active", "failed"] as const;
-export const submissionStatuses = ["new", "read", "spam"] as const;
+/** `new` until somebody opens the message, then `read` until the business has `answered` it. */
+export const submissionStatuses = ["new", "read", "answered", "spam"] as const;
 /** `pending` until the e-mail to the site is tried; `skipped` when the site has no address to send to. */
 export const submissionMailStatuses = ["pending", "sent", "failed", "skipped"] as const;
 /** `pending` until the e-mail is sent or given up, also while it is tried again. */

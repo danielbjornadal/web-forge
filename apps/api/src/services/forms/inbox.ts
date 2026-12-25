@@ -1,26 +1,29 @@
 import {
   and,
   count,
+  customers,
   desc,
   eq,
   type FormSubmission,
   formSubmissions,
+  inArray,
   type SQL,
   submissionStatuses,
 } from "@forge/db";
 import { z } from "zod";
-import { authorizeSite } from "../../auth/authorize";
+import { authorizeSite, type SiteRow, siteActionsOf } from "../../auth/authorize";
 import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
-import { isUuid } from "../db";
+import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
 import type { SubmissionData } from "./message";
 
 /**
  * The inbox of a site's contact forms in the Studio: members read submissions and mark
- * them read or spam, or delete them. Where a submission came from (`ipHash`, `userAgent`)
- * is shown to platform admins only.
+ * them read, answered or spam, or delete them. Who of the site's customers sent one is shown
+ * to those who handle customers, and where it came from (`ipHash`, `userAgent`) to platform
+ * admins only.
  */
 
 export type SubmissionStatus = (typeof submissionStatuses)[number];
@@ -43,6 +46,11 @@ export type SubmissionView = {
   mailRetrying?: true;
   /** Why a `skipped` submission was not e-mailed. */
   mailSkippedReason?: MailSkippedReason;
+  /**
+   * The site's customer with the sender's e-mail address, or null without one. Left out for
+   * those who may not see customers.
+   */
+  customer?: { id: string; name: string } | null;
   /** Platform admins only. */
   ipHash?: string | null;
   /** Platform admins only. */
@@ -64,6 +72,46 @@ function view(row: FormSubmission, principal: Principal): SubmissionView {
     ...(principal.kind === "user" &&
       principal.isPlatformAdmin && { ipHash: row.ipHash, userAgent: row.userAgent }),
   };
+}
+
+const senderAddress = (row: FormSubmission) =>
+  ((row.data as SubmissionData).email ?? "").toLowerCase();
+
+/** The rows as `principal` sees them. */
+async function views(
+  db: DbOrTx,
+  principal: Principal,
+  site: SiteRow,
+  rows: FormSubmission[],
+): Promise<SubmissionView[]> {
+  // Nobody reads the customers of an archived site.
+  const seesCustomers =
+    site.status !== "archived" && (await siteActionsOf(db, principal, site)).includes("bookings");
+  if (!seesCustomers) return rows.map((row) => view(row, principal));
+  const addresses = [...new Set(rows.map(senderAddress))].filter(Boolean);
+  const known =
+    addresses.length > 0
+      ? await db
+          .select({ id: customers.id, name: customers.name, email: customers.email })
+          .from(customers)
+          .where(and(eq(customers.siteId, site.id), inArray(customers.email, addresses)))
+      : [];
+  const byAddress = new Map(known.map(({ id, name, email }) => [email, { id, name }]));
+  return rows.map((row) => ({
+    ...view(row, principal),
+    customer: byAddress.get(senderAddress(row)) ?? null,
+  }));
+}
+
+async function oneView(
+  db: DbOrTx,
+  principal: Principal,
+  site: SiteRow,
+  row: FormSubmission,
+): Promise<SubmissionView> {
+  const [shown] = await views(db, principal, site, [row]);
+  if (!shown) throw new Error("No view of the submission");
+  return shown;
 }
 
 export const listSubmissionsQuerySchema = z.strictObject({
@@ -96,7 +144,7 @@ export async function listSubmissions(
     .limit(limit)
     .offset(offset);
   const [total] = await deps.db.select({ n: count() }).from(formSubmissions).where(where);
-  return { items: rows.map((row) => view(row, principal)), total: total?.n ?? 0 };
+  return { items: await views(deps.db, principal, site, rows), total: total?.n ?? 0 };
 }
 
 const notFound = () => new AppError("not_found", "Submission not found");
@@ -125,7 +173,7 @@ export async function getSubmission(
   const site = await authorizeSite(deps.db, principal, siteId, "inbox", {
     allowArchived: true,
   });
-  return view(await findSubmission(deps, site.id, submissionId), principal);
+  return oneView(deps.db, principal, site, await findSubmission(deps, site.id, submissionId));
 }
 
 export const updateSubmissionInputSchema = z.strictObject({
@@ -134,7 +182,7 @@ export const updateSubmissionInputSchema = z.strictObject({
 
 export type UpdateSubmissionInput = z.input<typeof updateSubmissionInputSchema>;
 
-/** Marks a submission new, read or spam. */
+/** Marks a submission new, read, answered or spam. */
 export async function updateSubmission(
   deps: Pick<ServiceDeps, "db">,
   principal: Principal,
@@ -166,7 +214,7 @@ export async function updateSubmission(
         action: "form_submission.update_status",
         details: { submissionId, from: before.status, to: status },
       });
-    return view(row, principal);
+    return oneView(tx, principal, site, row);
   });
 }
 

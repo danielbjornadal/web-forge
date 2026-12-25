@@ -18,14 +18,27 @@ export function mailtoHref(address: string): string | null {
 
 export type InboxFilter = "all" | SubmissionStatus;
 
-/** Every query of a site's inbox: the pages of the list and the count of new messages. */
-const inboxKey = (siteId: string) => ["form-submissions", siteId] as const;
+/** Every query of a site's inbox: the pages of the list, the messages and the count of new ones. */
+export const inboxKey = (siteId: string) => ["form-submissions", siteId] as const;
 
 /** How many messages of the site are new, for the badge in the site's navigation. */
 export function useUnreadCount(siteId: string) {
   return useQuery({
     queryKey: [...inboxKey(siteId), "unread"],
     queryFn: () => api.listSubmissions(siteId, { status: "new", limit: 1 }).then((r) => r.total),
+    retry: false,
+  });
+}
+
+const messageKey = (siteId: string, submissionId: string | null) =>
+  [...inboxKey(siteId), "message", submissionId] as const;
+
+/** One message, which the page of the list shown may not have. */
+export function useSubmission(siteId: string, submissionId: string | null) {
+  return useQuery({
+    queryKey: messageKey(siteId, submissionId),
+    queryFn: () => api.getSubmission(siteId, submissionId ?? ""),
+    enabled: submissionId !== null,
     retry: false,
   });
 }
@@ -53,12 +66,16 @@ export function useSubmissionActions(siteId: string) {
     return {
       setStatus: async (submissionId: string, status: SubmissionStatus) => {
         const submission = await api.updateSubmission(siteId, submissionId, status);
+        queryClient.setQueryData(messageKey(siteId, submissionId), submission);
         await refresh();
-        return submission;
       },
       remove: async (submissionId: string) => {
         await api.deleteSubmission(siteId, submissionId);
-        await refresh();
+        // The deleted message itself may still be shown, and asking for it again would fail.
+        await queryClient.invalidateQueries({
+          queryKey: inboxKey(siteId),
+          predicate: ({ queryKey }) => queryKey[3] !== submissionId,
+        });
       },
     };
   }, [queryClient, siteId]);

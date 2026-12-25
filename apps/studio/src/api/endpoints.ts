@@ -356,6 +356,10 @@ export const api = {
     request<{ items: Submission[]; total: number }>(`${site(siteId)}/form-submissions`, {
       query,
     }),
+  getSubmission: (siteId: string, submissionId: string) =>
+    request<{ submission: Submission }>(
+      `${site(siteId)}/form-submissions/${enc(submissionId)}`,
+    ).then((r) => r.submission),
   updateSubmission: (siteId: string, submissionId: string, status: SubmissionStatus) =>
     request<{ submission: Submission }>(`${site(siteId)}/form-submissions/${enc(submissionId)}`, {
       method: "PATCH",

@@ -1,4 +1,4 @@
-import { auditLog, createDb, eq, formSubmissions, siteMembers, users } from "@forge/db";
+import { auditLog, createDb, customers, eq, formSubmissions, siteMembers, users } from "@forge/db";
 import { truncateAll } from "@forge/db/testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -14,7 +14,7 @@ import { deleteSubmission, getSubmission, listSubmissions, updateSubmission } fr
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 const deps = { db };
-const ids = { workspace: "", siteA: "", siteB: "", owner: "", editor: "", ownerB: "" };
+const ids = { workspace: "", siteA: "", siteB: "", owner: "", editor: "", staff: "", ownerB: "" };
 
 async function seedSubmission(siteId: string) {
   const [row] = await db
@@ -23,7 +23,7 @@ async function seedSubmission(siteId: string) {
       siteId,
       pagePath: "/",
       sectionId: "contact",
-      data: { name: "Kari", email: "kari@example.no", message: "Hei" },
+      data: { name: "Kari", email: "Kari@example.no", message: "Hei" },
       ipHash: "0123456789abcdef0123456789abcdef",
       userAgent: "Mozilla/5.0 (test)",
       mailStatus: "sent",
@@ -41,7 +41,7 @@ beforeAll(async () => {
   const people = await db
     .insert(users)
     .values(
-      ["owner", "editor", "owner-b"].map((name) => ({
+      ["owner", "editor", "staff", "owner-b"].map((name) => ({
         provider: "test",
         subject: name,
         email: `${name}@example.com`,
@@ -51,16 +51,18 @@ beforeAll(async () => {
   const userId = (sub: string) => people.find((u) => u.subject === sub)?.id ?? "";
   ids.owner = userId("owner");
   ids.editor = userId("editor");
+  ids.staff = userId("staff");
   ids.ownerB = userId("owner-b");
   await db.insert(siteMembers).values([
     { siteId: ids.siteA, userId: ids.owner, roles: ["owner"] },
     { siteId: ids.siteA, userId: ids.editor, roles: ["editor"] },
+    { siteId: ids.siteA, userId: ids.staff, roles: ["staff"] },
     { siteId: ids.siteB, userId: ids.ownerB, roles: ["owner"] },
   ]);
 });
 afterAll(() => close());
 
-const person = (id: "owner" | "editor" | "ownerB", isPlatformAdmin = false) =>
+const person = (id: "owner" | "editor" | "staff" | "ownerB", isPlatformAdmin = false) =>
   userPrincipal(ids[id], `${id}@example.com`, isPlatformAdmin);
 
 it.each<{
@@ -139,6 +141,21 @@ it.each([
     await seedSubmission(ids.siteA),
   );
   expect("ipHash" in submission && "userAgent" in submission).toBe(shown);
+});
+
+it.each([
+  { who: "staff", as: "staff", of: "siteA", shown: { name: "Kari Nordmann" } },
+  { who: "an editor, who may not see customers", as: "editor", of: "siteA", shown: undefined },
+  { who: "staff, when only another site has them", as: "staff", of: "siteB", shown: null },
+] as const)("shows which customer wrote to $who: $shown", async ({ as, of, shown }) => {
+  await db.delete(customers);
+  await db
+    .insert(customers)
+    .values({ siteId: ids[of], name: "Kari Nordmann", email: "kari@example.no" });
+  const submissionId = await seedSubmission(ids.siteA);
+  const { customer } = await getSubmission(deps, person(as), ids.siteA, submissionId);
+  if (shown) expect(customer).toMatchObject(shown);
+  else expect(customer).toBe(shown);
 });
 
 it("marks a submission as spam and deletes it, auditing both with ids only", async () => {

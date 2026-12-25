@@ -20,6 +20,7 @@ const message: SubmissionView = {
   status: "new",
   data: { name: "Kari Nordmann", email: "kari@example.com", message: "Har dere ledig time?" },
   mailStatus: "sent",
+  customer: null,
 };
 
 /** The inbox of a site's contact forms. */
@@ -29,7 +30,7 @@ export const messageOperations = [
     route: `GET ${messages}`,
     agents: "read",
     description:
-      "The messages sent with the site's contact forms, newest first. data holds what the visitor filled in: name, email, phone, message and consent, each only when given. Needs sites:write.",
+      "The messages sent with the site's contact forms, newest first. data holds what the visitor filled in: name, email, phone, message and consent, each only when given. status is new until somebody opens the message, then read until it is answered. customer is the site's customer with the sender's e-mail address, null without one, and left out for a key without bookings. Needs sites:write.",
     input: z.strictObject({
       siteId,
       status: z.enum(submissionStatuses).optional(),
@@ -55,12 +56,13 @@ export const messageOperations = [
     name: "updateMessage",
     route: `PATCH ${messages}/:submissionId`,
     agents: "write",
-    description: "Marks a contact form message new, read or spam. Needs sites:write.",
+    description:
+      "Marks a contact form message new, read, answered or spam. Nobody is e-mailed. Needs sites:write.",
     input: z.strictObject({ siteId, submissionId, status: z.enum(submissionStatuses) }),
     run: async ({ deps, principal }, { siteId: site, submissionId: id, ...input }) => ({
       submission: await updateSubmission(deps, principal, site, id, input),
     }),
-    example: { submission: { ...message, status: "read" } },
+    example: { submission: { ...message, status: "answered" } },
   }),
   removal({
     name: "deleteMessage",

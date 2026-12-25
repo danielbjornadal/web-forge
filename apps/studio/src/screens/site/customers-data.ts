@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useMemo } from "react";
 import { api } from "../../api/endpoints";
 import type { CustomerDetailsInput, CustomerOrder } from "../../api/types";
+import { inboxKey } from "./inbox-data";
 
 export const CUSTOMERS_PAGE_SIZE = 25;
 
@@ -73,14 +74,21 @@ export function useCustomerActions(siteId: string) {
       await refresh();
       return value;
     };
+    // Messages show which customer sent them.
+    const refreshMessages = () => queryClient.invalidateQueries({ queryKey: inboxKey(siteId) });
+    const afterDetails = async <T>(result: Promise<T>): Promise<T> => {
+      const value = await after(result);
+      await refreshMessages();
+      return value;
+    };
     return {
       create: (details: CustomerDetailsInput & { name: string }) =>
-        after(api.createCustomer(siteId, details)),
+        afterDetails(api.createCustomer(siteId, details)),
       update: (customerId: string, details: CustomerDetailsInput) =>
-        after(api.updateCustomer(siteId, customerId, details)),
+        afterDetails(api.updateCustomer(siteId, customerId, details)),
       remove: async (customerId: string) => {
         await api.deleteCustomer(siteId, customerId);
-        await queryClient.invalidateQueries({ queryKey: ["form-submissions", siteId] });
+        await refreshMessages();
         await refresh();
         await queryClient.invalidateQueries({ queryKey: ["bookings", siteId] });
       },

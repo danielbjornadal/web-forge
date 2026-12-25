@@ -1,6 +1,6 @@
 import { osloDateOf } from "@forge/schema";
 import { useEffect, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { api } from "../../api/endpoints";
 import type {
   CustomerDetails,
@@ -15,14 +15,13 @@ import { Button } from "../../ui/button";
 import { cx } from "../../ui/cx";
 import { Dialog } from "../../ui/dialog";
 import { FieldShell, Input, Select, Textarea, useFieldId } from "../../ui/field";
-import { fieldRows, KeyValueInput, rowsToFields } from "../../ui/key-value-input";
 import { Menu } from "../../ui/menu";
 import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../../ui/misc";
-import { addTags, TagInput } from "../../ui/tag-input";
 import { useToast } from "../../ui/toast";
 import { bookingFailure, NewBookingDialog, statusTone } from "./booking-dialogs";
 import { useBookingSetup } from "./bookings-data";
 import { CustomerBookings } from "./customer-bookings";
+import { DetailsForm, NewCustomerDialog } from "./customer-form";
 import {
   CUSTOMERS_PAGE_SIZE,
   type FieldFilter,
@@ -30,151 +29,10 @@ import {
   useCustomerActions,
   useCustomerFields,
   useCustomers,
-  useCustomerTags,
 } from "./customers-data";
 import { useSite } from "./data";
 import { mailtoHref } from "./inbox-data";
 import { SiteScreen } from "./site-layout";
-
-const sameFields = (a: Record<string, string>, b: Record<string, string>) =>
-  Object.keys(a).length === Object.keys(b).length &&
-  Object.entries(a).every(([key, value]) => b[key] === value);
-
-/** Name, address, phone, tags and custom fields of a customer, for a new one or to change one. */
-function DetailsForm({
-  siteId,
-  initial,
-  submitLabel,
-  onSubmit,
-}: {
-  siteId: string;
-  initial: {
-    name: string;
-    email: string;
-    phone: string;
-    tags: string[];
-    fields: Record<string, string>;
-  };
-  submitLabel: string;
-  onSubmit: (details: {
-    name: string;
-    email: string | null;
-    phone: string | null;
-    tags: string[];
-    fields: Record<string, string>;
-  }) => Promise<void>;
-}) {
-  const { t } = useI18n();
-  const ids = {
-    name: useFieldId(),
-    email: useFieldId(),
-    phone: useFieldId(),
-    tags: useFieldId(),
-    fields: useFieldId(),
-  };
-  const { fields: initialFields, ...initialDetails } = initial;
-  const [value, setValue] = useState(initialDetails);
-  const [rows, setRows] = useState(() => fieldRows(initialFields));
-  const [saving, setSaving] = useState(false);
-  const [pendingTag, setPendingTag] = useState("");
-  const knownTags = useCustomerTags(siteId);
-  const knownFields = useCustomerFields(siteId);
-  const { fields, invalid } = rowsToFields(rows, knownFields.data);
-  const dirty =
-    JSON.stringify(value) !== JSON.stringify(initialDetails) ||
-    pendingTag.trim() !== "" ||
-    !sameFields(fields, initialFields);
-  return (
-    <form
-      className="space-y-3"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setSaving(true);
-        try {
-          await onSubmit({
-            name: value.name.trim(),
-            email: value.email.trim() || null,
-            phone: value.phone.trim() || null,
-            tags: addTags(value.tags, [pendingTag], { known: knownTags.data }),
-            fields,
-          });
-        } finally {
-          setSaving(false);
-        }
-      }}
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <FieldShell id={ids.name} label={t.customers.name} required>
-          <Input
-            id={ids.name}
-            value={value.name}
-            maxLength={200}
-            onChange={(e) => setValue({ ...value, name: e.target.value })}
-          />
-        </FieldShell>
-        <FieldShell id={ids.email} label={t.customers.email}>
-          <Input
-            id={ids.email}
-            type="email"
-            value={value.email}
-            onChange={(e) => setValue({ ...value, email: e.target.value })}
-          />
-        </FieldShell>
-        <FieldShell id={ids.phone} label={t.customers.phone}>
-          <Input
-            id={ids.phone}
-            type="tel"
-            value={value.phone}
-            onChange={(e) => setValue({ ...value, phone: e.target.value })}
-          />
-        </FieldShell>
-      </div>
-      <FieldShell id={ids.tags} label={t.customers.tags}>
-        <TagInput
-          id={ids.tags}
-          value={value.tags}
-          onChange={(tags) => setValue((v) => ({ ...v, tags }))}
-          known={knownTags.data}
-          onTextChange={setPendingTag}
-          labels={{
-            placeholder: t.customers.tagsPlaceholder,
-            remove: t.customers.removeTag,
-            suggestions: t.customers.tagSuggestions,
-            popular: t.customers.popularTags,
-          }}
-        />
-      </FieldShell>
-      <FieldShell
-        id={ids.fields}
-        label={t.customers.fields}
-        error={invalid.length > 0 ? t.customers.fieldsInvalid : undefined}
-      >
-        <KeyValueInput
-          id={ids.fields}
-          rows={rows}
-          onChange={setRows}
-          known={knownFields.data}
-          invalid={invalid}
-          labels={{
-            key: t.customers.fieldKey,
-            value: t.customers.fieldValue,
-            remove: t.customers.removeField,
-            add: t.customers.addField,
-          }}
-        />
-      </FieldShell>
-      <div className="flex justify-end">
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={!dirty || !value.name.trim() || invalid.length > 0 || saving}
-        >
-          {saving ? t.common.saving : submitLabel}
-        </Button>
-      </div>
-    </form>
-  );
-}
 
 function Notes({
   siteId,
@@ -504,7 +362,15 @@ function CustomerCard({
             {messages.map(({ at, message }) => (
               <li key={message.id} className="rounded-lg bg-canvas px-3 py-2 text-sm">
                 <p className="whitespace-pre-wrap wrap-anywhere">{message.excerpt}</p>
-                <p className="mt-1 text-xs text-ink-soft">{formatDateTime(at, locale)}</p>
+                <p className="mt-1 text-xs text-ink-soft">
+                  {formatDateTime(at, locale)} ·{" "}
+                  <Link
+                    to={`../inbox?message=${encodeURIComponent(message.id)}`}
+                    className="text-brand hover:underline"
+                  >
+                    {t.customers.openMessage}
+                  </Link>
+                </p>
               </li>
             ))}
           </ul>
@@ -567,7 +433,6 @@ function CustomerCard({
 export function CustomersScreen() {
   const { siteId = "" } = useParams();
   const { t } = useI18n();
-  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("customer");
   const [q, setQ] = useState("");
@@ -578,7 +443,6 @@ export function CustomersScreen() {
   const site = useSite(siteId);
   const list = useCustomers(siteId, q, page, fieldFilter, order);
   const card = useCustomer(siteId, selectedId);
-  const actions = useCustomerActions(siteId);
   const items = list.data?.items ?? [];
   const total = list.data?.total ?? 0;
   const canManage = site.data?.actions.includes("manage_members") === true;
@@ -724,28 +588,16 @@ export function CustomersScreen() {
           )}
         </div>
       </div>
-      <Dialog
-        open={creating}
-        onClose={() => setCreating(false)}
-        title={t.customers.newCustomer}
-        size="md"
-        closeLabel={t.common.close}
-      >
-        <DetailsForm
+      {creating && (
+        <NewCustomerDialog
           siteId={siteId}
-          initial={{ name: "", email: "", phone: "", tags: [], fields: {} }}
-          submitLabel={t.customers.create}
-          onSubmit={async (details) => {
-            try {
-              const created = await actions.create(details);
-              setCreating(false);
-              select(created.id);
-            } catch (error) {
-              toast.show({ tone: "error", message: bookingFailure(error, t) });
-            }
+          onClose={() => setCreating(false)}
+          onCreated={(customer) => {
+            setCreating(false);
+            select(customer.id);
           }}
         />
-      </Dialog>
+      )}
     </SiteScreen>
   );
 }

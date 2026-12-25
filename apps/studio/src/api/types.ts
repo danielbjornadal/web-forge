@@ -286,7 +286,8 @@ export type DataSourceDetail = DataSourceView & {
   };
 };
 
-export type SubmissionStatus = "new" | "read" | "spam";
+/** `new` until somebody opens the message, then `read` until it is answered. */
+export type SubmissionStatus = "new" | "read" | "answered" | "spam";
 
 /** A message sent with a site's contact form. */
 export type Submission = {
@@ -302,6 +303,8 @@ export type Submission = {
   mailRetrying?: true;
   /** Why a `skipped` message was not e-mailed. */
   mailSkippedReason?: "site_not_live" | "no_recipient";
+  /** The customer with the sender's address, null without one; left out for who may not see customers. */
+  customer?: { id: string; name: string } | null;
 };
 
 export type BookingStatus =
