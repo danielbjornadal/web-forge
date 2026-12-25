@@ -440,26 +440,27 @@ export function BookingDialog({
                 )}
             </div>
           )}
-          {mayAskFeedback &&
-            !moving &&
-            (booking.customer.feedbackOptOut ? (
-              <p className="text-sm text-ink-soft">{t.bookings.feedbackOptOut}</p>
-            ) : (
+          <div className="flex flex-col items-start gap-2.5 empty:hidden">
+            {booking.customer.email && (moving || offered.length > 0) && (
               <Checkbox
-                className="flex"
-                label={t.bookings.askFeedback}
-                checked={booking.askFeedback}
-                disabled={busy}
-                onChange={(e) => void setAskFeedback(e.target.checked)}
+                label={t.bookings.notify}
+                checked={notify}
+                onChange={(e) => setNotify(e.target.checked)}
               />
-            ))}
-          {booking.customer.email && (moving || offered.length > 0) && (
-            <Checkbox
-              label={t.bookings.notify}
-              checked={notify}
-              onChange={(e) => setNotify(e.target.checked)}
-            />
-          )}
+            )}
+            {mayAskFeedback &&
+              !moving &&
+              (booking.customer.feedbackOptOut ? (
+                <p className="text-sm text-ink-soft">{t.bookings.feedbackOptOut}</p>
+              ) : (
+                <Checkbox
+                  label={t.bookings.askFeedback}
+                  checked={booking.askFeedback}
+                  disabled={busy}
+                  onChange={(e) => void setAskFeedback(e.target.checked)}
+                />
+              ))}
+          </div>
         </div>
       </div>
     </Dialog>
@@ -746,20 +747,21 @@ export function NewBookingDialog({
                 onChange={(e) => setComment(e.target.value)}
               />
             </FieldShell>
-            {setup?.settings.feedbackEnabled && (customer?.email || contact.email.trim()) && (
-              <Checkbox
-                className="flex"
-                label={t.bookings.askFeedback}
-                checked={askFeedback}
-                onChange={(e) => setAskFeedback(e.target.checked)}
-              />
-            )}
             {(customer?.email || contact.email.trim()) && (
-              <Checkbox
-                label={t.bookings.notify}
-                checked={notify}
-                onChange={(e) => setNotify(e.target.checked)}
-              />
+              <div className="flex flex-col items-start gap-2.5">
+                <Checkbox
+                  label={t.bookings.notify}
+                  checked={notify}
+                  onChange={(e) => setNotify(e.target.checked)}
+                />
+                {setup?.settings.feedbackEnabled && (
+                  <Checkbox
+                    label={t.bookings.askFeedback}
+                    checked={askFeedback}
+                    onChange={(e) => setAskFeedback(e.target.checked)}
+                  />
+                )}
+              </div>
             )}
           </div>
         </div>
