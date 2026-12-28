@@ -13,6 +13,7 @@ import { Badge, Card, EmptyState, Icon, Notice, PageHeader, Spinner } from "../.
 import { useToast } from "../../ui/toast";
 import { claimLinkDays, claimLinkInput, defaultClaimLinkDays } from "./claim-links-data";
 import { useSite } from "./data";
+import { planRefusal } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 const roles: SiteRole[] = ["owner", "editor", "staff"];
@@ -86,7 +87,10 @@ function InviteDialog({
       setResult(await api.invite(siteId, email.trim(), chosen));
       await queryClient.invalidateQueries({ queryKey: ["members", siteId] });
     } catch (e) {
-      setError(isApiError(e, "validation_failed") ? t.errors.email : t.common.somethingWrong);
+      setError(
+        planRefusal(e, t) ??
+          (isApiError(e, "validation_failed") ? t.errors.email : t.common.somethingWrong),
+      );
     }
   };
   return (
@@ -196,7 +200,10 @@ function ClaimLinkDialog({
       setResult(await api.createClaimLink(siteId, claimLinkInput(email, days)));
       await queryClient.invalidateQueries({ queryKey: ["claim-links", siteId] });
     } catch (e) {
-      setError(isApiError(e, "validation_failed") ? t.errors.email : t.common.somethingWrong);
+      setError(
+        planRefusal(e, t) ??
+          (isApiError(e, "validation_failed") ? t.errors.email : t.common.somethingWrong),
+      );
     } finally {
       setBusy(false);
     }

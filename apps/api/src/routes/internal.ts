@@ -34,7 +34,7 @@ export type InternalOptions = FormDeps & {
   /** The bearer token the renderer sends: FORMS_INTERNAL_TOKEN. */
   internalToken: string;
   /** What the live content of published snapshots is read and rendered with. */
-  live: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "logger">;
+  live: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "logger" | "plans">;
   /** What booking on a published site is read and stored with. */
   bookings: PublicBookingDeps;
 };

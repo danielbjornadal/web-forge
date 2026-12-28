@@ -57,6 +57,7 @@ export const domainOperations = [
     name: "addDomain",
     route: `POST ${domains}`,
     agents: "write",
+    module: null,
     status: 201,
     description:
       "Puts the site on a hostname of the business's own, before or after it is claimed. Answers the DNS records to create; Web Forge never writes DNS itself. Create them with your own DNS tool or give them to the owner exactly as written, then call checkDomain. Prefer the www. address: a CNAME at a bare domain needs CNAME flattening or ALIAS records. Needs workspace:admin.",
@@ -74,6 +75,7 @@ export const domainOperations = [
     name: "checkDomain",
     route: `POST ${domains}/:domainId/refresh`,
     agents: "write",
+    module: null,
     description:
       "Looks a pending domain's ownership record up in DNS now; it becomes active once found. Web Forge also checks every minute by itself, so call it after creating records, not in a loop. Needs workspace:admin.",
     input: z.strictObject({ siteId, domainId }),
@@ -87,6 +89,7 @@ export const domainOperations = [
     name: "setPrimaryDomain",
     route: `POST ${domains}/:domainId/primary`,
     agents: "confirm",
+    module: null,
     description:
       "Makes an active domain the primary one: the site's other addresses send visitors to it, and the former primary stops being it. Needs workspace:admin.",
     input: z.strictObject({ siteId, domainId }),
@@ -100,6 +103,7 @@ export const domainOperations = [
     name: "unsetPrimaryDomain",
     route: `DELETE ${domains}/:domainId/primary`,
     agents: "confirm",
+    module: null,
     description:
       "Makes a domain stop being primary, so the site has none and each address serves it. Needs workspace:admin.",
     input: z.strictObject({ siteId, domainId }),

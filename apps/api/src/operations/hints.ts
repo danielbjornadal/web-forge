@@ -67,6 +67,13 @@ const reasonHints: Partial<Record<string, string>> = {
     "Only an active domain can be primary. listDomains says what the domain still needs.",
   "forbidden:not_author":
     "A key changes its own notes only, unless it has the scope workspace:admin. Add a note of your own instead.",
+  "conflict:plan_exceeded":
+    "details.exceeded lists what the site uses beyond the plan. Tell the person you work for: remove it from the draft, publish, and switch off what the booking setup has on, or choose a larger plan.",
+  "conflict:plan_required":
+    "The site has no plan. Ask the person you work for which one it gets, and give it with setSitePlan.",
+  "conflict:no_plans": "Sites of this installation have no plans: nothing restricts them.",
+  "forbidden:not_in_plan":
+    "The site's plan does not hold it: details names the module, or the limit and its max. Do without it, or tell the person you work for; getSitePlan shows the plan. Retrying will not help.",
   "forbidden:site_archived": "The site is archived and can only be read.",
 };
 

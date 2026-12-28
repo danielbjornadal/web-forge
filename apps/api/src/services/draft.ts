@@ -24,6 +24,7 @@ import {
   type Issue,
   type MediaRef,
   type Page,
+  planIssues,
   pruneTranslations,
   type Section,
   type SiteDocument,
@@ -47,6 +48,7 @@ import {
 import { type KnownDataValues, readDataValues } from "./data/values";
 import { type DbOrTx, isUuid, type Tx } from "./db";
 import type { ServiceDeps } from "./deps";
+import { entitlementsOf } from "./entitlements";
 import type { RenderMode } from "./sandbox";
 
 /**
@@ -406,7 +408,7 @@ async function completeDraft(
 
 /** The draft as a publish would store it, with its issues, for checking a site before publishing. */
 export async function getDraft(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "plans">,
   principal: Principal,
   siteId: string,
 ): Promise<DraftResult & { siteId: string; draftRevision: number }> {
@@ -416,11 +418,12 @@ export async function getDraft(
 
 /**
  * The draft read in one snapshot of the database, so a concurrent write cannot half
- * appear in it, with the `draftRevision` it was read at. Its custom sections are
- * rendered after the read, in `mode`, without holding a transaction or a lock.
+ * appear in it, with the `draftRevision` it was read at. What the site's plan does not hold is
+ * an issue. Its custom sections are rendered after the read, in `mode`, without holding a
+ * transaction or a lock.
  */
 export async function readDraft(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "plans">,
   siteId: string,
   mode: RenderMode,
 ): Promise<DraftResult & { siteId: string; draftRevision: number }> {
@@ -433,5 +436,13 @@ export async function readDraft(
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
   const draft = await completeDraft(deps, source, mode);
-  return { siteId: site.id, draftRevision: site.draftRevision, ...draft };
+  const allowed = entitlementsOf(deps.plans, site);
+  const issues = [...(allowed ? planIssues(source.assembled, allowed) : []), ...draft.issues];
+  return {
+    siteId: site.id,
+    draftRevision: site.draftRevision,
+    ...draft,
+    issues,
+    valid: issues.length === 0,
+  };
 }

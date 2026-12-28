@@ -64,6 +64,7 @@ export const customSectionOperations = [
     name: "saveCustomSection",
     route: `PUT ${customSections}/:slug`,
     agents: "write",
+    module: "customSections",
     status: ({ customSection }: { customSection: CustomSectionSummary }) =>
       customSection.revision === 1 ? 201 : 200,
     description:

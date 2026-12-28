@@ -1,5 +1,5 @@
 import type { FieldDef, Fields, Issue } from "@forge/schema";
-import { fieldsSchema } from "@forge/schema";
+import { fieldsSchema, planLimits } from "@forge/schema";
 import type { Messages } from "../i18n";
 import { fieldAt, getAt, isRecord, type Path, pathKey } from "./values";
 
@@ -133,7 +133,7 @@ export function serverErrors(
   return errors;
 }
 
-export function issueText(issue: Pick<Issue, "code" | "message">, t: ErrorText): string {
+export function issueText(issue: Pick<Issue, "code" | "message" | "reason">, t: ErrorText): string {
   switch (issue.code) {
     case "dangling_media_ref":
       return t.missingMedia;
@@ -143,6 +143,8 @@ export function issueText(issue: Pick<Issue, "code" | "message">, t: ErrorText):
       return t.missingCollection;
     case "dangling_data_ref":
       return t.missingDataSource;
+    case "not_in_plan":
+      return planLimits.some((limit) => limit === issue.reason) ? t.overPlan : t.notInPlan;
     default:
       return issue.message;
   }

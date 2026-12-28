@@ -56,6 +56,7 @@ export const mediaOperations = [
     name: "importMedia",
     route: `POST ${media}/import`,
     agents: "write",
+    module: null,
     status: ({ created }: { created: boolean }) => (created ? 201 : 200),
     // As many files as the service takes in at once for a workspace.
     parallel: 2,
@@ -87,6 +88,7 @@ export const mediaOperations = [
     name: "updateMedia",
     route: `PATCH ${media}/:mediaId`,
     agents: "write",
+    module: null,
     description:
       "Changes a media item's alt text or file name; null removes one. Image fields without an alt text of their own fall back to this one. Needs media:write.",
     input: z.strictObject({
@@ -113,6 +115,7 @@ export const mediaOperations = [
     name: "reprocessMedia",
     route: null,
     agents: "write",
+    module: null,
     description:
       "Rebuilds an image stored earlier with the current image rules, for one that looks soft or is a multi-megabyte PNG photo. The live site keeps the old files until the next publish. Not for SVG. Needs media:write.",
     input: z.strictObject({ siteId, mediaId }),

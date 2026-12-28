@@ -28,6 +28,7 @@ import {
   useSubmissionActions,
   useSubmissions,
 } from "./inbox-data";
+import { useModule } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 const filters: InboxFilter[] = ["all", "new", "read", "answered", "spam"];
@@ -54,8 +55,10 @@ function SenderCustomer({ siteId, submission }: { siteId: string; submission: Su
   const { t } = useI18n();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
+  const canAdd = useModule(siteId, "customers") === "on";
   const { customer, data, status } = submission;
-  if (!customer && (customer === undefined || !data.email || status === "spam")) return null;
+  if (!customer && (customer === undefined || !data.email || status === "spam" || !canAdd))
+    return null;
   return (
     <div>
       <dt className="text-xs font-medium text-ink-soft">{t.inbox.customer}</dt>

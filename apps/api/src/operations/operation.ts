@@ -1,6 +1,8 @@
+import type { PlanModule } from "@forge/schema";
 import type { z } from "zod";
 import type { Principal } from "../auth/principal";
 import type { ServiceDeps } from "../services/deps";
+import { authorizeModule } from "../services/entitlements";
 
 /** What a function works with: the services, and who asks. */
 export type OperationContext = { deps: ServiceDeps; principal: Principal };
@@ -53,6 +55,15 @@ type ForAgents<S extends z.ZodObject, A, B> = {
     }
 );
 
+type ToolOrNone = { tool: string } | { none: string };
+
+/**
+ * What the site's plan must hold for the function to be called. A function that takes something
+ * away, or handles what the site has already, needs `null`: a business can always read, export
+ * and delete its own. A `read` function never needs one.
+ */
+type InPlan = { module: PlanModule | null };
+
 /**
  * `route` is null for a function only agents have. `agents` says how agents call it; for a
  * route they do not call, `tool` names the tool that does the same, and `none` says why not.
@@ -60,9 +71,10 @@ type ForAgents<S extends z.ZodObject, A, B> = {
 type Definition<S extends z.ZodObject, A, B> = Base<S, A> &
   (
     | ({ agents: "read"; route: `GET /${string}` | null } & ForAgents<S, A, B>)
-    | ({ agents: "write"; route: `${WriteMethod} /${string}` | null } & ForAgents<S, A, B>)
-    | ({ agents: "confirm"; route: AnyRoute | null } & ForAgents<S, A, B>)
-    | { agents: { tool: string } | { none: string }; route: AnyRoute }
+    | ({ agents: "write"; route: `${WriteMethod} /${string}` | null } & InPlan & ForAgents<S, A, B>)
+    | ({ agents: "confirm"; route: AnyRoute | null } & InPlan & ForAgents<S, A, B>)
+    | { agents: ToolOrNone; route: `GET /${string}` }
+    | ({ agents: ToolOrNone; route: `${WriteMethod} /${string}` } & InPlan)
   );
 
 type Erased = Definition<z.ZodObject, unknown, unknown>;
@@ -79,7 +91,7 @@ export type AgentFunction = Extract<Operation, { agents: AgentAccess }>;
 
 /**
  * Defines what Web Forge can do once: the `/v1` route and what agents get are both made from
- * the definition.
+ * the definition, and both are refused on a site whose plan lacks its `module`.
  */
 export function operation<S extends z.ZodObject, A, B = A>(
   definition: Definition<S, A, B>,
@@ -89,7 +101,21 @@ export function operation<S extends z.ZodObject, A, B = A>(
   const missing = params.filter((param) => !Object.hasOwn(definition.input.shape, param));
   if (missing.length > 0)
     throw new Error(`The input of ${definition.name} lacks ${missing.join(", ")} of its route`);
-  return { ...(definition as unknown as Erased), method, path, params };
+  const erased = definition as unknown as Erased;
+  const module = "module" in erased ? erased.module : null;
+  if (module === null) return { ...erased, method, path, params };
+  if (!Object.hasOwn(definition.input.shape, "siteId"))
+    throw new Error(`${definition.name} needs ${module} of a site, and its input names none`);
+  return {
+    ...erased,
+    method,
+    path,
+    params,
+    run: async (ctx, input) => {
+      await authorizeModule(ctx.deps, ctx.principal, String(input.siteId), module);
+      return erased.run(ctx, input);
+    },
+  };
 }
 
 /** The status of a function's route for an answer that is not empty. */
@@ -103,4 +129,4 @@ export const removal = <S extends z.ZodObject>(definition: {
   description: string;
   input: S;
   run(ctx: OperationContext, input: z.output<S>): Promise<void>;
-}): Operation => operation({ ...definition, agents: "confirm", example: undefined });
+}): Operation => operation({ ...definition, agents: "confirm", module: null, example: undefined });

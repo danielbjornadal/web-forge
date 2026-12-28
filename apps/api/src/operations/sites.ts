@@ -101,6 +101,7 @@ export const siteOperations = [
     name: "createSite",
     route: "POST /sites",
     agents: "write",
+    module: null,
     status: 201,
     description: `Creates a site with an empty home page at /. locale is the language of its content (nb-NO is bokmål, nn-NO nynorsk), theme the template's own when absent, and home the home page's title and description for search results. Settings can also be changed later with updateSiteSettings. Needs sites:write.`,
     input: z.strictObject({
@@ -135,7 +136,7 @@ export const siteOperations = [
     route: "GET /sites/:siteId",
     agents: "read",
     description:
-      "A site with its settings, the outline of its pages, the published snapshot (null when unpublished) and actions, what the key may do with it: read, write, media, publish, manage_members (domains, claim links and archiving too), inbox (messages), bookings (customers too) and bookings_setup. settings also holds business, seo, redirects, header, footer, favicon, files and languages when set. Needs sites:read.",
+      "A site with its settings, the outline of its pages, the published snapshot (null when unpublished) and actions, what the key may do with it: read, write, media, publish, manage_members (domains, claim links and archiving too), inbox (messages), bookings (customers too) and bookings_setup. modules is what its plan lets it use: on, off, or read_only when it still holds something of a module that is off. settings also holds business, seo, redirects, header, footer, favicon, files and languages when set. Needs sites:read.",
     input: z.strictObject({ siteId }),
     run: async ({ deps, principal }, input) => ({
       site: await getSite(deps, principal, input.siteId),
@@ -148,6 +149,7 @@ export const siteOperations = [
           ...summary(found, deps),
           claimedAt: found.claimedAt,
           actions: found.actions,
+          modules: found.modules,
           settings: found.settings,
         },
         pages: pages.map(pageOutline),
@@ -155,7 +157,20 @@ export const siteOperations = [
       };
     },
     example: {
-      site: { ...site, claimedAt: "2030-01-04T09:00:00.000Z", actions: ["read"], settings },
+      site: {
+        ...site,
+        claimedAt: "2030-01-04T09:00:00.000Z",
+        actions: ["read"],
+        modules: {
+          contactForm: "on",
+          customers: "on",
+          booking: "on",
+          feedback: "off",
+          dataSources: "off",
+          customSections: "off",
+        },
+        settings,
+      },
       pages: [page],
       published: exampleSnapshot,
     },
@@ -164,6 +179,7 @@ export const siteOperations = [
     name: "updateSiteSettings",
     route: "PATCH /sites/:siteId/settings",
     agents: "write",
+    module: null,
     description:
       "Changes a site's settings, such as its theme, header, or business details with opening hours. Each key sent replaces that whole setting, so send a complete theme or business; null removes an optional one. draftRevision, from getSite, refuses the change when the draft changed since. Needs sites:write.",
     input: z.strictObject({
@@ -181,8 +197,9 @@ export const siteOperations = [
     name: "makeSiteLive",
     route: "POST /sites/:siteId/live",
     agents: "confirm",
+    module: null,
     description:
-      "Makes a site live, claimed or not: search engines may show it on its own domain, it answers on its slug, sends its e-mail and takes bookings when they are on. Claiming does so by itself. Publish first, and only when the business has agreed to use the site. Needs workspace:admin.",
+      "Makes a site live, claimed or not: search engines may show it on its own domain, it answers on its slug, sends its e-mail and takes bookings when they are on. Claiming does so by itself. Publish first, give it a plan with setSitePlan where there are plans, and only when the business has agreed to use the site. Needs workspace:admin.",
     input: z.strictObject({ siteId }),
     run: async ({ deps, principal }, input) => ({
       site: await setSiteLive(deps, principal, input.siteId, true),
@@ -194,6 +211,7 @@ export const siteOperations = [
     name: "makeSitePrivate",
     route: "DELETE /sites/:siteId/live",
     agents: "confirm",
+    module: null,
     description:
       "Makes a live site private: only its unguessable address and its domains answer, search engines are told to stay away, and it sends no e-mail and takes no bookings. Needs workspace:admin.",
     input: z.strictObject({ siteId }),
@@ -207,6 +225,7 @@ export const siteOperations = [
     name: "archiveSite",
     route: "POST /sites/:siteId/archive",
     agents: "confirm",
+    module: null,
     description:
       "Takes a site offline: it stops being served and can only be read. restoreSite brings it back, without its domains. Needs workspace:admin.",
     input: z.strictObject({ siteId }),
@@ -220,6 +239,7 @@ export const siteOperations = [
     name: "restoreSite",
     route: "POST /sites/:siteId/restore",
     agents: "confirm",
+    module: null,
     description:
       "Brings an archived site back, claimed and live as it was. Its domains stay failed: remove them and add them again. Needs workspace:admin.",
     input: z.strictObject({ siteId }),

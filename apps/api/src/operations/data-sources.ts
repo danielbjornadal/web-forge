@@ -69,6 +69,7 @@ export const dataSourceOperations = [
     name: "saveDataSource",
     route: `PUT ${dataSources}/:slug`,
     agents: "write",
+    module: "dataSources",
     status: ({ dataSource }: { dataSource: DataSourceView }) =>
       dataSource.revision === 1 ? 201 : 200,
     description:
@@ -90,6 +91,7 @@ export const dataSourceOperations = [
     name: "refreshDataSource",
     route: `POST ${dataSources}/:slug/refresh`,
     agents: "write",
+    module: "dataSources",
     description:
       "Fetches a data source now instead of at its next refresh, such as after its address was repaired. Needs sites:write.",
     input: z.strictObject({ siteId, slug }),

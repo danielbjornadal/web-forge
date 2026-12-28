@@ -23,11 +23,14 @@ import { useToast } from "../../ui/toast";
 import { useBookingSetup } from "./bookings-data";
 import { useSite } from "./data";
 import { OpeningHoursEditor } from "./opening-hours-editor";
+import { planRefusal, useModule } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 const emptyHours: OpeningHours = { weekly: {} };
 
 function setupFailure(error: unknown, t: Messages): string {
+  const refusal = planRefusal(error, t);
+  if (refusal) return refusal;
   const reason = isApiError(error)
     ? (error.details as { reason?: unknown } | undefined)?.reason
     : undefined;
@@ -622,6 +625,8 @@ export function BookingSetupScreen() {
   const { t } = useI18n();
   const site = useSite(siteId);
   const setup = useBookingSetup(siteId);
+  const canChange = useModule(siteId, "booking") === "on";
+  const canAsk = useModule(siteId, "feedback") === "on";
   const save = useSetupSaver(siteId);
   const [service, setService] = useState<BookingServiceView | "new" | null>(null);
   const [employee, setEmployee] = useState<BookingEmployeeView | "new" | null>(null);
@@ -650,32 +655,40 @@ export function BookingSetupScreen() {
         <Notice tone="danger">{t.common.loadFailed}</Notice>
       ) : (
         <div className="space-y-6">
-          <RulesCard
-            key={`rules-${JSON.stringify(rulesOf(setup.data.settings))}`}
-            siteId={siteId}
-            settings={setup.data.settings}
-            live={Boolean(site.data?.liveAt)}
-          />
-          <HoursCard
-            key={JSON.stringify(setup.data.settings.hours)}
-            siteId={siteId}
-            settings={setup.data.settings}
-          />
-          <FeedbackCard
-            key={`feedback-${JSON.stringify(feedbackSettingsOf(setup.data.settings))}`}
-            siteId={siteId}
-            setup={setup.data}
-            live={Boolean(site.data?.liveAt)}
-          />
+          {canChange && (
+            <>
+              <RulesCard
+                key={`rules-${JSON.stringify(rulesOf(setup.data.settings))}`}
+                siteId={siteId}
+                settings={setup.data.settings}
+                live={Boolean(site.data?.liveAt)}
+              />
+              <HoursCard
+                key={JSON.stringify(setup.data.settings.hours)}
+                siteId={siteId}
+                settings={setup.data.settings}
+              />
+            </>
+          )}
+          {canAsk && (
+            <FeedbackCard
+              key={`feedback-${JSON.stringify(feedbackSettingsOf(setup.data.settings))}`}
+              siteId={siteId}
+              setup={setup.data}
+              live={Boolean(site.data?.liveAt)}
+            />
+          )}
           <Card className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold">{t.bookingSetup.services}</h2>
                 <p className="mt-0.5 text-sm text-ink-soft">{t.bookingSetup.servicesHelp}</p>
               </div>
-              <Button size="sm" icon={<Icon name="plus" />} onClick={() => setService("new")}>
-                {t.bookingSetup.addService}
-              </Button>
+              {canChange && (
+                <Button size="sm" icon={<Icon name="plus" />} onClick={() => setService("new")}>
+                  {t.bookingSetup.addService}
+                </Button>
+              )}
             </div>
             {setup.data.services.length === 0 ? (
               <EmptyState>{t.bookingSetup.noServices}</EmptyState>
@@ -698,9 +711,11 @@ export function BookingSetupScreen() {
                       </span>
                     </span>
                     {!s.active && <Badge>{t.bookingSetup.inactive}</Badge>}
-                    <Button size="sm" variant="ghost" onClick={() => setService(s)}>
-                      {t.bookingSetup.edit}
-                    </Button>
+                    {canChange && (
+                      <Button size="sm" variant="ghost" onClick={() => setService(s)}>
+                        {t.bookingSetup.edit}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -720,9 +735,11 @@ export function BookingSetupScreen() {
                 <h2 className="text-base font-semibold">{t.bookingSetup.employees}</h2>
                 <p className="mt-0.5 text-sm text-ink-soft">{t.bookingSetup.employeesHelp}</p>
               </div>
-              <Button size="sm" icon={<Icon name="plus" />} onClick={() => setEmployee("new")}>
-                {t.bookingSetup.addEmployee}
-              </Button>
+              {canChange && (
+                <Button size="sm" icon={<Icon name="plus" />} onClick={() => setEmployee("new")}>
+                  {t.bookingSetup.addEmployee}
+                </Button>
+              )}
             </div>
             {setup.data.employees.length === 0 ? (
               <EmptyState>{t.bookingSetup.noEmployees}</EmptyState>
@@ -743,9 +760,11 @@ export function BookingSetupScreen() {
                       </span>
                     </span>
                     {!e.active && <Badge>{t.bookingSetup.inactive}</Badge>}
-                    <Button size="sm" variant="ghost" onClick={() => setEmployee(e)}>
-                      {t.bookingSetup.edit}
-                    </Button>
+                    {canChange && (
+                      <Button size="sm" variant="ghost" onClick={() => setEmployee(e)}>
+                        {t.bookingSetup.edit}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

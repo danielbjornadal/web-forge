@@ -31,6 +31,7 @@ import { AppError } from "../../errors";
 import type { Logger } from "../../logger";
 import { isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
+import { allows } from "../entitlements";
 import { queueMail } from "../mail/queue";
 import { type SubmissionData, submissionMail } from "./message";
 import type { CaptchaVerifier } from "./turnstile";
@@ -47,7 +48,7 @@ export type FormSettings = {
 };
 
 /** What receiving a submission needs. */
-export type FormDeps = Pick<ServiceDeps, "db" | "clock" | "mail"> & {
+export type FormDeps = Pick<ServiceDeps, "db" | "clock" | "mail" | "plans"> & {
   logger: Logger;
   forms: FormSettings;
   /** Set when Turnstile is configured: every submission must carry a token it accepts. */
@@ -141,12 +142,18 @@ export async function receiveSubmission(
     new AppError("form_not_found", "No such contact form on the published site");
   if (!isUuid(input.siteId) || !isUuid(input.snapshotId)) throw notFound();
   const [row] = await deps.db
-    .select({ status: sites.status, document: snapshots.document })
+    .select({
+      status: sites.status,
+      plan: sites.plan,
+      planExtras: sites.planExtras,
+      document: snapshots.document,
+    })
     .from(sites)
     .innerJoin(snapshots, eq(snapshots.id, sites.publishedSnapshotId))
     .where(and(eq(sites.id, input.siteId), eq(sites.publishedSnapshotId, input.snapshotId)))
     .limit(1);
   if (!row || row.status === "archived") throw notFound();
+  if (!allows(deps.plans, row, "contactForm")) throw notFound();
   const { locale } = input;
   if (locale && !siteLanguages(row.document, "published").includes(locale)) throw notFound();
   const shown = locale ? translateDocument(row.document, locale) : row.document;

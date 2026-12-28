@@ -19,6 +19,7 @@ import {
   useDataSource,
   useDataSources,
 } from "./data-sources-data";
+import { useModule } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 const MAX_MINUTES = MAX_REFRESH_SECONDS / 60;
@@ -81,10 +82,12 @@ function ValuesPanel({ siteId, slug }: { siteId: string; slug: string }) {
 
 function DataSourceCard({
   source,
+  canChange,
   onEdit,
   onRemove,
 }: {
   source: DataSourceView;
+  canChange: boolean;
   onEdit: () => void;
   onRemove: () => void;
 }) {
@@ -128,15 +131,19 @@ function DataSourceCard({
           <p className="text-xs text-ink-soft">{t.dataSources.every(source.refreshSeconds)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={fetching} onClick={fetchNow}>
-            {t.dataSources.fetchNow}
-          </Button>
+          {canChange && (
+            <Button size="sm" disabled={fetching} onClick={fetchNow}>
+              {t.dataSources.fetchNow}
+            </Button>
+          )}
           <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? t.dataSources.hideValues : t.dataSources.showValues}
           </Button>
-          <Button size="sm" onClick={onEdit}>
-            {t.dataSources.editButton}
-          </Button>
+          {canChange && (
+            <Button size="sm" onClick={onEdit}>
+              {t.dataSources.editButton}
+            </Button>
+          )}
           <IconButton label={t.dataSources.remove(source.name)} onClick={onRemove}>
             <Icon name="trash" />
           </IconButton>
@@ -290,6 +297,7 @@ export function DataSourcesScreen() {
   const { t } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const canChange = useModule(siteId, "dataSources") === "on";
   const sources = useDataSources(siteId);
   const [dialog, setDialog] = useState<{ editing: DataSourceView | null; key: number } | null>(
     null,
@@ -317,13 +325,15 @@ export function DataSourcesScreen() {
         title={t.dataSources.title}
         description={t.dataSources.intro}
         actions={
-          <Button
-            variant="primary"
-            icon={<Icon name="plus" />}
-            onClick={() => setDialog({ editing: null, key: Date.now() })}
-          >
-            {t.dataSources.add}
-          </Button>
+          canChange && (
+            <Button
+              variant="primary"
+              icon={<Icon name="plus" />}
+              onClick={() => setDialog({ editing: null, key: Date.now() })}
+            >
+              {t.dataSources.add}
+            </Button>
+          )
         }
       />
       {sources.isPending ? (
@@ -338,6 +348,7 @@ export function DataSourcesScreen() {
             <DataSourceCard
               key={source.slug}
               source={source}
+              canChange={canChange}
               onEdit={() => setDialog({ editing: source, key: Date.now() })}
               onRemove={() => setRemoving(source)}
             />

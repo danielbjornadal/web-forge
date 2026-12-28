@@ -29,6 +29,7 @@ import {
   useBookingSetup,
   useBookings,
 } from "./bookings-data";
+import { useModule } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 /** The bookings one calendar entry stands for. */
@@ -276,6 +277,7 @@ export function BookingsScreen() {
   const toast = useToast();
   const me = useMe();
   const setup = useBookingSetup(siteId);
+  const canBook = useModule(siteId, "booking") === "on";
   const actions = useBookingActions(siteId);
   const [view, setView] = useState<View>("day");
   const [date, setDate] = useState(todayInNorway);
@@ -308,12 +310,18 @@ export function BookingsScreen() {
         title={t.bookings.title}
         description={t.bookings.intro}
         actions={
-          <>
-            <Button onClick={() => setTimeOff(true)}>{t.bookings.addTimeOff}</Button>
-            <Button variant="primary" icon={<Icon name="plus" />} onClick={() => setBooking(true)}>
-              {t.bookings.newBooking}
-            </Button>
-          </>
+          canBook && (
+            <>
+              <Button onClick={() => setTimeOff(true)}>{t.bookings.addTimeOff}</Button>
+              <Button
+                variant="primary"
+                icon={<Icon name="plus" />}
+                onClick={() => setBooking(true)}
+              >
+                {t.bookings.newBooking}
+              </Button>
+            </>
+          )
         }
       />
       {setup.isPending ? (

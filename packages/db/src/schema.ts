@@ -4,6 +4,7 @@ import {
   mediaKinds,
   type OpeningHours,
   type PageDoc,
+  type PlanExtras,
   type SiteDocument,
   type SiteSettings,
   type TranslatableText,
@@ -151,6 +152,10 @@ export const sites = pgTable(
      * and taking bookings. Null keeps it private. An archived site keeps the value.
      */
     liveAt: timestamp("live_at", { withTimezone: true }),
+    /** The id of one of the deployment's plans; null for a site without one, which nothing restricts. */
+    plan: text("plan"),
+    /** What the site may use besides its plan. */
+    planExtras: jsonb("plan_extras").$type<PlanExtras>().notNull().default({}),
     /** One of the site's own snapshots. */
     publishedSnapshotId: uuid("published_snapshot_id"),
     /** Incremented on every draft change; writers send the revision they read (optimistic locking). */

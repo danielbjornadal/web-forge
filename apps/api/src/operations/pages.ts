@@ -74,6 +74,7 @@ export const pageOperations = [
     name: "createPage",
     route: `POST ${pages}`,
     agents: "write",
+    module: null,
     status: 201,
     description:
       "Creates a page with its sections, last when position is absent. title (about 60 characters) and description (about 155) show in search results. getSectionTypes gives the props of a type. Needs sites:write.",
@@ -96,6 +97,7 @@ export const pageOperations = [
     name: "reorderPages",
     route: `POST ${pages}/reorder`,
     agents: "write",
+    module: null,
     description: "Sets the order of the pages: every page id of the site once. Needs sites:write.",
     input: z.strictObject({ siteId, pageIds: z.array(z.string()).min(1).max(500) }),
     run: async ({ deps, principal }, { siteId: site, ...input }) => ({
@@ -125,6 +127,7 @@ export const pageOperations = [
     name: "updatePage",
     route: `PATCH ${pages}/:pageId`,
     agents: "write",
+    module: null,
     description:
       "Changes a page's path, title, description or noindex; null removes the last two. The home page keeps /. Add a redirect from a published page's old path. Needs sites:write.",
     input: z.strictObject({
@@ -154,6 +157,7 @@ export const pageOperations = [
     name: "setPageSections",
     route: null,
     agents: "write",
+    module: null,
     description:
       "Replaces a page's whole section list in one call: the way to build a page. A section with the id of one the page has keeps it. Needs sites:write.",
     input: z.strictObject({
@@ -171,6 +175,7 @@ export const pageOperations = [
     name: "addSection",
     route: `POST ${sections}`,
     agents: "write",
+    module: null,
     status: 201,
     description:
       "Adds a section to a page, at index (0 is first) or at the end. Needs sites:write.",
@@ -190,6 +195,7 @@ export const pageOperations = [
     name: "updateSection",
     route: `PATCH ${sections}/:sectionId`,
     agents: "write",
+    module: null,
     description:
       "Changes a section's props, variant (null is the standard one) or both. mode merge changes the top-level props sent, null removing one; replace sets them all. Needs sites:write.",
     input: z.strictObject({
@@ -210,6 +216,7 @@ export const pageOperations = [
     name: "moveSection",
     route: `POST ${sections}/:sectionId/move`,
     agents: "write",
+    module: null,
     description: "Moves a section to another index on its page; 0 is first. Needs sites:write.",
     input: z.strictObject({
       siteId,
@@ -227,6 +234,7 @@ export const pageOperations = [
     name: "duplicateSection",
     route: `POST ${sections}/:sectionId/duplicate`,
     agents: "write",
+    module: null,
     status: 201,
     description: "Copies a section to right after it. Needs sites:write.",
     input: z.strictObject({ siteId, pageId, sectionId, revision }),
@@ -239,6 +247,7 @@ export const pageOperations = [
     name: "removeSection",
     route: `DELETE ${sections}/:sectionId`,
     agents: "write",
+    module: null,
     description: "Removes a section from its page. Needs sites:write.",
     input: z.strictObject({ siteId, pageId, sectionId, revision }),
     run: ({ deps, principal }, { siteId: site, pageId: id, sectionId: of, ...input }) =>

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
+import { isApiError } from "../../api/client";
 import { api } from "../../api/endpoints";
 import type { SnapshotSummary } from "../../api/types";
 import { useI18n } from "../../i18n";
@@ -37,8 +38,11 @@ export function PublishScreen() {
       await queryClient.invalidateQueries({ queryKey: ["snapshots", siteId] });
       void queryClient.invalidateQueries({ queryKey: ["site", siteId] });
       toast.show({ tone: "success", message: t.history.rolledBack(rollback.number) });
-    } catch {
-      toast.show({ tone: "error", message: t.common.somethingWrong });
+    } catch (error) {
+      const message = isApiError(error, "invalid_document")
+        ? t.history.beyondPlan
+        : t.common.somethingWrong;
+      toast.show({ tone: "error", message });
     } finally {
       setBusy(false);
       setRollback(null);

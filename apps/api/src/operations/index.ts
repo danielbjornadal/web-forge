@@ -11,6 +11,7 @@ import { memberOperations } from "./members";
 import { messageOperations } from "./messages";
 import type { Operation } from "./operation";
 import { pageOperations } from "./pages";
+import { planOperations } from "./plans";
 import { publishingOperations } from "./publishing";
 import { sectionTypeOperations } from "./section-types";
 import { siteOperations } from "./sites";
@@ -25,6 +26,7 @@ export const areas: Readonly<Record<string, readonly Operation[]>> = {
   Translations: translationOperations,
   Publishing: publishingOperations,
   Domains: domainOperations,
+  Plans: planOperations,
   Collections: collectionOperations,
   "Custom sections": customSectionOperations,
   "Data sources": dataSourceOperations,

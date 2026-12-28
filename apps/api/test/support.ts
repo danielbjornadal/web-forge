@@ -19,6 +19,7 @@ import { loadApiConfig } from "../src/config";
 import { createRenderCache } from "../src/services/custom-render";
 import { createDataFetcher } from "../src/services/data/fetcher";
 import { knownTemplates, type ServiceDeps } from "../src/services/deps";
+import type { Plans } from "../src/services/entitlements";
 import type { Mailer, MailMessage } from "../src/services/forms/mailer";
 import { deliverMail } from "../src/services/mail/queue";
 import type { UrlFetchTransport } from "../src/services/media/fetch-url";
@@ -164,6 +165,15 @@ export function testMail(db: Database, now: () => Date = () => new Date()) {
   return { sent, failure, deliver: () => deliverMail(deps) };
 }
 
+/** Plans for tests: `small` holds as little as a plan can, `full` everything. */
+export const testPlans: Plans = {
+  upgradeUrl: null,
+  plans: {
+    small: { name: "Small", modules: [], limits: { pages: 1, languages: 1, members: 1 } },
+    full: { name: "Full", modules: "all", limits: {} },
+  },
+};
+
 /** Service dependencies for tests: the given database, files in memory, a silent logger. */
 export function testServices(db: Database, overrides: Partial<ServiceDeps> = {}): ServiceDeps {
   return {
@@ -197,6 +207,7 @@ export function testServices(db: Database, overrides: Partial<ServiceDeps> = {})
       dnsTarget: "edge.webforge.test",
       resolveTxt: async () => [],
     },
+    plans: null,
     mail: { wake: () => {} },
     bookings: {
       retentionDays: 730,

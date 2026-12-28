@@ -19,6 +19,7 @@ import {
   seedSite,
   seedWorkspace,
   testMail,
+  testPlans,
   testServices,
   userPrincipal,
 } from "../../test/support";
@@ -31,7 +32,7 @@ import { getSite, setSiteLive } from "./sites";
 
 const { db, close } = createDb(apiTestDatabaseUrl(), { max: 2 });
 const mail = testMail(db);
-const deps = testServices(db);
+const deps = testServices(db, { plans: testPlans });
 const ipSalt = "test-ip-salt-0123456789abcdef0123456789";
 let principal: Principal;
 let owner: Principal;
@@ -79,6 +80,19 @@ afterAll(() => close());
 
 const since = new Date("2026-12-01T10:00:00Z");
 
+const info = () => publicBookingInfo(deps, { siteId, snapshotId, sectionId: "booking" });
+const submit = () =>
+  receiveSubmission(
+    { ...deps, forms: { ipSalt, rateLimits: { perIp: 5, perSite: 5 } }, captcha: null },
+    {
+      siteId,
+      snapshotId,
+      sectionId: "contact",
+      pagePath: "/",
+      fields: { name: "Kari", email: "kari@example.no", message: "Hei" },
+    },
+  );
+
 it.each<[string, Pick<Site, "status" | "liveAt">, { live: boolean; served: boolean }]>([
   ["a draft", { status: "draft", liveAt: null }, { live: false, served: true }],
   ["a live site nobody claimed", { status: "draft", liveAt: since }, { live: true, served: true }],
@@ -102,18 +116,6 @@ it.each<[string, Pick<Site, "status" | "liveAt">, { live: boolean; served: boole
   const { hostLabel, liveAt } = await getSite(deps, principal, siteId);
   expect({ onSlug: hostLabel === "salong", live: liveAt !== null }).toEqual({ onSlug: live, live });
 
-  const info = () => publicBookingInfo(deps, { siteId, snapshotId, sectionId: "booking" });
-  const submit = () =>
-    receiveSubmission(
-      { ...deps, forms: { ipSalt, rateLimits: { perIp: 5, perSite: 5 } }, captcha: null },
-      {
-        siteId,
-        snapshotId,
-        sectionId: "contact",
-        pagePath: "/",
-        fields: { name: "Kari", email: "kari@example.no", message: "Hei" },
-      },
-    );
   if (!served) {
     expect(await outcomeOf(info())).toMatch(/^booking_not_found/);
     expect(await outcomeOf(submit())).toMatch(/^form_not_found/);
@@ -123,6 +125,19 @@ it.each<[string, Pick<Site, "status" | "liveAt">, { live: boolean; served: boole
   expect((await submit()).mailStatus).toBe(live ? "pending" : "skipped");
   await mail.deliver();
   expect(mail.sent).toHaveLength(live ? 1 : 0);
+});
+
+it("takes no bookings and messages the plan of a live site leaves out", async () => {
+  const live = { status: "claimed" as const, liveAt: since };
+  await db
+    .update(sites)
+    .set({ ...live, plan: "small" })
+    .where(eq(sites.id, siteId));
+  expect(await info()).toEqual({ open: false });
+  expect(await outcomeOf(submit())).toMatch(/^form_not_found/);
+  await db.update(sites).set({ plan: "full" }).where(eq(sites.id, siteId));
+  expect((await info()).open).toBe(true);
+  expect(await outcomeOf(submit())).toBe("done");
 });
 
 describe("making a site live", () => {

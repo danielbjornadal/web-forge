@@ -36,6 +36,7 @@ import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
 import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
+import { allows } from "../entitlements";
 import { hashIp } from "../forms/submissions";
 import type { CaptchaVerifier } from "../forms/turnstile";
 import { employeesFor, findService, insertBooking, queueBookingMails, slotsFor } from "./bookings";
@@ -54,8 +55,8 @@ import type { DaySlots } from "./slots";
 /**
  * Booking on a published site, as the renderer forwards it from the booking section:
  * what the section offers, its free times, booking, and seeing, cancelling or giving feedback
- * on a booking with the link from its e-mail. A site takes bookings once it is live and booking is
- * switched on; the section must be in its published snapshot.
+ * on a booking with the link from its e-mail. A site takes bookings once it is live, booking is
+ * switched on and in its plan; the section must be in its published snapshot.
  */
 
 /** The windows of the rate limits, counted on the database's clock like `created_at`. */
@@ -68,7 +69,10 @@ const MAX_PER_IP_AND_DAY = 20;
 const MAX_UPCOMING_PER_EMAIL = 10;
 const MAX_SLOT_DAYS = 14;
 
-export type PublicBookingDeps = Pick<ServiceDeps, "db" | "clock" | "mail" | "bookings"> & {
+export type PublicBookingDeps = Pick<
+  ServiceDeps,
+  "db" | "clock" | "mail" | "bookings" | "plans"
+> & {
   /** Key of the HMAC that turns a visitor's address into `ip_hash`: FORMS_IP_SALT. */
   ipSalt: string;
   /** Set when Turnstile is configured: every booking must carry a token it accepts. */
@@ -98,7 +102,10 @@ type OpenSection = {
 };
 
 /** The booking section of the published snapshot, and whether its site takes bookings now. */
-async function section(db: ServiceDeps["db"], ref: SectionRef): Promise<OpenSection> {
+async function section(
+  { db, plans }: Pick<ServiceDeps, "db" | "plans">,
+  ref: SectionRef,
+): Promise<OpenSection> {
   if (!isUuid(ref.siteId) || !isUuid(ref.snapshotId)) throw notFound();
   const [row] = await db
     .select({ site: sites, document: snapshots.document })
@@ -116,12 +123,15 @@ async function section(db: ServiceDeps["db"], ref: SectionRef): Promise<OpenSect
     props: found.props,
     pagePath: found.page.path,
     settings,
-    open: isLive(row.site) && settings.enabled,
+    open: isLive(row.site) && settings.enabled && allows(plans, row.site, "booking"),
   };
 }
 
-async function openSection(db: ServiceDeps["db"], ref: SectionRef): Promise<OpenSection> {
-  const found = await section(db, ref);
+async function openSection(
+  deps: Pick<ServiceDeps, "db" | "plans">,
+  ref: SectionRef,
+): Promise<OpenSection> {
+  const found = await section(deps, ref);
   if (!found.open) throw notFound();
   return found;
 }
@@ -145,11 +155,11 @@ export type PublicBookingInfo =
 
 /** What visitors can book: the active services some active employee does, and those employees. */
 export async function publicBookingInfo(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "plans">,
   rawRef: SectionRef,
 ): Promise<PublicBookingInfo> {
   const ref = sectionRefSchema.parse(rawRef);
-  const found = await section(deps.db, ref);
+  const found = await section(deps, ref);
   if (!found.open) return { open: false };
   return offer(deps.db, found.site, found.settings);
 }
@@ -238,11 +248,11 @@ async function freeSlots(
 
 /** The free times visitors can book, with the site's notice and horizon. */
 export async function publicSlots(
-  deps: Pick<ServiceDeps, "db" | "clock">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "plans">,
   input: PublicSlotsInput,
 ): Promise<{ days: DaySlots[] }> {
   const q = publicSlotsInputSchema.parse(input);
-  const found = await openSection(deps.db, q);
+  const found = await openSection(deps, q);
   return freeSlots(deps, found.site, found.settings, q);
 }
 
@@ -398,7 +408,7 @@ export async function createPublicBooking(
   rawInput: PublicBookingInput,
 ): Promise<PublicBookingResult> {
   const input = publicBookingInputSchema.parse(rawInput);
-  const found = await openSection(deps.db, input);
+  const found = await openSection(deps, input);
   if (found.pagePath !== input.pagePath) throw notFound();
   const { locale } = input;
   if (locale && !siteLanguages(found.document, "published").includes(locale)) throw notFound();

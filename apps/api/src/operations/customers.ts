@@ -158,6 +158,7 @@ export const customerOperations = [
     name: "createCustomer",
     route: `POST ${customers}`,
     agents: "write",
+    module: "customers",
     description:
       "Adds a customer. Another customer with the e-mail address refuses it with conflict (email_taken) and details.customerId. Needs bookings.",
     input: z.strictObject({ siteId, ...customerInputSchema.shape }),
@@ -171,6 +172,7 @@ export const customerOperations = [
     name: "updateCustomer",
     route: `PATCH ${customers}/:customerId`,
     agents: "write",
+    module: "customers",
     description:
       "Changes the details sent. tags and fields each replace all the customer has, so send the ones to keep too. followUp replaces the day and the note, and null marks it done. Needs bookings.",
     input: z.strictObject({ siteId, customerId, ...customerInputSchema.partial().shape }),
@@ -192,6 +194,7 @@ export const customerOperations = [
     name: "addCustomerNote",
     route: `POST ${customers}/:customerId/notes`,
     agents: "write",
+    module: "customers",
     description:
       "Adds a note about a customer for the staff. The customer never sees notes. Needs bookings.",
     input: z.strictObject({ siteId, customerId, body: noteInputSchema.shape.body }),
@@ -205,6 +208,7 @@ export const customerOperations = [
     name: "updateCustomerNote",
     route: `PATCH ${customers}/:customerId/notes/:noteId`,
     agents: "write",
+    module: "customers",
     description:
       "Replaces the text of a note. A key changes its own notes, and with workspace:admin anyone's. Needs bookings.",
     input: z.strictObject({ siteId, customerId, noteId, body: noteInputSchema.shape.body }),
@@ -226,6 +230,7 @@ export const customerOperations = [
     name: "exportCustomers",
     route: null,
     agents: "confirm",
+    module: null,
     description:
       "The customers that match the filter as CSV, by name, with contact details, tags, number of bookings, follow-up and a column per free field; every customer of the site without a filter. The audit log records it. Only when a file is asked for; listCustomers finds and shows customers. Needs bookings.",
     input: z.strictObject({ siteId, ...filter }),

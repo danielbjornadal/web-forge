@@ -12,6 +12,7 @@ import { createRenderCache } from "./services/custom-render";
 import { createDataFetcher } from "./services/data/fetcher";
 import { knownTemplates, type ServiceDeps, systemClock } from "./services/deps";
 import { dnsTxtResolver, startDomainPoller } from "./services/domains";
+import { checkPlans } from "./services/entitlements";
 import { smtpMailer } from "./services/forms/mailer";
 import { scheduleFormRetention } from "./services/forms/retention";
 import { turnstileVerifier } from "./services/forms/turnstile";
@@ -27,6 +28,20 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 const config = loadConfigOrExit(() => loadApiConfig());
 const logger = createLogger(config.logLevel);
 const database = createDb(config.databaseUrl);
+if (config.plans)
+  await checkPlans(database.db, config.plans).then(
+    ({ unnamed }) => {
+      if (unnamed.length > 0)
+        logger.info(
+          { modules: unnamed },
+          "No plan names these modules, so they come as extras only",
+        );
+    },
+    (error: unknown) => {
+      logger.fatal({ err: error }, "The plans do not fit the sites");
+      process.exit(1);
+    },
+  );
 const s3 = createS3Client(config.s3);
 const mailer = smtpMailer(config.forms.smtpUrl, config.forms.mailFrom);
 const mail = startMailWorker({ db: database.db, mailer, logger, clock: systemClock });
@@ -51,6 +66,7 @@ const services: ServiceDeps = {
     dnsTarget: config.domains.dnsTarget,
     resolveTxt: dnsTxtResolver(),
   },
+  plans: config.plans,
   mail,
   bookings: config.bookings,
   screenshot: config.screenshot,
@@ -82,6 +98,7 @@ const app = createApp({
     clock: systemClock,
     logger,
     forms: { ipSalt: config.forms.ipSalt, rateLimits: config.forms.rateLimits },
+    plans: config.plans,
     mail,
     captcha,
     bookings: { ...services, ipSalt: config.forms.ipSalt, captcha },
@@ -121,6 +138,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
       devLogin: config.auth.devLogin,
       studio: config.studio.distDir,
       turnstile: config.forms.turnstileSecretKey !== null,
+      plans: config.plans && Object.keys(config.plans.plans),
     },
     "API listening",
   );

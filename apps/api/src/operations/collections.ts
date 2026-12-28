@@ -68,6 +68,7 @@ export const collectionOperations = [
     name: "createCollection",
     route: `POST ${collections}`,
     agents: "write",
+    module: null,
     status: 201,
     description: "Creates a collection with a field list for its items. Needs sites:write.",
     input: z.strictObject({
@@ -94,6 +95,7 @@ export const collectionOperations = [
     name: "updateCollection",
     route: `PATCH ${collections}/:collectionId`,
     agents: "write",
+    module: null,
     description:
       "Changes a collection's slug, name or whole field list. validateSite reports items that no longer match. Needs sites:write.",
     input: z.strictObject({
@@ -131,6 +133,7 @@ export const collectionOperations = [
     name: "createItem",
     route: `POST ${items}`,
     agents: "write",
+    module: null,
     status: 201,
     description:
       "Adds an item to a collection, at index (0 is first) or at the end. Needs sites:write.",
@@ -149,6 +152,7 @@ export const collectionOperations = [
     name: "reorderItems",
     route: `POST ${items}/reorder`,
     agents: "write",
+    module: null,
     description: "Sets the order of the items: every item id once. Needs sites:write.",
     input: z.strictObject({
       siteId,
@@ -164,6 +168,7 @@ export const collectionOperations = [
     name: "updateItem",
     route: `PATCH ${items}/:itemId`,
     agents: "write",
+    module: null,
     description: "Replaces all of an item's data. Needs sites:write.",
     input: z.strictObject({ siteId, collectionId, itemId, data }),
     run: async ({ deps, principal }, { siteId: site, collectionId: id, itemId: of, ...input }) => ({
@@ -175,6 +180,7 @@ export const collectionOperations = [
     name: "deleteItem",
     route: `DELETE ${items}/:itemId`,
     agents: "write",
+    module: null,
     description: "Removes an item from a collection of the draft. Needs sites:write.",
     input: z.strictObject({ siteId, collectionId, itemId }),
     run: ({ deps, principal }, input) =>

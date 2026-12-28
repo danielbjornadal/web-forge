@@ -1,5 +1,6 @@
+import { type PlanModule, planModules } from "@forge/schema";
 import { expect, it } from "vitest";
-import type { SiteAction } from "../../api/types";
+import type { ModuleAccess, SiteAction } from "../../api/types";
 import { allowedGroups, allowedScreens, startScreen } from "./site-screens";
 
 const owner: SiteAction[] = [
@@ -25,7 +26,19 @@ const website = [
   "publish",
 ];
 
-it.each([
+/** Every module on, but for those in `other`. */
+const modules = (other: Partial<Record<PlanModule, ModuleAccess>> = {}) => ({
+  ...(Object.fromEntries(planModules.map((m) => [m, "on"])) as Record<PlanModule, ModuleAccess>),
+  ...other,
+});
+
+it.each<{
+  who: string;
+  actions: SiteAction[];
+  plan?: Partial<Record<PlanModule, ModuleAccess>>;
+  groups: Record<string, string[]>;
+  start: string | null;
+}>([
   {
     who: "an owner",
     actions: owner,
@@ -48,13 +61,21 @@ it.each([
     groups: { daily: ["bookings", "customers", "feedback", "inbox"] },
     start: "bookings",
   },
-  { who: "a key that only reads", actions: ["read"] as SiteAction[], groups: {}, start: null },
-])("$who sees the groups $groups and starts on $start", ({ actions, groups, start }) => {
-  const shown = allowedGroups(actions);
+  {
+    who: "staff on a plan without booking that has customers left",
+    actions: staff,
+    plan: { booking: "off", feedback: "off", customers: "read_only" },
+    groups: { daily: ["customers", "inbox"] },
+    start: "customers",
+  },
+  { who: "a key that only reads", actions: ["read"], groups: {}, start: null },
+])("$who sees the groups $groups and starts on $start", ({ actions, plan, groups, start }) => {
+  const site = { actions, modules: modules(plan) };
+  const shown = allowedGroups(site);
   expect(Object.fromEntries(shown.map((g) => [g.id, g.screens.map((s) => s.path)]))).toEqual(
     groups,
   );
   expect(shown.map((g) => g.id)).toEqual(Object.keys(groups));
-  expect(allowedScreens(actions).map((s) => s.path)).toEqual(Object.values(groups).flat());
-  expect(startScreen(actions)).toBe(start);
+  expect(allowedScreens(site).map((s) => s.path)).toEqual(Object.values(groups).flat());
+  expect(startScreen(site)).toBe(start);
 });

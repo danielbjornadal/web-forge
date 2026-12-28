@@ -2,6 +2,7 @@ export * from "./data";
 export * from "./fields";
 export * from "./forms";
 export * from "./locales";
+export * from "./plans";
 export * from "./references";
 export * from "./reviews";
 export * from "./rich-text";

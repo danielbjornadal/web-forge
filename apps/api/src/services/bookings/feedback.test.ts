@@ -20,6 +20,7 @@ import {
   seedSite,
   seedWorkspace,
   testMail,
+  testPlans,
   testServices,
 } from "../../../test/support";
 import type { Principal } from "../../auth/principal";
@@ -45,7 +46,7 @@ const ids = { site: "", snapshot: "", other: "" };
 
 beforeAll(async () => {
   await truncateAll(db);
-  deps = testServices(db, { clock: { now: () => now } });
+  deps = testServices(db, { clock: { now: () => now }, plans: testPlans });
   const workspace = await seedWorkspace(db, "feedback");
   owner = keyPrincipal(workspace, allScopes);
   const { siteId, homeId } = await seedSite(db, workspace, "salong");
@@ -72,7 +73,7 @@ beforeEach(async () => {
   await db.insert(bookingSettings).values({ siteId: ids.site, feedbackSince: hoursAgo(1000) });
   await db
     .update(sites)
-    .set({ publishedSnapshotId: ids.snapshot, liveAt: hoursAgo(2000) })
+    .set({ publishedSnapshotId: ids.snapshot, liveAt: hoursAgo(2000), plan: null })
     .where(eq(sites.id, ids.site));
   mail.sent.length = 0;
 });
@@ -114,6 +115,8 @@ async function seedBooking(values: Partial<Booking> = {}, optOut = false): Promi
 const settings = (values: Partial<typeof bookingSettings.$inferInsert>) =>
   db.update(bookingSettings).set(values).where(eq(bookingSettings.siteId, ids.site));
 
+const setPlan = (plan: string) => db.update(sites).set({ plan }).where(eq(sites.id, ids.site));
+
 const reasonOf = (promise: Promise<unknown>) =>
   promise.then(
     () => "done",
@@ -152,6 +155,11 @@ it.each<{
     name: "a booking on a site without a page the link leads to",
     arrange: () =>
       db.update(sites).set({ publishedSnapshotId: null }).where(eq(sites.id, ids.site)),
+    queued: 0,
+  },
+  {
+    name: "a booking on a site whose plan has no feedback",
+    arrange: () => setPlan("small"),
     queued: 0,
   },
 ])("asks for feedback on $name: $queued", async ({ booking, optOut, arrange, queued }) => {
@@ -400,4 +408,10 @@ it("shows visitors the newest published comments of the site, without who wrote 
     },
     maxAgeSeconds: 60,
   });
+});
+
+it("shows no comments on a site whose plan has no feedback", async () => {
+  await seedFeedback();
+  await setPlan("small");
+  expect(await liveContent(deps, ids.site, ids.snapshot)).not.toHaveProperty("reviews");
 });

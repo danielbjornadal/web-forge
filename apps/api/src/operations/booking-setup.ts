@@ -99,6 +99,7 @@ export const bookingSetupOperations = [
     name: "updateBookingSettings",
     route: "PATCH /sites/:siteId/booking-setup",
     agents: "confirm",
+    module: "booking",
     description:
       "Changes the booking rules sent. Visitors can book once the site is live and enabled is true. With feedbackEnabled, customers are e-mailed after the bookings that end from then on and asked for a rating and a comment; without hasBookingPage in getBookingSetup none is sent. Needs sites:write.",
     input: z.strictObject({
@@ -121,6 +122,7 @@ export const bookingSetupOperations = [
     name: "createBookingService",
     route: `POST ${services}`,
     agents: "write",
+    module: "booking",
     status: 201,
     description: "Adds something customers can book. Needs sites:write.",
     input: z.strictObject({ siteId, ...serviceFields.shape }),
@@ -133,6 +135,7 @@ export const bookingSetupOperations = [
     name: "updateBookingService",
     route: `PATCH ${services}/:serviceId`,
     agents: "write",
+    module: "booking",
     description: "Changes the fields sent of a booking service. Needs sites:write.",
     input: z.strictObject({ siteId, serviceId, ...serviceFields.partial().shape }),
     run: async ({ deps, principal }, { siteId: site, serviceId: id, ...input }) => ({
@@ -153,6 +156,7 @@ export const bookingSetupOperations = [
     name: "createBookingEmployee",
     route: `POST ${employees}`,
     agents: "write",
+    module: "booking",
     status: 201,
     description: "Adds a person customers can book. Needs sites:write.",
     input: z.strictObject({ siteId, ...employeeFields.shape }),
@@ -165,6 +169,7 @@ export const bookingSetupOperations = [
     name: "updateBookingEmployee",
     route: `PATCH ${employees}/:employeeId`,
     agents: "write",
+    module: "booking",
     description: "Changes the fields sent of a booking employee. Needs sites:write.",
     input: z.strictObject({ siteId, employeeId, ...employeeFields.partial().shape }),
     run: async ({ deps, principal }, { siteId: site, employeeId: id, ...input }) => ({

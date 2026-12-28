@@ -14,6 +14,7 @@ import { Switch } from "../../ui/switch";
 import { useToast } from "../../ui/toast";
 import { useLiveSiteUrl, useSetSite, useSite } from "./data";
 import { addDomainError, failureKey, useDomains } from "./domains-data";
+import { planRefusal } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 const statusTone: Record<DomainStatus, "ok" | "warn" | "danger"> = {
@@ -184,8 +185,11 @@ export function LiveCard({ site }: { site: SiteView }) {
       toast.show({ tone: "success", message: next ? t.domains.wentLive : t.domains.wentPrivate });
       void queryClient.invalidateQueries({ queryKey: ["domains", site.id] });
       void queryClient.invalidateQueries({ queryKey: ["sites"] });
-    } catch {
-      toast.show({ tone: "error", message: t.common.somethingWrong });
+    } catch (error) {
+      toast.show({
+        tone: "error",
+        message: planRefusal(error, t) ?? t.common.somethingWrong,
+      });
     } finally {
       setBusy(false);
       setAsking(false);

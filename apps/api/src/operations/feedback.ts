@@ -52,6 +52,7 @@ export const feedbackOperations = [
     name: "updateFeedback",
     route: `PATCH ${path}/:feedbackId`,
     agents: "confirm",
+    module: "feedback",
     description:
       "Shows a customer's comment in the site's reviews sections (published), or keeps it off them (hidden). It takes effect within a few minutes, without publishing the site. private feedback stays private. Needs bookings.",
     input: z.strictObject({

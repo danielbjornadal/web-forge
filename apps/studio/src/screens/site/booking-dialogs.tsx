@@ -26,6 +26,7 @@ import {
   useBookingActions,
   useSlots,
 } from "./bookings-data";
+import { planRefusal } from "./plan-data";
 import { Rating } from "./rating";
 
 export const statusTone: Record<BookingStatus, BadgeTone> = {
@@ -39,6 +40,8 @@ export const statusTone: Record<BookingStatus, BadgeTone> = {
 
 /** What a refused booking change means for the person, from the API's error. */
 export function bookingFailure(error: unknown, t: Messages): string {
+  const refusal = planRefusal(error, t);
+  if (refusal) return refusal;
   if (isApiError(error, "slot_taken")) return t.bookings.slotTaken;
   const reason = isApiError(error)
     ? (error.details as { reason?: unknown } | undefined)?.reason

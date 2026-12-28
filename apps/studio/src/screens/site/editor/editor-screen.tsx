@@ -12,7 +12,13 @@ import {
 } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../../../api/endpoints";
-import type { CollectionView, DraftResult, PageSummary, SiteView } from "../../../api/types";
+import type {
+  CollectionView,
+  DraftResult,
+  PageSummary,
+  SiteDetails,
+  SiteView,
+} from "../../../api/types";
 import { type ChromeKey, chromeKeys, chromeStore } from "../../../editor/chrome-store";
 import { starterValues } from "../../../editor/defaults";
 import {
@@ -193,7 +199,7 @@ function PageEditor({
   draft,
   collections,
 }: {
-  site: SiteView;
+  site: SiteDetails;
   pages: PageSummary[];
   page: PageSummary;
   draft: DraftResult | undefined;
@@ -351,7 +357,11 @@ function PageEditor({
     if (!session) return;
     const info = sectionTypeInfo(type, draft?.document);
     if (!info) return;
-    const props = starterValues(info.fields, { label: schemaText, homePageId: home?.id });
+    const props = {
+      ...starterValues(info.fields, { label: schemaText, homePageId: home?.id }),
+      // Its contact details need no plan, only its form does.
+      ...(type === "contact" && site.modules.contactForm !== "on" && { showForm: false }),
+    };
     const selectedIndex =
       selection?.kind === "section" ? state.sections.findIndex((s) => s.id === selection.id) : -1;
     const index = selectedIndex >= 0 ? selectedIndex + 1 : state.sections.length;
@@ -587,6 +597,7 @@ function PageEditor({
         open={galleryOpen}
         onClose={() => setGalleryOpen(false)}
         document={draft?.document}
+        modules={site.modules}
         onChoose={(info) => addSection(info.type)}
       />
       <Dialog

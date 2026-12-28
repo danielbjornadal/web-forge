@@ -66,6 +66,7 @@ export const translationOperations = [
     name: "updateTranslations",
     route: `PATCH ${translations}`,
     agents: "write",
+    module: null,
     description:
       "Sets translations by key from getTranslations, and page addresses in a further language without its prefix. Send many at once; what is not sent stays, and null removes one, which shows the original. A richText source takes a rich text document. They show on the site after the next publish, for languages with live true. Needs sites:write.",
     input: z.strictObject({

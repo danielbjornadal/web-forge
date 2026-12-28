@@ -1,5 +1,5 @@
 import { and, desc, eq, max, type Snapshot, sites, snapshots } from "@forge/db";
-import type { SiteDocument } from "@forge/schema";
+import { planIssues, type SiteDocument } from "@forge/schema";
 import { authorizeSite } from "../auth/authorize";
 import { actorLabel, type Principal } from "../auth/principal";
 import { AppError } from "../errors";
@@ -7,6 +7,7 @@ import { recordAudit } from "./audit";
 import { isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
 import { readDraft } from "./draft";
+import { entitlementsOf } from "./entitlements";
 import { refreshSiteThumbnail, type ThumbnailDeps } from "./thumbnails";
 
 /**
@@ -48,7 +49,8 @@ function snapshotSummary(
  * is captured afterwards, without waiting for it.
  */
 export async function publishSite(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "limits"> & ThumbnailDeps,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "limits" | "plans"> &
+    ThumbnailDeps,
   principal: Principal,
   siteId: string,
 ): Promise<SnapshotSummary> {
@@ -163,9 +165,12 @@ export async function getSnapshot(
   return { snapshot: snapshotSummary(row, site.publishedSnapshotId), document: row.document };
 }
 
-/** Serves an earlier snapshot of the same site again. The draft stays as it is. */
+/**
+ * Serves an earlier snapshot of the same site again. The draft stays as it is. A snapshot that
+ * holds what the site's plan does not is refused with `invalid_document`, as a publish of it is.
+ */
 export async function rollbackSite(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "plans">,
   principal: Principal,
   siteId: string,
   snapshotId: string,
@@ -181,10 +186,17 @@ export async function rollbackSite(
         number: snapshots.number,
         createdBy: snapshots.createdBy,
         createdAt: snapshots.createdAt,
+        document: snapshots.document,
       })
       .from(snapshots)
       .where(and(eq(snapshots.siteId, siteId), eq(snapshots.id, snapshotId)));
     if (!row) throw new AppError("not_found", "Snapshot not found");
+    const allowed = entitlementsOf(deps.plans, site);
+    const issues = allowed ? planIssues(row.document, allowed) : [];
+    if (issues.length > 0)
+      throw new AppError("invalid_document", "The version holds what the site's plan does not", {
+        issues,
+      });
     await tx.update(sites).set({ publishedSnapshotId: row.id }).where(eq(sites.id, siteId));
     await recordAudit(tx, {
       actor: principal,

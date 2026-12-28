@@ -6,7 +6,7 @@ import { RequireAuth } from "./auth/session";
 import { I18nProvider, useI18n } from "./i18n";
 import { AttentionScreen } from "./screens/attention";
 import { ClaimScreen, InviteScreen, NotFoundScreen, SignInScreen } from "./screens/public";
-import { RequireAction, SiteLayout, SiteStart } from "./screens/site/site-layout";
+import { RequireScreen, SiteLayout, SiteStart } from "./screens/site/site-layout";
 import { siteScreens } from "./screens/site/site-screens";
 import { SitesScreen } from "./screens/sites";
 import { Spinner } from "./ui/misc";
@@ -41,11 +41,11 @@ const DataSourcesScreen = screen(
   "DataSourcesScreen",
 );
 
-/** The screen of `path` of `siteScreens`, for someone whose roles allow its action. */
+/** The screen of `path` of `siteScreens`, for someone whose roles and the site's plan allow it. */
 function guarded(path: string, element: ReactNode) {
-  const action = siteScreens.find((s) => s.path === path)?.action;
-  if (!action) throw new Error(`No site screen ${path}`);
-  return <RequireAction action={action}>{element}</RequireAction>;
+  const entry = siteScreens.find((s) => s.path === path);
+  if (!entry) throw new Error(`No site screen ${path}`);
+  return <RequireScreen screen={entry}>{element}</RequireScreen>;
 }
 
 function newQueryClient() {

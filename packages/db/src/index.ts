@@ -15,6 +15,7 @@ export {
   max,
   min,
   ne,
+  notInArray,
   or,
   type SQL,
   sql,

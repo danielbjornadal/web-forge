@@ -1,4 +1,4 @@
-import type { FieldsDescriptor, MediaKind, SiteSettings } from "@forge/schema";
+import type { FieldsDescriptor, MediaKind, PlanExtras, SiteSettings } from "@forge/schema";
 import { request, upload, withQuery } from "./client";
 import type {
   AttentionItem,
@@ -43,6 +43,7 @@ import type {
   PreviewLink,
   SiteDetails,
   SiteListItem,
+  SitePlan,
   SiteRole,
   SiteView,
   SnapshotSummary,
@@ -90,6 +91,10 @@ export const api = {
       method: live ? "POST" : "DELETE",
       ...(live && { body: {} }),
     }).then((r) => r.site),
+  getSitePlan: (siteId: string) => request<SitePlan>(`${site(siteId)}/plan`),
+  /** Gives the site a plan and what it gets besides it; platform admins only. */
+  setSitePlan: (siteId: string, plan: string, extras: PlanExtras) =>
+    request<SitePlan>(`${site(siteId)}/plan`, { method: "PUT", body: { plan, extras } }),
   deleteSite: (siteId: string) =>
     request<void>(site(siteId), { method: "DELETE", timeoutMs: 120_000 }),
   /** The screenshot of the home page; `thumbnailAt` in the address keeps a cached copy current. */

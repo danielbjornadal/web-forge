@@ -19,13 +19,14 @@ import {
 } from "@forge/db";
 import { openingHoursSchema } from "@forge/schema";
 import { z } from "zod";
-import { authorizeSite } from "../../auth/authorize";
+import { authorizeSite, type SiteRow } from "../../auth/authorize";
 import type { Principal } from "../../auth/principal";
 import { AppError } from "../../errors";
 import { recordAudit } from "../audit";
 import { hasChange, noChange } from "../changes";
 import { type DbOrTx, isUuid } from "../db";
 import type { ServiceDeps } from "../deps";
+import { countActiveEmployees, requireModule, requireRoom } from "../entitlements";
 import {
   type BookingSettingsView,
   busyStatuses,
@@ -187,7 +188,7 @@ export type UpdateBookingSettingsInput = z.input<typeof updateBookingSettingsInp
  * about the bookings that end from then on.
  */
 export async function updateBookingSettings(
-  deps: Pick<ServiceDeps, "db" | "clock">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "plans">,
   principal: Principal,
   siteId: string,
   input: UpdateBookingSettingsInput,
@@ -195,6 +196,7 @@ export async function updateBookingSettings(
   const { feedbackEnabled, ...data } = updateBookingSettingsInputSchema.parse(input);
   const now = deps.clock.now();
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
+  if (feedbackEnabled) requireModule(deps.plans, site, "feedback");
   return deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
     await tx
@@ -435,8 +437,12 @@ async function servicesOf(tx: DbOrTx, employeeId: string): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/** Refuses more employees who take bookings than the site's plan allows; run under the booking lock. */
+const requireRoomForEmployees = (deps: Pick<ServiceDeps, "plans">, tx: DbOrTx, site: SiteRow) =>
+  requireRoom(deps.plans, site, "employees", () => countActiveEmployees(tx, site.id));
+
 export async function createEmployee(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "plans">,
   principal: Principal,
   siteId: string,
   input: EmployeeInput,
@@ -444,6 +450,7 @@ export async function createEmployee(
   const { serviceIds = [], email, ...data } = employeeInputSchema.parse(input);
   const site = await authorizeSite(deps.db, principal, siteId, "bookings_setup");
   return deps.db.transaction(async (tx) => {
+    await lockSiteBookings(tx, site.id);
     await refuseBeyond(tx, bookingEmployees, site.id, MAX_EMPLOYEES, "employees");
     const position = data.position ?? (await nextPosition(tx, bookingEmployees, site.id));
     const [row] = await tx
@@ -451,6 +458,7 @@ export async function createEmployee(
       .values({ ...data, email: email?.toLowerCase() ?? null, siteId: site.id, position })
       .returning();
     if (!row) throw new Error("Insert returned no row");
+    if (row.active) await requireRoomForEmployees(deps, tx, site);
     const ids = await setEmployeeServices(tx, site.id, row.id, serviceIds);
     await recordAudit(tx, {
       actor: principal,
@@ -464,7 +472,7 @@ export async function createEmployee(
 }
 
 export async function updateEmployee(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "plans">,
   principal: Principal,
   siteId: string,
   employeeId: string,
@@ -478,6 +486,10 @@ export async function updateEmployee(
   if (!isUuid(employeeId)) throw employeeNotFound();
   return deps.db.transaction(async (tx) => {
     await lockSiteBookings(tx, site.id);
+    const [before] = await tx
+      .select({ active: bookingEmployees.active })
+      .from(bookingEmployees)
+      .where(and(eq(bookingEmployees.id, employeeId), eq(bookingEmployees.siteId, site.id)));
     const [row] = await tx
       .update(bookingEmployees)
       .set({
@@ -489,6 +501,7 @@ export async function updateEmployee(
       .where(and(eq(bookingEmployees.id, employeeId), eq(bookingEmployees.siteId, site.id)))
       .returning();
     if (!row) throw employeeNotFound();
+    if (row.active && !before?.active) await requireRoomForEmployees(deps, tx, site);
     const ids =
       serviceIds === undefined
         ? await servicesOf(tx, row.id)

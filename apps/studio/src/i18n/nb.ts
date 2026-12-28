@@ -245,6 +245,8 @@ export const nb: Messages = {
     missingPage: "Denne siden finnes ikke lenger.",
     missingCollection: "Denne samlingen finnes ikke lenger.",
     missingDataSource: "Denne datakilden finnes ikke lenger.",
+    notInPlan: "Dette er ikke med i nivået til nettstedet.",
+    overPlan: "Nettstedet har flere av disse enn nivået har plass til.",
   },
   link: {
     kind: "Lenke til",
@@ -351,6 +353,7 @@ export const nb: Messages = {
     restoreText: (when: string) =>
       `Nettstedet viser da versjonen som ble publisert ${when}. Det du redigerer nå, blir liggende i redigeringen.`,
     rolledBack: (n: number) => `Versjon ${n} er på nett.`,
+    beyondPlan: "Denne versjonen har mer enn det som er med i nivået til nettstedet.",
     by: (who: string) =>
       who.startsWith("user:")
         ? "av en person"
@@ -382,6 +385,55 @@ export const nb: Messages = {
     deleteText:
       "Siden og seksjonene på den fjernes fra utkastet. Det publiserte nettstedet endres når du publiserer.",
     deleted: (page: string) => `${page} er slettet`,
+  },
+  plan: {
+    title: "Nivå",
+    titled: (name: string) => `Nivå: ${name}`,
+    none: "Nettstedet har ikke noe nivå ennå, og trenger et før det går live.",
+    seePlans: "Se nivåene",
+    usage: (used: number, max: number) => `${used} av ${max}`,
+    modules: {
+      contactForm: "Kontaktskjema",
+      customers: "Kunderegister",
+      booking: "Bestilling på nettsiden",
+      feedback: "Tilbakemeldinger fra kunder",
+      dataSources: "Datakilder",
+      customSections: "Egne seksjoner",
+    },
+    limits: {
+      pages: "Sider",
+      languages: "Språk",
+      members: "Personer",
+      employees: "Ansatte med bestilling",
+    },
+    full: {
+      pages: (n: number) => `Nivået har plass til ${antall(n, "side", "sider")}.`,
+      languages: (n: number) => `Nivået har plass til ${n} språk.`,
+      members: (n: number) =>
+        `Nivået har plass til ${antall(n, "person", "personer")}, medregnet åpne invitasjoner.`,
+      employees: (n: number) =>
+        `Nivået har plass til ${antall(n, "aktiv ansatt", "aktive ansatte")}.`,
+    },
+    notIncluded: "Dette er ikke med i nivået til nettstedet.",
+    readOnly:
+      "Dette er ikke med i nivået til nettstedet. Du kan fortsatt se og slette det som ligger her.",
+    required: "Velg et nivå for nettstedet først, under Innstillinger.",
+    choose: "Nivå",
+    extraModules: "I tillegg til nivået",
+    extraLimits: "Andre grenser enn nivåets",
+    unlimited: "Ingen grense",
+    exceeded: "Nettstedet bruker mer enn det som er med i nivået. Ta bort dette først:",
+    excess: {
+      draft: (module: string, pages: string) =>
+        pages ? `${module} i utkastet, på ${pages}` : `${module} i utkastet`,
+      published: (module: string, pages: string) =>
+        pages
+          ? `${module} på det publiserte nettstedet, på ${pages}`
+          : `${module} på det publiserte nettstedet`,
+      settings: (module: string) => `${module}, slått på under Oppsett av bestilling`,
+      limit: (limit: string, used: number, max: number) =>
+        `${limit}: ${used}, og nivået har plass til ${max}`,
+    },
   },
   settings: {
     title: "Innstillinger",

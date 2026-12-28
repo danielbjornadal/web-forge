@@ -14,6 +14,7 @@ import { Badge, Card, Icon, PageHeader, Spinner } from "../../ui/misc";
 import { moveItem, SortableList } from "../../ui/sortable";
 import { useToast } from "../../ui/toast";
 import { usePages } from "./data";
+import { planRefusal } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 type PageForm = { title: string; path: string; description: string; noindex: boolean };
@@ -114,6 +115,8 @@ function PageFields({
 }
 
 function pageErrorText(error: unknown, t: ReturnType<typeof useI18n>["t"]): string {
+  const refusal = planRefusal(error, t);
+  if (refusal) return refusal;
   if (isApiError(error, "conflict")) return t.pages.pathTaken;
   if (isApiError(error, "revision_conflict")) return t.pages.changedMeanwhile;
   return t.common.somethingWrong;

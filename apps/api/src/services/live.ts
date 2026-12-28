@@ -6,6 +6,7 @@ import { osloDate, renderCustomSections } from "./custom-render";
 import { readDataValues } from "./data/values";
 import { isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
+import { allows } from "./entitlements";
 
 /**
  * What changes on a published page without a publish: the values of its data sources, the HTML
@@ -34,7 +35,7 @@ const LIVE_RENDER_BUDGET_MS = 8000;
  * site's published one answers `not_found`.
  */
 export async function liveContent(
-  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "logger">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "customSections" | "data" | "logger" | "plans">,
   siteId: string,
   snapshotId: string,
 ): Promise<LiveContent> {
@@ -45,6 +46,8 @@ export async function liveContent(
       document: snapshots.document,
       bundles: snapshots.bundles,
       workspaceId: sites.workspaceId,
+      plan: sites.plan,
+      planExtras: sites.planExtras,
     })
     .from(snapshots)
     .innerJoin(sites, eq(sites.publishedSnapshotId, snapshots.id))
@@ -53,7 +56,7 @@ export async function liveContent(
   const owner = row.workspaceId;
   const { document } = row;
   const sources = document.dataSources ?? [];
-  const shown = reviewsShown(document);
+  const shown = allows(deps.plans, row, "feedback") ? reviewsShown(document) : 0;
   const reviews = shown > 0 && {
     reviews: await publishedReviews(deps.db, siteId, shown),
     maxAgeSeconds: REVIEWS_MAX_AGE_SECONDS,

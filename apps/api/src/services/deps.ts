@@ -3,6 +3,7 @@ import type { Logger } from "../logger";
 import type { ScreenshotSettings } from "../mcp/screenshot";
 import type { CustomSectionRuntime } from "./custom-render";
 import type { DataFetcher } from "./data/fetcher";
+import type { Plans } from "./entitlements";
 import type { MailWorker } from "./mail/queue";
 import type { UrlFetchTransport } from "./media/fetch-url";
 import type { MediaStorage } from "./media/storage";
@@ -84,6 +85,8 @@ export type ServiceDeps = {
   /** Reads the sites' data sources and keeps their values. */
   data: DataFetcher;
   domains: DomainSettings;
+  /** The plans sites can have; null restricts no site. */
+  plans: Plans | null;
   /** Woken after e-mail to the business, its employees or its customers has been queued. */
   mail: MailWorker;
   bookings: BookingSettings;

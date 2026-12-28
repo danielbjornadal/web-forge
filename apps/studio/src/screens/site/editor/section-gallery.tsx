@@ -1,11 +1,18 @@
-import { type SiteDocument, sectionTypeNames } from "@forge/schema";
+import { type SiteDocument, sectionTypeModule, sectionTypeNames } from "@forge/schema";
+import type { SiteDetails } from "../../../api/types";
 import { useI18n } from "../../../i18n";
 import { Dialog } from "../../../ui/dialog";
 import { Badge } from "../../../ui/misc";
 import { type SectionTypeInfo, sectionTypeInfo } from "../data";
 
-/** Section types a page can hold: the built-in ones except header and footer, then the site's custom ones. */
-export function pageSectionTypes(document: SiteDocument | undefined): SectionTypeInfo[] {
+/**
+ * Section types a page can hold: the built-in ones except header and footer, then the site's
+ * custom ones, without those the site's plan leaves out.
+ */
+export function pageSectionTypes(
+  document: SiteDocument | undefined,
+  modules: SiteDetails["modules"],
+): SectionTypeInfo[] {
   const types = sectionTypeNames
     .filter((type) => type !== "header" && type !== "footer")
     .map((type) => sectionTypeInfo(type, document))
@@ -14,7 +21,10 @@ export function pageSectionTypes(document: SiteDocument | undefined): SectionTyp
     const info = sectionTypeInfo(`custom:${custom.slug}`, document);
     if (info) types.push(info);
   }
-  return types;
+  return types.filter(({ type }) => {
+    const module = sectionTypeModule(type);
+    return module === null || modules[module] === "on";
+  });
 }
 
 export function SectionGallery({
@@ -22,11 +32,13 @@ export function SectionGallery({
   onClose,
   onChoose,
   document,
+  modules,
 }: {
   open: boolean;
   onClose: () => void;
   onChoose: (info: SectionTypeInfo) => void;
   document: SiteDocument | undefined;
+  modules: SiteDetails["modules"];
 }) {
   const { t, schemaText } = useI18n();
   return (
@@ -38,7 +50,7 @@ export function SectionGallery({
       closeLabel={t.common.close}
     >
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {pageSectionTypes(document).map((info) => (
+        {pageSectionTypes(document, modules).map((info) => (
           <li key={info.type}>
             <button
               type="button"

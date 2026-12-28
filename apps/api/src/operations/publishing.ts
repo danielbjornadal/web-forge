@@ -62,6 +62,7 @@ export const publishingOperations = [
     name: "createPreviewLink",
     route: "POST /sites/:siteId/preview-links",
     agents: "write",
+    module: null,
     status: 201,
     description:
       "A link that shows the current draft until it expires, 60 to 21600 seconds. Anyone with it sees the draft, so share it only with who should. Needs sites:write.",
@@ -75,6 +76,7 @@ export const publishingOperations = [
     name: "publishSite",
     route: "POST /sites/:siteId/publish",
     agents: "confirm",
+    module: null,
     status: 201,
     description:
       "Makes the current draft what visitors see, as the next snapshot. A draft with issues is refused with invalid_document: run validateSite first. Needs publish.",
@@ -139,6 +141,7 @@ export const publishingOperations = [
     name: "rollbackSite",
     route: "POST /sites/:siteId/rollback",
     agents: "confirm",
+    module: null,
     description:
       "Undoes a publish by serving an earlier snapshot again. The draft stays as it is, and the next publish replaces the rollback. Needs publish.",
     input: z.strictObject({ siteId, snapshotId }),

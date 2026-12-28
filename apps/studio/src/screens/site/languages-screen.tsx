@@ -47,6 +47,7 @@ import {
   textGroups,
   useTranslations,
 } from "./languages-data";
+import { planRefusal } from "./plan-data";
 
 const editId = (locale: SiteLocale, id: string) => `${locale}:${id}`;
 
@@ -66,7 +67,7 @@ function useLanguageSettings(site: SiteView) {
       if (error instanceof SettingsConflict) {
         setSite(error.site);
         toast.show({ message: t.settings.conflict, duration: 9000 });
-      } else toast.show({ tone: "error", message: t.editor.saveFailed });
+      } else toast.show({ tone: "error", message: planRefusal(error, t) ?? t.editor.saveFailed });
       return false;
     }
   };

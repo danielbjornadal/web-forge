@@ -1,9 +1,11 @@
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import { env, loadConfig, refuseExampleSecret, setTogether } from "@forge/config";
+import { moduleNeeds, planLimitsSchema, planModules, slugSchema } from "@forge/schema";
 import { z } from "zod";
 import { googleEndpoints } from "./auth/oidc";
 import type { AuthSettings, ProviderSettings } from "./auth/settings";
+import type { Plans } from "./services/entitlements";
 
 const MB = 1024 * 1024;
 
@@ -112,6 +114,56 @@ const slugList = z
     return list;
   });
 
+const planSchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(60),
+    modules: z.union([z.literal("all"), z.array(z.enum(planModules))]),
+    limits: planLimitsSchema.default({}),
+  })
+  .superRefine(({ modules }, ctx) => {
+    if (modules === "all") return;
+    for (const module of modules) {
+      const need = moduleNeeds[module];
+      if (need && !modules.includes(need))
+        ctx.addIssue({ code: "custom", path: ["modules"], message: `${module} needs ${need}` });
+    }
+  });
+
+const plansSchema = z.strictObject({
+  upgradeUrl: httpUrl().nullable().default(null),
+  plans: z
+    .record(slugSchema, planSchema)
+    .refine((plans) => Object.keys(plans).length > 0, "Expected at least one plan"),
+});
+
+/** The plans as JSON; null when unset. */
+const plansVariable = z
+  .string()
+  .optional()
+  .transform((value, ctx): Plans | null => {
+    if (value === undefined) return null;
+    let json: unknown;
+    try {
+      json = JSON.parse(value);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Not JSON" });
+      return z.NEVER;
+    }
+    const parsed = plansSchema.safeParse(json);
+    if (parsed.success) return parsed.data;
+    for (const { path, message } of parsed.error.issues)
+      ctx.addIssue({
+        code: "custom",
+        message: [path.join("."), message].filter(Boolean).join(": "),
+      });
+    return z.NEVER;
+  });
+
+/** The plans alone, for the `forge` CLI; null when unset. */
+export function loadPlans(source?: Record<string, string | undefined>): Plans | null {
+  return loadConfig(z.object({ PLANS: plansVariable }), source).PLANS;
+}
+
 /** The label right below `sitesHost` of each hostname under it: `forge` of `forge.bjornadal.no`. */
 function labelsUnder(sitesHost: string, hostnames: readonly (string | undefined)[]): string[] {
   const suffix = `.${sitesHost}`;
@@ -191,6 +243,7 @@ const schema = z
     TURNSTILE_SECRET_KEY: z.string().min(1).max(200).optional(),
     DOMAINS_RESERVED: domainList,
     DOMAINS_DNS_TARGET: domainsDnsTarget,
+    PLANS: plansVariable,
     NODE_ENV: env.nodeEnv(),
   })
   .superRefine((c, ctx) => {
@@ -333,6 +386,7 @@ export function loadApiConfig(source?: Record<string, string | undefined>) {
       ],
       dnsTarget: c.DOMAINS_DNS_TARGET ?? null,
     },
+    plans: c.PLANS,
     mcp: {
       publicUrl: mcpPublicUrl,
       allowedHosts: [...new Set([...c.MCP_ALLOWED_HOSTS, new URL(mcpPublicUrl).hostname])],

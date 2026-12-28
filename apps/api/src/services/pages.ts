@@ -16,6 +16,7 @@ import { newSectionSchema, sectionIssues, throwIfIssues } from "./content-rules"
 import { isUuid, pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 import { touchDraft } from "./draft";
+import { countPages, requireRoom } from "./entitlements";
 import { newSectionId } from "./ids";
 
 export type PageView = {
@@ -144,7 +145,7 @@ export const createPageInputSchema = z.strictObject({
 export type CreatePageInput = z.input<typeof createPageInputSchema>;
 
 export async function createPage(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "plans">,
   principal: Principal,
   siteId: string,
   input: CreatePageInput,
@@ -176,6 +177,7 @@ export async function createPage(
         .values({ siteId, path: data.path, title: data.title, doc, position })
         .returning();
       if (!row) throw new Error("Insert returned no row");
+      await requireRoom(deps.plans, site, "pages", () => countPages(tx, siteId));
       await recordAudit(tx, {
         actor: principal,
         workspaceId: site.workspaceId,

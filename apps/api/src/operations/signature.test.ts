@@ -8,6 +8,7 @@ it("writes a function as a signature an agent can call it by", () => {
     name: "saveThing",
     route: "PUT /things/:slug",
     agents: "write",
+    module: null,
     description: "Saves a thing.",
     input: z.strictObject({
       slug: z.string().describe("from listThings"),

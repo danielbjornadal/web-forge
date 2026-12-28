@@ -33,6 +33,7 @@ import { Card, Icon, PageHeader, Spinner } from "../../ui/misc";
 import { useToast } from "../../ui/toast";
 import { useCollections, usePages, useSetSite, useSite } from "./data";
 import { OpeningHoursEditor } from "./opening-hours-editor";
+import { PlanCard } from "./plan-card";
 import { SiteScreen } from "./site-layout";
 
 /** Saves settings keys and tells the owner how it went; a conflict reloads the site. */
@@ -660,6 +661,7 @@ export function SettingsScreen() {
     <SiteScreen>
       <PageHeader title={t.settings.title} description={t.settings.intro} />
       <div className="space-y-6">
+        <PlanCard key={`plan-${key}`} siteId={key} />
         <GeneralCard key={`general-${key}`} site={site.data} />
         <BusinessCard key={`business-${key}`} site={site.data} />
         <HoursCard key={`hours-${key}`} site={site.data} />

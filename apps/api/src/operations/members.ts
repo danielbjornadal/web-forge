@@ -65,6 +65,7 @@ export const memberOperations = [
     name: "inviteMember",
     route: `POST ${site}/invites`,
     agents: "confirm",
+    module: null,
     status: 201,
     description:
       "A single-use link, valid for 14 days, that makes the person signed in with the address a member. Web Forge does not send it, and shows it only now: give it to the person. Older invitations to the address stop working. Needs workspace:admin and members.",
@@ -77,6 +78,7 @@ export const memberOperations = [
     name: "updateMemberRoles",
     route: `PATCH ${site}/members/:userId`,
     agents: "confirm",
+    module: null,
     description:
       "Replaces a member's roles. A site keeps at least one owner. Who stops being an owner loses the unused claim links and invitations they made. Needs workspace:admin and members.",
     input: z.strictObject({ siteId, userId, roles }),
@@ -117,6 +119,7 @@ export const memberOperations = [
     name: "createClaimLink",
     route: `POST ${site}/claim-links`,
     agents: "confirm",
+    module: null,
     status: 201,
     description:
       "A single-use link for the business owner to take over a site nobody has claimed: they sign in to the Studio and own it, and it goes live. It is shown only now, and older unused links stop working. With email, only that account can use it. Needs workspace:admin.",
@@ -130,6 +133,7 @@ export const memberOperations = [
     name: "revokeClaimLinks",
     route: `DELETE ${site}/claim-links`,
     agents: "confirm",
+    module: null,
     description:
       "Stops every unused claim link of the site, such as one sent to the wrong person. Needs workspace:admin.",
     input: z.strictObject({ siteId }),

@@ -33,13 +33,15 @@ export type IssueCode =
   /** A further language is listed twice, or is the main language. */
   | "duplicate_language"
   /** A page's path starts with the prefix of one of the site's further languages, such as `/en`. */
-  | "language_prefix_taken";
+  | "language_prefix_taken"
+  /** The site's plan leaves this out, or allows fewer of it; `reason` is the module or the limit. */
+  | "not_in_plan";
 
 export type Issue = {
   path: IssuePath;
   code: IssueCode;
   message: string;
-  /** A machine-readable cause, such as the sandbox's render error code (`runtime_error`). */
+  /** A machine-readable cause, such as the sandbox's render error code (`runtime_error`) or a plan's module. */
   reason?: string;
   /** The further language the issue is in: its path points into the document translated to it. */
   locale?: SiteLocale;

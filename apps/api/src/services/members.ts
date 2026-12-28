@@ -19,6 +19,7 @@ import { AppError } from "../errors";
 import { recordAudit } from "./audit";
 import { type DbOrTx, isUuid, pgErrorCode, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
+import { countMembers, requireRoom } from "./entitlements";
 import { hashLinkToken, newLinkToken } from "./ids";
 
 /**
@@ -183,10 +184,11 @@ export type CreateInviteInput = z.input<typeof createInviteInputSchema>;
 
 /**
  * A single-use invitation to the Studio for the person signed in with `email`, valid for
- * 14 days. Open invitations to the same address stop working.
+ * 14 days. Open invitations to the same address stop working. An open invitation takes one of
+ * the members the site's plan allows.
  */
 export async function createInvite(
-  deps: Pick<ServiceDeps, "db" | "clock" | "studio">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "studio" | "plans">,
   principal: Principal,
   siteId: string,
   input: CreateInviteInput,
@@ -235,6 +237,15 @@ export async function createInvite(
         })
         .returning();
       if (!row) throw new Error("Insert returned no row");
+      await requireRoom(deps.plans, site, "members", async () => {
+        // One invitation at a time, so two cannot take the last place.
+        await tx
+          .select({ id: sites.id })
+          .from(sites)
+          .where(eq(sites.id, site.id))
+          .for("no key update");
+        return countMembers(tx, site.id, now);
+      });
       await recordAudit(tx, {
         actor: principal,
         workspaceId: site.workspaceId,

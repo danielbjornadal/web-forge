@@ -10,6 +10,7 @@ import {
   eq,
   isNotNull,
   lt,
+  notInArray,
   type SQL,
   sites,
   snapshots,
@@ -20,6 +21,7 @@ import type { Actor } from "../../auth/principal";
 import { recordAudit } from "../audit";
 import type { DbOrTx } from "../db";
 import type { ServiceDeps } from "../deps";
+import { sitesWithout } from "../entitlements";
 import { type BookingMailKinds, queueBookingMails } from "./bookings";
 import {
   defaultBookingSettings,
@@ -106,12 +108,15 @@ export async function queueBookingReminders(deps: JobDeps): Promise<{ queued: nu
 
 /**
  * Queues the feedback request of every booking that took place and ended `feedbackDelayHours`
- * ago, on the live sites that ask for feedback and have a page the link leads to. Bookings
+ * ago, on the live sites that ask for feedback, have it in their plan and a page the link leads to. Bookings
  * that ended before the site began to ask are left alone, and so are customers who have asked
  * for that. A request more than a week late is not sent.
  */
-export async function queueFeedbackRequests(deps: JobDeps): Promise<{ queued: number }> {
+export async function queueFeedbackRequests(
+  deps: JobDeps & Pick<ServiceDeps, "plans">,
+): Promise<{ queued: number }> {
   const now = deps.clock.now();
+  const excluded = await sitesWithout(deps.db, deps.plans, "feedback");
   const at = sql`${now.toISOString()}::timestamptz`;
   const late = sql`make_interval(days => ${FEEDBACK_LATE_DAYS})`;
   const dueAt = sql`${bookings.endsAt} + make_interval(hours => ${bookingSettings.feedbackDelayHours})`;
@@ -120,6 +125,7 @@ export async function queueFeedbackRequests(deps: JobDeps): Promise<{ queued: nu
     and ${bookings.endsAt} > ${at} - ${late} - make_interval(hours => ${MAX_FEEDBACK_DELAY_HOURS})
     and ${bookings.status} in ('confirmed', 'completed')
     and ${bookings.askFeedback}
+    and ${excluded.length > 0 ? notInArray(bookings.siteId, excluded) : sql`true`}
     and exists (select 1 from ${bookingSettings} where ${bookingSettings.siteId} = ${bookings.siteId}
       and ${bookings.endsAt} > ${bookingSettings.feedbackSince}
       and ${dueAt} <= ${at} and ${dueAt} > ${at} - ${late})
@@ -205,7 +211,7 @@ export async function forgetVisitorAddresses(
  * then once a day purges old customers and clears old visitor addresses. Returns a function that stops both.
  */
 export function scheduleBookingJobs(
-  deps: Pick<ServiceDeps, "db" | "mail" | "logger" | "clock" | "bookings">,
+  deps: Pick<ServiceDeps, "db" | "mail" | "logger" | "clock" | "bookings" | "plans">,
 ): () => void {
   const queueMails = () => {
     queueBookingReminders(deps).then(

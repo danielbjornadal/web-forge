@@ -241,6 +241,8 @@ export const en = {
     missingPage: "This page no longer exists.",
     missingCollection: "This collection no longer exists.",
     missingDataSource: "This data source no longer exists.",
+    notInPlan: "The site's plan does not include this.",
+    overPlan: "The site has more of these than its plan has room for.",
   },
   link: {
     kind: "Link to",
@@ -346,6 +348,7 @@ export const en = {
     restoreText: (when: string) =>
       `The site will show the version published ${when}. Your current edits stay in the editor.`,
     rolledBack: (n: number) => `Version ${n} is online.`,
+    beyondPlan: "This version holds more than the site's plan does.",
     by: (who: string) =>
       who.startsWith("user:")
         ? "by a person"
@@ -377,6 +380,52 @@ export const en = {
     deleteText:
       "The page and its sections are removed from the draft. The published site changes when you publish.",
     deleted: (page: string) => `${page} deleted`,
+  },
+  plan: {
+    title: "Plan",
+    titled: (name: string) => `Plan: ${name}`,
+    none: "The site has no plan yet, and needs one before it goes live.",
+    seePlans: "See the plans",
+    usage: (used: number, max: number) => `${used} of ${max}`,
+    modules: {
+      contactForm: "Contact form",
+      customers: "Customer register",
+      booking: "Online booking",
+      feedback: "Customer feedback",
+      dataSources: "Data sources",
+      customSections: "Custom sections",
+    },
+    limits: {
+      pages: "Pages",
+      languages: "Languages",
+      members: "People",
+      employees: "Employees with bookings",
+    },
+    full: {
+      pages: (n: number) => `The plan has room for ${plural(n, "page", "pages")}.`,
+      languages: (n: number) => `The plan has room for ${plural(n, "language", "languages")}.`,
+      members: (n: number) =>
+        `The plan has room for ${plural(n, "person", "people")}, open invitations included.`,
+      employees: (n: number) =>
+        `The plan has room for ${plural(n, "active employee", "active employees")}.`,
+    },
+    notIncluded: "The site's plan does not include this.",
+    readOnly: "The site's plan does not include this. You can still see and delete what is here.",
+    required: "Choose a plan for the site first, under Settings.",
+    choose: "Plan",
+    extraModules: "Besides the plan",
+    extraLimits: "Other limits than the plan's",
+    unlimited: "No limit",
+    exceeded: "The site uses more than the plan holds. Take this away first:",
+    excess: {
+      draft: (module: string, pages: string) =>
+        pages ? `${module} in the draft, on ${pages}` : `${module} in the draft`,
+      published: (module: string, pages: string) =>
+        pages ? `${module} on the published site, on ${pages}` : `${module} on the published site`,
+      settings: (module: string) => `${module}, switched on under Booking setup`,
+      limit: (limit: string, used: number, max: number) =>
+        `${limit}: ${used}, and the plan has room for ${max}`,
+    },
   },
   settings: {
     title: "Settings",

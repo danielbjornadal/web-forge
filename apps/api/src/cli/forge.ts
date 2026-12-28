@@ -12,7 +12,7 @@ import {
   revokeApiKey,
 } from "../auth/api-keys";
 import { type Actor, type Scope, scopes } from "../auth/principal";
-import { bookingLinkSecret, loadApiConfig, loadDomainDnsTarget } from "../config";
+import { bookingLinkSecret, loadApiConfig, loadDomainDnsTarget, loadPlans } from "../config";
 import { AppError } from "../errors";
 import { createLogger, serializeError } from "../logger";
 import { purgeCustomers, queueBookingReminders } from "../services/bookings/jobs";
@@ -135,7 +135,12 @@ async function main(argv: string[]): Promise<void> {
           throw new UsageError("--ttl-days must be a whole number");
         const { STUDIO_URL } = loadConfigOrExit(() => loadConfig(studioSchema));
         const { url, claimLink } = await createClaimLink(
-          { db, clock: systemClock, studio: { url: STUDIO_URL.replace(/\/+$/, "") } },
+          {
+            db,
+            clock: systemClock,
+            studio: { url: STUDIO_URL.replace(/\/+$/, "") },
+            plans: loadConfigOrExit(() => loadPlans()),
+          },
           actor,
           values.site,
           {

@@ -107,6 +107,7 @@ export const bookingOperations = [
     name: "createBooking",
     route: `POST ${bookings}`,
     agents: "confirm",
+    module: "booking",
     status: 201,
     description:
       "Books a service for a customer, confirmed at once. Send customerId, or customer: a known e-mail address belongs to its customer, any other makes a new one. Only other bookings and time off refuse a time (slot_taken), not the opening hours. On a live site the employee is e-mailed, and the customer when notify is true; a reminder goes out either way. Needs bookings.",
@@ -142,6 +143,7 @@ export const bookingOperations = [
     name: "updateBooking",
     route: `PATCH ${bookings}/:bookingId`,
     agents: "confirm",
+    module: null,
     description:
       "Changes a booking's status or whether the customer is asked for feedback on it, or moves it to another start or employee. requested becomes confirmed, declined or cancelled; confirmed becomes cancelled, completed or no_show, and the last two can go back; declined and cancelled are final. On a live site the employee is e-mailed about a new time or a cancellation, and the customer when notify is true. Needs bookings.",
     input: z.strictObject({
@@ -162,6 +164,7 @@ export const bookingOperations = [
     name: "askForFeedback",
     route: `POST ${bookings}/:bookingId/feedback-request`,
     agents: "confirm",
+    module: "feedback",
     description:
       "E-mails the customer now and asks for a rating and a comment on a booking that took place, also one that ended before the site began to ask. Only on a live site with feedbackEnabled, and once per booking: feedbackSentAt tells that they have been asked. Needs bookings.",
     input: z.strictObject({ siteId, bookingId }),
@@ -215,6 +218,7 @@ export const bookingOperations = [
     name: "addTimeOff",
     route: `POST ${blocks}`,
     agents: "write",
+    module: "booking",
     status: 201,
     description:
       "Keeps an employee, or the whole business without employeeId, from being booked for a period, such as a holiday. Bookings in it stay: find them with listBookings and ask what to do with each. Needs bookings.",

@@ -56,6 +56,7 @@ export const messageOperations = [
     name: "updateMessage",
     route: `PATCH ${messages}/:submissionId`,
     agents: "write",
+    module: null,
     description:
       "Marks a contact form message new, read, answered or spam. Nobody is e-mailed. Needs sites:write.",
     input: z.strictObject({ siteId, submissionId, status: z.enum(submissionStatuses) }),

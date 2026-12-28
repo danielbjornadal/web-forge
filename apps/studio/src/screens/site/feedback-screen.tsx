@@ -10,6 +10,7 @@ import { Card, EmptyState, Notice, PageHeader, Spinner } from "../../ui/misc";
 import { Tabs } from "../../ui/tabs";
 import { useToast } from "../../ui/toast";
 import { FEEDBACK_PAGE_SIZE, useFeedback, useFeedbackActions } from "./feedback-data";
+import { useModule } from "./plan-data";
 import { Rating } from "./rating";
 import { SiteScreen } from "./site-layout";
 
@@ -28,11 +29,14 @@ function failureMessage(error: unknown, t: Messages): string {
 function FeedbackCard({
   feedback,
   busy,
+  canChange,
   onStatus,
   onDelete,
 }: {
   feedback: FeedbackView;
   busy: boolean;
+  /** Whether comments are put on the website and taken off it, not only read and deleted. */
+  canChange: boolean;
   onStatus: (status: "published" | "hidden") => void;
   onDelete: () => void;
 }) {
@@ -68,12 +72,12 @@ function FeedbackCard({
         </p>
       )}
       <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-        {(status === "pending" || status === "hidden") && (
+        {canChange && (status === "pending" || status === "hidden") && (
           <Button size="sm" variant="primary" disabled={busy} onClick={() => onStatus("published")}>
             {t.feedback.publish}
           </Button>
         )}
-        {(status === "pending" || status === "published") && (
+        {canChange && (status === "pending" || status === "published") && (
           <Button size="sm" disabled={busy} onClick={() => onStatus("hidden")}>
             {t.feedback.hide}
           </Button>
@@ -101,6 +105,7 @@ export function FeedbackScreen() {
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<FeedbackView | null>(null);
+  const canChange = useModule(siteId, "feedback") === "on";
   const list = useFeedback(siteId, status, page);
   const actions = useFeedbackActions(siteId);
   const items = list.data?.items ?? [];
@@ -156,6 +161,7 @@ export function FeedbackScreen() {
               key={feedback.id}
               feedback={feedback}
               busy={busy}
+              canChange={canChange}
               onStatus={(next) =>
                 void run(() => actions.setStatus(feedback.id, next), t.feedback.changed[next])
               }

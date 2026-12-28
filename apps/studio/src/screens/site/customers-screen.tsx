@@ -38,6 +38,7 @@ import {
 } from "./customers-data";
 import { useSite } from "./data";
 import { mailtoHref } from "./inbox-data";
+import { useModule } from "./plan-data";
 import { SiteScreen } from "./site-layout";
 
 function Notes({
@@ -45,11 +46,14 @@ function Notes({
   customerId,
   notes,
   canManage,
+  canChange,
 }: {
   siteId: string;
   customerId: string;
   notes: CustomerNote[];
   canManage: boolean;
+  /** Whether notes are written and changed, not only read and deleted. */
+  canChange: boolean;
 }) {
   const { t, locale } = useI18n();
   const toast = useToast();
@@ -71,28 +75,30 @@ function Notes({
   };
   return (
     <div className="space-y-3">
-      <form
-        className="space-y-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await attempt(() => actions.addNote(customerId, draft.trim()))) setDraft("");
-        }}
-      >
-        <FieldShell id={noteId} label={t.customers.newNote} help={t.customers.notesPrivate}>
-          <Textarea
-            id={noteId}
-            value={draft}
-            maxLength={5000}
-            className="min-h-16"
-            onChange={(e) => setDraft(e.target.value)}
-          />
-        </FieldShell>
-        <div className="flex justify-end">
-          <Button type="submit" size="sm" disabled={!draft.trim()}>
-            {t.customers.addNote}
-          </Button>
-        </div>
-      </form>
+      {canChange && (
+        <form
+          className="space-y-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await attempt(() => actions.addNote(customerId, draft.trim()))) setDraft("");
+          }}
+        >
+          <FieldShell id={noteId} label={t.customers.newNote} help={t.customers.notesPrivate}>
+            <Textarea
+              id={noteId}
+              value={draft}
+              maxLength={5000}
+              className="min-h-16"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </FieldShell>
+          <div className="flex justify-end">
+            <Button type="submit" size="sm" disabled={!draft.trim()}>
+              {t.customers.addNote}
+            </Button>
+          </div>
+        </form>
+      )}
       <ul className="space-y-2">
         {notes.map((note) => (
           <li key={note.id} className="rounded-lg bg-canvas px-3 py-2 text-sm">
@@ -132,13 +138,15 @@ function Notes({
                   {note.author.name} · {formatDateTime(note.createdAt, locale)}
                   {mayChange(note) && (
                     <>
-                      <button
-                        type="button"
-                        className="text-brand hover:underline"
-                        onClick={() => setEditing({ id: note.id, body: note.body })}
-                      >
-                        {t.customers.editNote}
-                      </button>
+                      {canChange && (
+                        <button
+                          type="button"
+                          className="text-brand hover:underline"
+                          onClick={() => setEditing({ id: note.id, body: note.body })}
+                        >
+                          {t.customers.editNote}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="text-danger hover:underline"
@@ -310,6 +318,8 @@ function CustomerCard({
   const { t, locale } = useI18n();
   const toast = useToast();
   const setup = useBookingSetup(siteId);
+  const canBook = useModule(siteId, "booking") === "on";
+  const canChange = useModule(siteId, "customers") === "on";
   const actions = useCustomerActions(siteId);
   const [dialog, setDialog] = useState<"book" | "edit" | "delete" | null>(null);
   const close = () => setDialog(null);
@@ -352,17 +362,25 @@ function CustomerCard({
             </p>
           </div>
           <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Icon name="plus" />}
-              onClick={() => setDialog("book")}
-            >
-              {t.bookings.newBooking}
-            </Button>
-            <Button size="sm" aria-label={t.customers.editTitle} onClick={() => setDialog("edit")}>
-              {t.customers.edit}
-            </Button>
+            {canBook && (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Icon name="plus" />}
+                onClick={() => setDialog("book")}
+              >
+                {t.bookings.newBooking}
+              </Button>
+            )}
+            {canChange && (
+              <Button
+                size="sm"
+                aria-label={t.customers.editTitle}
+                onClick={() => setDialog("edit")}
+              >
+                {t.customers.edit}
+              </Button>
+            )}
             <Menu
               label={t.customers.actions(customer.name)}
               items={[
@@ -389,7 +407,7 @@ function CustomerCard({
           </dl>
         )}
       </div>
-      <CustomerFollowUp siteId={siteId} customer={customer} />
+      <CustomerFollowUp siteId={siteId} customer={customer} canChange={canChange} />
       <CustomerBookings siteId={siteId} bookings={bookings} setup={setup.data} />
       <section className="space-y-2">
         <h3 className="text-sm font-semibold">{t.customers.notes}</h3>
@@ -398,6 +416,7 @@ function CustomerCard({
           customerId={customer.id}
           notes={details.notes}
           canManage={canManage}
+          canChange={canChange}
         />
       </section>
       {messages.length > 0 && (
@@ -499,6 +518,7 @@ export function CustomersScreen() {
   const { q, tag, fieldFilter, idleMonths, toFollowUp, order } = view;
   const filtered = Boolean(q.trim() || tag || fieldFilter || idleMonths);
   const [creating, setCreating] = useState(false);
+  const canChange = useModule(siteId, "customers") === "on";
   const site = useSite(siteId);
   const list = useCustomers(siteId, view, page);
   const due = useDueFollowUpCount(siteId, true).data ?? 0;
@@ -538,9 +558,15 @@ export function CustomersScreen() {
             >
               {filtered || toFollowUp ? t.customers.exportShown(total) : t.customers.export}
             </a>
-            <Button variant="primary" icon={<Icon name="plus" />} onClick={() => setCreating(true)}>
-              {t.customers.newCustomer}
-            </Button>
+            {canChange && (
+              <Button
+                variant="primary"
+                icon={<Icon name="plus" />}
+                onClick={() => setCreating(true)}
+              >
+                {t.customers.newCustomer}
+              </Button>
+            )}
           </>
         }
       />

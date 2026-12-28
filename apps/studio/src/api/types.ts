@@ -5,6 +5,10 @@ import type {
   MediaKind,
   MediaVariant,
   OpeningHours,
+  PlanExtras,
+  PlanLimit,
+  PlanLimits,
+  PlanModule,
   Section,
   SiteDocument,
   SiteLanguage,
@@ -108,8 +112,35 @@ export type SiteView = {
   updatedAt: string;
 };
 
-/** A site as `GET /v1/sites/:siteId` answers it: with what the signed-in person may do. */
-export type SiteDetails = SiteView & { actions: SiteAction[] };
+/** `read_only`: outside the site's plan, but the site still holds something of it. */
+export type ModuleAccess = "on" | "read_only" | "off";
+
+/** A site as `GET /v1/sites/:siteId` answers it: with what the signed-in person may do and its plan holds. */
+export type SiteDetails = SiteView & {
+  actions: SiteAction[];
+  modules: Record<PlanModule, ModuleAccess>;
+};
+
+/** A site's plan as `GET /plan` answers it. */
+export type SitePlan = {
+  /** Null while nothing restricts the site. */
+  plan: { id: string; name: string } | null;
+  extras: PlanExtras;
+  modules: PlanModule[];
+  /** A limit left out is not limited. */
+  limits: PlanLimits;
+  usage: Record<PlanLimit, number>;
+  /** Where the business reads about the plans. */
+  upgradeUrl: string | null;
+  /** The plans to choose from; only for platform admins. */
+  plans?: { id: string; name: string; modules: PlanModule[]; limits: PlanLimits }[];
+};
+
+/** Something the site uses that the plan it was to have does not hold. */
+export type PlanExcess =
+  | { module: PlanModule; where: "draft" | "published"; pages: string[] }
+  | { module: PlanModule; where: "settings" }
+  | { limit: PlanLimit; used: number; max: number };
 
 /** A site as `GET /v1/sites` answers it: with what tells it apart at a glance. */
 export type SiteListItem = SiteView & {

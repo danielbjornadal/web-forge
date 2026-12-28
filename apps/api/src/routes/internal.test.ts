@@ -34,6 +34,7 @@ const app = createApp({
     db,
     clock: { now: () => new Date() },
     logger: pino({ level: "silent" }),
+    plans: null,
     forms: {
       ipSalt: "test-forms-ip-salt-0123456789abcdef0123",
       rateLimits: { perIp: 2, perSite: 100 },

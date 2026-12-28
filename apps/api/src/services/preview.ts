@@ -100,7 +100,7 @@ export async function createPreviewLink(
  * addresses.
  */
 export async function getPreviewDocument(
-  deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "customSections" | "data">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "preview" | "customSections" | "data" | "plans">,
   token: string,
 ): Promise<{ siteId: string; document: SiteDocument; issues: Issue[]; reviews?: Reviews }> {
   const { siteId } = verifyPreviewToken(deps.preview.signingSecret, token, deps.clock.now());

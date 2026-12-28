@@ -4,7 +4,8 @@ import type { Issue, SiteDocument, SiteLocale } from "@forge/schema";
 export type IssueTarget =
   | { kind: "section"; pageId: string; sectionId: string; field: string | null }
   | { kind: "header" | "footer"; field: string | null }
-  | { kind: "page"; pageId: string }
+  /** Without a page, the list of them. */
+  | { kind: "page"; pageId: string | null }
   | { kind: "settings" }
   | { kind: "collections" }
   | { kind: "dataSources" }
@@ -19,6 +20,7 @@ export function locateIssue(issue: Issue, document: SiteDocument | undefined): I
   const [area, index, kind, sectionIndex, ...rest] = issue.path;
   if (issue.locale) return { kind: "languages", locale: issue.locale };
   if (area === "site" && index === "languages") return { kind: "languages", locale: null };
+  if (area === "pages" && index === undefined) return { kind: "page", pageId: null };
   if (area === "pages" && typeof index === "number") {
     const page = document?.pages[index];
     if (!page) return { kind: "other" };

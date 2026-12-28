@@ -6,6 +6,7 @@ import { AppError } from "../errors";
 import { recordAudit } from "./audit";
 import { type DbOrTx, isUuid } from "./db";
 import type { ServiceDeps } from "./deps";
+import { requirePlan } from "./entitlements";
 import { hashLinkToken, newLinkToken } from "./ids";
 import { grantMembership } from "./members";
 
@@ -84,10 +85,10 @@ async function siteForSystem(db: DbOrTx, siteId: string) {
 /**
  * A single-use link for the business owner to claim the site in the Studio. The token
  * (256 random bits, base32) is in the returned URL only; the site's unused older links
- * stop working.
+ * stop working. On a deployment with plans, the site needs one first.
  */
 export async function createClaimLink(
-  deps: Pick<ServiceDeps, "db" | "clock" | "studio">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "studio" | "plans">,
   actor: Actor,
   siteId: string,
   input: CreateClaimLinkInput = {},
@@ -101,6 +102,7 @@ export async function createClaimLink(
     throw new AppError("conflict", "The site is claimed; invite people to it instead", {
       reason: "site_claimed",
     });
+  requirePlan(deps.plans, site);
   const now = deps.clock.now();
   const token = newLinkToken();
   const tokenHash = hashLinkToken(token);
@@ -227,7 +229,7 @@ export async function getClaim(
  * working.
  */
 export async function redeemClaim(
-  deps: Pick<ServiceDeps, "db" | "clock">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "plans">,
   principal: Principal,
   token: string,
 ): Promise<{ siteId: string }> {
@@ -240,6 +242,7 @@ export async function redeemClaim(
         "claim_email_mismatch",
         "The claim link is for another e-mail address; sign in with that address",
       );
+    requirePlan(deps.plans, site);
     await tx
       .update(claimLinks)
       .set({ usedAt: now, usedBy: person.userId })

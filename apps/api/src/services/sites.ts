@@ -41,6 +41,7 @@ import { pgErrorCode, type Tx, UNIQUE_VIOLATION } from "./db";
 import type { ServiceDeps } from "./deps";
 import { releaseSiteDomains } from "./domains";
 import { touchDraft } from "./draft";
+import { moduleAccess, requirePlan, requireRoom } from "./entitlements";
 import { builtInReservedSlugs, newSectionId, slugify } from "./ids";
 
 export type SiteView = {
@@ -301,14 +302,20 @@ export async function createSite(
   }
 }
 
-/** The site, with the actions the principal's roles or scopes allow on it. */
+/** The site, with the actions the principal's roles or scopes allow on it and what its plan holds. */
 export async function getSite(
-  deps: Pick<ServiceDeps, "db">,
+  deps: Pick<ServiceDeps, "db" | "plans">,
   principal: Principal,
   siteId: string,
-): Promise<SiteView & { actions: SiteAction[] }> {
+): Promise<
+  SiteView & { actions: SiteAction[]; modules: Awaited<ReturnType<typeof moduleAccess>> }
+> {
   const site = await authorizeSite(deps.db, principal, siteId, "read");
-  return { ...siteView(site), actions: await siteActionsOf(deps.db, principal, site) };
+  return {
+    ...siteView(site),
+    actions: await siteActionsOf(deps.db, principal, site),
+    modules: await moduleAccess(deps, site),
+  };
 }
 
 /** A site in a list, with what tells it apart at a glance. */
@@ -393,9 +400,13 @@ export const updateSettingsInputSchema = z.strictObject({
 
 export type UpdateSettingsInput = z.input<typeof updateSettingsInputSchema>;
 
+/** The site's languages, the main one included. */
+export const languageCount = ({ languages }: Pick<SiteSettings, "languages">) =>
+  1 + (languages?.length ?? 0);
+
 /** Replaces top-level settings; when a draft revision is sent, only while it is still the current one. */
 export async function updateSiteSettings(
-  deps: Pick<ServiceDeps, "db" | "templates">,
+  deps: Pick<ServiceDeps, "db" | "templates" | "plans">,
   principal: Principal,
   siteId: string,
   input: UpdateSettingsInput,
@@ -415,6 +426,8 @@ export async function updateSiteSettings(
       else merged[key] = value;
     }
     const settings = await checkSettings(deps, tx, siteId, merged);
+    if (languageCount(settings) > languageCount(current.settings))
+      await requireRoom(deps.plans, current, "languages", () => languageCount(settings));
     await touchDraft(tx, siteId);
     const [row] = await tx
       .update(sites)
@@ -436,10 +449,11 @@ export async function updateSiteSettings(
 /**
  * Makes a site live, or private again. A live site is open to search engines on its own
  * domain, answers on its slug, sends its e-mail and takes bookings, whether or not anyone has
- * claimed it. Of people, only a platform admin may: a claim makes a site live by itself.
+ * claimed it. Of people, only a platform admin may: a claim makes a site live by itself. On a
+ * deployment with plans, the site needs one before it goes live.
  */
 export async function setSiteLive(
-  deps: Pick<ServiceDeps, "db" | "clock">,
+  deps: Pick<ServiceDeps, "db" | "clock" | "plans">,
   principal: Principal,
   siteId: string,
   live: boolean,
@@ -453,6 +467,7 @@ export async function setSiteLive(
     const [current] = await tx.select().from(sites).where(eq(sites.id, site.id)).for("update");
     if (!current) throw new AppError("not_found", "Site not found");
     if ((current.liveAt !== null) === live) return siteView(current);
+    if (live) requirePlan(deps.plans, current);
     const [row] = await tx
       .update(sites)
       .set({ liveAt: live ? deps.clock.now() : null })

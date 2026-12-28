@@ -91,7 +91,15 @@ function FollowUpForm({
 }
 
 /** When to get back to the customer: set, changed, and marked done. */
-export function CustomerFollowUp({ siteId, customer }: { siteId: string; customer: CustomerView }) {
+export function CustomerFollowUp({
+  siteId,
+  customer,
+  canChange,
+}: {
+  siteId: string;
+  customer: CustomerView;
+  canChange: boolean;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const actions = useCustomerActions(siteId);
@@ -122,7 +130,7 @@ export function CustomerFollowUp({ siteId, customer }: { siteId: string; custome
       />
     );
   if (!followUp)
-    return (
+    return !canChange ? null : (
       <Button size="sm" icon={<Icon name="plus" />} onClick={() => setEditing(true)}>
         {t.customers.setFollowUp}
       </Button>
@@ -136,14 +144,16 @@ export function CustomerFollowUp({ siteId, customer }: { siteId: string; custome
         </p>
         {followUp.note && <p className="text-ink-soft wrap-anywhere">{followUp.note}</p>}
       </div>
-      <div className="flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => void save(null)}>
-          {t.customers.followUpDone}
-        </Button>
-        <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>
-          {t.customers.changeFollowUp}
-        </Button>
-      </div>
+      {canChange && (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={busy} onClick={() => void save(null)}>
+            {t.customers.followUpDone}
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>
+            {t.customers.changeFollowUp}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

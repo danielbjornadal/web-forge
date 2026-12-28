@@ -8,7 +8,6 @@ import {
   useOutletContext,
   useParams,
 } from "react-router";
-import type { SiteAction } from "../../api/types";
 import { UserMenu } from "../../auth/user-menu";
 import { useI18n } from "../../i18n";
 import { cx } from "../../ui/cx";
@@ -19,7 +18,13 @@ import { useDueFollowUpCount } from "./customers-data";
 import { useLiveSiteUrl, useSite } from "./data";
 import { usePendingFeedbackCount } from "./feedback-data";
 import { useUnreadCount } from "./inbox-data";
-import { allowedGroups, type SiteScreenGroupEntry, startScreen } from "./site-screens";
+import {
+  allowedGroups,
+  inPlan,
+  type SiteScreenEntry,
+  type SiteScreenGroupEntry,
+  startScreen,
+} from "./site-screens";
 
 type Badge = { count: number; label: (n: number) => string };
 
@@ -72,7 +77,7 @@ export function SiteLayout() {
       base={`/sites/${encodeURIComponent(siteId)}`}
       name={site.data?.name ?? "…"}
       url={site.data?.publishedSnapshotId ? liveSiteUrl(site.data) : null}
-      groups={allowedGroups(site.data?.actions ?? [])}
+      groups={allowedGroups(site.data)}
       badges={badges}
     />
   );
@@ -259,7 +264,7 @@ function SiteNav({
 export function SiteStart() {
   const { siteId = "" } = useParams();
   const { t } = useI18n();
-  const path = startScreen(useSite(siteId).data?.actions ?? []);
+  const path = startScreen(useSite(siteId).data);
   if (!path)
     return (
       <Notice tone="warn" className="m-6">
@@ -269,18 +274,36 @@ export function SiteStart() {
   return <Navigate to={path} replace />;
 }
 
-/** Shows `children` only to someone whose roles allow `action` on the site. */
-export function RequireAction({ action, children }: { action: SiteAction; children: ReactNode }) {
+/**
+ * Shows `children`, the content of `screen`, only to someone whose roles allow it, on a site
+ * whose plan holds it. Above what the plan has left out and the site still holds, it says so.
+ */
+export function RequireScreen({
+  screen,
+  children,
+}: {
+  screen: SiteScreenEntry;
+  children: ReactNode;
+}) {
   const { siteId = "" } = useParams();
   const { t } = useI18n();
-  const actions = useSite(siteId).data?.actions ?? [];
-  if (!actions.includes(action))
+  const site = useSite(siteId).data;
+  if (!site?.actions.includes(screen.action) || !inPlan(screen, site))
     return (
       <Notice tone="warn" className="m-6">
-        {t.site.notAllowed}
+        {site?.actions.includes(screen.action) ? t.plan.notIncluded : t.site.notAllowed}
       </Notice>
     );
-  return children;
+  return (
+    <>
+      {screen.module && site.modules[screen.module] === "read_only" && (
+        <Notice tone="warn" className="rounded-none">
+          {t.plan.readOnly}
+        </Notice>
+      )}
+      {children}
+    </>
+  );
 }
 
 /** A screen of a site with the usual width and spacing. */
